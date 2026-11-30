@@ -51,14 +51,23 @@ final class VoiceCommandController: NSObject {
     }()
 
     @ObservationIgnored private lazy var audioEngine = AVAudioEngine()
-    @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
+    @ObservationIgnored private var _request: SFSpeechAudioBufferRecognitionRequest?
+    /// The mic tap runs on the audio thread while the request is swapped on `audioQueue`.
+    @ObservationIgnored private let requestLock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest? {
+        get { requestLock.lock(); defer { requestLock.unlock() }; return _request }
+        set { requestLock.lock(); _request = newValue; requestLock.unlock() }
+    }
+    @ObservationIgnored private var observersInstalled = false
     @ObservationIgnored private var task: SFSpeechRecognitionTask?
     /// All audio-session + engine + recognition setup runs here, OFF the main thread — those are
     /// synchronous XPC calls that can block the UI for hundreds of ms (watchdog hang).
     private let audioQueue = DispatchQueue(label: "com.cravecircle.voice.audio", qos: .userInitiated)
 
     @ObservationIgnored private var lastFireTime: CFTimeInterval = 0
-    @ObservationIgnored private var lastProcessedSegments = 0   // how many transcription segments we've already scanned
+    /// Segments before this index already produced a command. Segments after it are re-checked on
+    /// every partial result, because recognition rewrites words as it goes ("for" -> "forward").
+    @ObservationIgnored private var lastProcessedSegments = 0
     private let cooldown: CFTimeInterval = 0.6
 
     /// While true, mic audio is NOT fed to the recognizer — set this during text-to-speech so the
@@ -168,7 +177,40 @@ final class VoiceCommandController: NSObject {
 
     // MARK: Session Setup with Noise Cancellation
 
+    /// Calls, Siri, alarms and headphones stop or change the audio input. Without this the mic
+    /// went silent until the cook left and reopened cook mode.
+    private func installAudioObservers() {
+        guard !observersInstalled else { return }
+        observersInstalled = true
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] note in
+            guard let self,
+                  let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            self.resumeAfterAudioChange()
+        }
+        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.resumeAfterAudioChange()
+        }
+        center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self, self.isListening else { return }
+            self.audioQueue.async { self.teardownAudio() }
+            DispatchQueue.main.async { self.beginSession() }
+        }
+    }
+
+    /// Restart the engine (the input format may have changed) and a fresh recognition request.
+    private func resumeAfterAudioChange() {
+        audioQueue.async { [weak self] in
+            guard let self, self.isListening else { return }
+            try? AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
+            if !self.audioEngine.isRunning { guard self.startEngine() else { return } }
+            if !self.suppressed { self.startRecognition() }
+        }
+    }
+
     private func beginSession() {
+        installAudioObservers()
         guard let recognizer, recognizer.isAvailable else {
             publish {
                 self.available = false
@@ -300,12 +342,16 @@ final class VoiceCommandController: NSObject {
         guard !suppressed else { return }
         let segments = transcription.segments
         guard segments.count > lastProcessedSegments else { return }
+        // Inside the cooldown, look at nothing and mark nothing: the next partial checks again.
+        guard CACurrentMediaTime() - lastFireTime >= cooldown else { return }
 
         for i in lastProcessedSegments..<segments.count {
             let word = segments[i].substring.lowercased()
                 .trimmingCharacters(in: .punctuationCharacters)
             guard !word.isEmpty else { continue }
-            guard CACurrentMediaTime() - lastFireTime >= cooldown else { continue }  // debounce doubles
+            #if DEBUG
+            print("[VoiceCommand] heard '\(word)' at \(i)")
+            #endif
 
             if isCommand(word, in: nextWords) {
                 lastProcessedSegments = i + 1
@@ -326,7 +372,7 @@ final class VoiceCommandController: NSObject {
                 return
             }
         }
-        lastProcessedSegments = segments.count
+        // No command yet: leave these segments unmarked so a rewrite of the same word is seen.
     }
 
     /// Exact match, or within one edit (for words ≥4 chars) to tolerate a single mis-hear.
