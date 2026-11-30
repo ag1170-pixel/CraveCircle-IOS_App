@@ -48,6 +48,11 @@ extension View {
 
 // MARK: - The companion
 
+/// Plain storage the cat reads and writes without causing a redraw.
+final class CatMemory {
+    var lastCenter: CGPoint?
+}
+
 struct CatCompanion: View {
     let cardFrames: [CardFrame]
     @Binding var catHeld: Bool               // mirrors `held` up so HomeScreen can freeze the scroll
@@ -78,7 +83,9 @@ struct CatCompanion: View {
     @State private var busyUntil: Date?
     /// GLOBAL centre while she is between cards (mid-throw, or about to jump back into view).
     @State private var freeCenter: CGPoint?
-    @State private var lastCenter: CGPoint?      // last on-card centre, for when her card is unloaded
+    /// Last on-card centre, for when her card is unloaded. Kept outside SwiftUI state: it is
+    /// written on every scroll frame, and a state write there re-rendered the view mid-frame.
+    @State private var memory = CatMemory()
     /// Set when the user drops her on a recipe: she stays put (no wandering) until that card
     /// scrolls away or she is picked up again.
     @State private var placedByUser = false
@@ -116,8 +123,12 @@ struct CatCompanion: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .onAppear { size = geo.size; originG = og }
-            .onChange(of: geo.size) { _, s in size = s }
-            .onChange(of: og) { _, v in originG = v }
+            // Read the frame once per layout pass (not per change notification), so a settling
+            // layout can't write the same state several times in one frame.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
+                if size != rect.size { size = rect.size }
+                if originG != rect.origin { originG = rect.origin }
+            }
             .onReceive(behavior) { tick($0) }
             // Every scroll frame: the moment her card leaves the screen she jumps back into view,
             // rather than waiting for the next behaviour tick and scrolling off with it.
@@ -229,8 +240,8 @@ struct CatCompanion: View {
     /// jump to the nearest card the user can see.
     private func followUser() {
         guard enabled, size != .zero, !held, busyUntil == nil, currentID != nil else { return }
-        if let c = currentCard { lastCenter = CGPoint(x: anchor(c).x, y: anchor(c).y - Self.peekH / 2 + Self.grip) }
-        guard !(currentCard.map(isInPlay) ?? false), let from = lastCenter else { return }
+        if let c = currentCard { memory.lastCenter = CGPoint(x: anchor(c).x, y: anchor(c).y - Self.peekH / 2 + Self.grip) }
+        guard !(currentCard.map(isInPlay) ?? false), let from = memory.lastCenter else { return }
         placedByUser = false
         let start = clamped(from)
         guard let dest = nearestCard(to: start) else { return }
@@ -258,7 +269,7 @@ struct CatCompanion: View {
         // Thrown somewhere with no card, or her card is gone: hop to the nearest one in view.
         if busyUntil == nil, freeCenter != nil || !(currentCard.map(isInPlay) ?? false) {
             placedByUser = false
-            let from = freeCenter ?? lastCenter ?? CGPoint(x: originG.x + size.width / 2, y: originG.y + size.height / 2)
+            let from = freeCenter ?? memory.lastCenter ?? CGPoint(x: originG.x + size.width / 2, y: originG.y + size.height / 2)
             if let dest = nearestCard(to: from) {
                 freeCenter = clamped(from)
                 facingRight = anchor(dest).x >= from.x
