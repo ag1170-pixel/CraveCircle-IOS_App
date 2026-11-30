@@ -127,6 +127,7 @@ enum RecipeSearch {
         var out = Set(tokens)
         for t in tokens {
             synonyms[t].map { out.formUnion($0) }
+            out.formUnion(IndianIngredientNames.englishNames(for: t))   // badam → almond, gobi → cauliflower
             if t.count > 3, t.hasSuffix("s") { out.insert(String(t.dropLast())) }
         }
         return Array(out)

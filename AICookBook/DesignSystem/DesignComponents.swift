@@ -638,7 +638,8 @@ func boldQuantities(_ text: String, size: CGFloat) -> AttributedString {
 /// Ingredient row: the amount comes first, in bold, then the name.
 func ingredientLine(_ text: String, size: CGFloat, capitalizeName: Bool = false) -> AttributedString {
     let parts = IngredientListFormat.displayParts(text)
-    let name = capitalizeName ? parts.name.capitalizedFirst : parts.name
+    let named = IndianIngredientNames.shown(parts.name)   // badam for almonds when the Profile switch is on
+    let name = capitalizeName ? named.capitalizedFirst : named
     guard !parts.amount.isEmpty else { return AttributedString(name) }
     let combined = name.isEmpty ? parts.amount : parts.amount + " " + name
     var attr = AttributedString(combined)

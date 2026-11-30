@@ -240,7 +240,7 @@ struct AddToGrocerySheet: View {
                                 .contentTransition(.symbolEffect(.replace))
 
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(scaledText)
+                                Text(IndianIngredientNames.shown(scaledText))
                                     .font(AppFont.body(15, weight: isChecked ? .semibold : .regular))
                                     .foregroundStyle(isChecked ? AppTheme.textPrimary : AppTheme.textSecondary)
                                     .multilineTextAlignment(.leading)

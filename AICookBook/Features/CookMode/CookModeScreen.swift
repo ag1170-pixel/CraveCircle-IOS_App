@@ -38,6 +38,7 @@ struct CookModeScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var checkedIngredients: Set<String>
+    @AppStorage(IndianIngredientNames.key) private var indianNames = false
     @State private var checkedSteps: Set<Int>
     @State private var showFlashcards = false
 
@@ -77,7 +78,7 @@ struct CookModeScreen: View {
                 Section {
                     ForEach(Array(steps.enumerated()), id: \.element.stepIndex) { index, step in
                         ChecklistRow(
-                            title: AttributedString("\(index + 1). \(step.text)"),
+                            title: AttributedString("\(index + 1). \(IndianIngredientNames.shown(step.text))"),
                             minHeight: 56,
                             checked: checkedSteps.contains(step.stepIndex)
                         ) {

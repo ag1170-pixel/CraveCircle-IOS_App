@@ -70,7 +70,7 @@ struct FlashcardCookScreen: View {
         let steps = recipe.directions.sorted { $0.stepIndex < $1.stepIndex }
         for s in steps {
             for chunk in DirectionStepParser.shortLines(s.text, ingredients: recipe.ingredients.flatMap(\.items)) {
-                list.append(.step(number: list.filter(\.isStep).count + 1, text: chunk))
+                list.append(.step(number: list.filter(\.isStep).count + 1, text: IndianIngredientNames.shown(chunk)))
             }
         }
         if !list.isEmpty { list.append(.finish(recipeTitle: recipe.title)) }

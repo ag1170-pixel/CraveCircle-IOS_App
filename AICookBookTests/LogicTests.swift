@@ -1042,3 +1042,51 @@ final class GroceryDuplicateTests: XCTestCase {
         XCTAssertFalse(merged[0].checked)
     }
 }
+
+final class IndianIngredientNameTests: XCTestCase {
+    private func hi(_ s: String) -> String { IndianIngredientNames.apply(s) }
+
+    func testCommonIngredientsUseIndianNames() {
+        XCTAssertEqual(hi("1/2 cup almonds, soaked"), "1/2 cup badam, soaked")
+        XCTAssertEqual(hi("1 tsp turmeric powder"), "1 tsp haldi powder")
+        XCTAssertEqual(hi("250g okra"), "250g bhindi")
+        XCTAssertEqual(hi("1 small cauliflower"), "1 small gobi")
+        XCTAssertEqual(hi("2 cups shredded cabbage"), "2 cups shredded patta gobi")
+        XCTAssertEqual(hi("3 tomatoes, chopped"), "3 tamatar, chopped")
+        XCTAssertEqual(hi("2 bay leaves"), "2 tej patta")
+        XCTAssertEqual(hi("2 green chillies, slit"), "2 hari mirch, slit")
+    }
+
+    func testLongerPhraseWinsOverItsParts() {
+        XCTAssertEqual(hi("1 tsp red chilli powder"), "1 tsp lal mirch powder")
+        XCTAssertEqual(hi("1 tbsp ginger-garlic paste"), "1 tbsp adrak lahsun paste")
+        XCTAssertEqual(hi("4 cloves garlic, minced"), "4 lahsun ki kali, minced")
+        XCTAssertEqual(hi("4 cloves"), "4 laung")
+        XCTAssertEqual(hi("1 cup all purpose flour"), "1 cup maida")
+        XCTAssertEqual(hi("1 cup chickpea flour"), "1 cup besan")
+        XCTAssertEqual(hi("1 can chickpeas"), "1 can chhole")
+    }
+
+    func testLeavesOtherWordsAlone() {
+        XCTAssertEqual(hi("2 tbsp peanut butter"), "2 tbsp peanut butter")
+        XCTAssertEqual(hi("1 tsp chilli flakes"), "1 tsp chilli flakes")
+        XCTAssertEqual(hi("1 pineapple"), "1 ananas")
+        XCTAssertEqual(hi("1 cup chicken stock"), "1 cup chicken stock")
+        XCTAssertEqual(hi("Peanuts and gingerbread"), "Moongphali and gingerbread")
+    }
+
+    func testCapitalStaysCapital() {
+        XCTAssertEqual(hi("Almonds, toasted"), "Badam, toasted")
+        XCTAssertEqual(hi("Add the onion and cumin seeds"), "Add the pyaz and jeera")
+    }
+
+    func testSearchFindsEnglishRecipeByIndianName() {
+        let r = Recipe(id: "b", ownerId: "t", title: "Almond Cake", servings: 2,
+                       ingredients: [IngredientGroup(groupName: nil, items: ["1 cup almonds"])], directions: [])
+        let other = Recipe(id: "c", ownerId: "t", title: "Lemon Rice", servings: 2,
+                           ingredients: [IngredientGroup(groupName: nil, items: ["1 lemon"])], directions: [])
+        let found = RecipeSearch.search([other, r], query: "badam", filters: RecipeFilters()).recipes
+        XCTAssertEqual(found.first?.id, "b")
+        XCTAssertEqual(IndianIngredientNames.englishNames(for: "gobi").sorted(), ["cabbage", "cauliflower", "red cabbage"])
+    }
+}

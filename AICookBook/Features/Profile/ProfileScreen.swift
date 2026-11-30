@@ -35,6 +35,7 @@ struct ProfileScreen: View {
     @AppStorage(LanguagePrefs.key) private var langCode = LanguagePrefs.default.rawValue
     @AppStorage("custom_api_url") private var customApiUrl = "https://import.cravecircle.cc"
     @AppStorage("kitchen_cat_enabled") private var kitchenCatEnabled = true   // the playful chef-cat on Home
+    @AppStorage(IndianIngredientNames.key) private var indianNames = false   // badam, haldi, bhindi
     @AppStorage("last_opened_shared_screen") private var lastOpenedSharedScreen: Double = 0
 
 
@@ -256,6 +257,32 @@ struct ProfileScreen: View {
                     detail: language.nativeName,
                     tint: AppTheme.accent
                 ) { showLanguagePicker = true }
+                Divider().overlay(AppTheme.separator).padding(.leading, 56)
+                // Ingredient names Indian home cooks use (badam, haldi, bhindi) instead of the English ones.
+                HStack(spacing: AppSpacing.sm) {
+                    Image(systemName: "character.bubble.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Color(hex: "2E8B57"), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Indian ingredient names")
+                            .font(AppFont.body(16, weight: .medium))
+                            .foregroundStyle(AppTheme.textPrimary)
+                        Text("Badam, haldi, bhindi instead of almond, turmeric, okra")
+                            .font(AppFont.body(12))
+                            .foregroundStyle(AppTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: AppSpacing.xs)
+                    Toggle("", isOn: $indianNames)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(AppTheme.brand)
+                        .accessibilityLabel("Indian ingredient names")
+                }
+                .padding(.horizontal, AppSpacing.md)
+                .padding(.vertical, 11)
                 Divider().overlay(AppTheme.separator).padding(.leading, 56)
                 SettingRow(icon: "bell.badge", title: "Notifications", detail: "On", tint: .orange) {
                     showNotifications = true

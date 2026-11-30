@@ -35,6 +35,7 @@ struct GroceryScreen: View {
     @State private var selectedDish: String? = nil   // nil = All; else show only that dish's ingredients
     @State private var listHeight: CGFloat = 0
     @AppStorage("grocery_sort_mode") private var sortModeRaw = GrocerySortMode.recipe.rawValue
+    @AppStorage(IndianIngredientNames.key) private var indianNames = false   // redraws when Profile switch changes
 
     private var sortMode: GrocerySortMode { GrocerySortMode(rawValue: sortModeRaw) ?? .recipe }
 
@@ -203,7 +204,7 @@ struct GroceryScreen: View {
 
     /// Plain-text snapshot of the list — shared via "Invite friend" and "Copy to clipboard".
     private var shareText: String {
-        let lines = environment.groceryItems.map { "• \($0.ingredientName)" }
+        let lines = environment.groceryItems.map { "• \(IndianIngredientNames.shown($0.ingredientName))" }
         return "My CraveCircle grocery list:\n" + lines.joined(separator: "\n")
     }
 
@@ -304,7 +305,7 @@ struct GroceryScreen: View {
         }()
         return ChecklistRow(
             title: parts.nameDashAmount ? ingredientLine(item.ingredientName, size: 17, capitalizeName: true)
-                                        : AttributedString(parts.name.capitalizedFirst),
+                                        : AttributedString(IndianIngredientNames.shown(parts.name).capitalizedFirst),
             subtitle: subtitle,
             trailing: parts.nameDashAmount ? nil : parts.amount,
             checked: item.checked
@@ -324,7 +325,7 @@ struct GroceryScreen: View {
         let amount = GrocerySort.combinedAmount(row.items.map { IngredientListFormat.displayParts($0.ingredientName).amount })
         let recipes = row.recipes
         return ChecklistRow(
-            title: AttributedString(parts.name.capitalizedFirst),
+            title: AttributedString(IndianIngredientNames.shown(parts.name).capitalizedFirst),
             subtitle: AttributedString(recipes.joined(separator: " · ")),
             trailing: amount,
             badge: recipes.count > 1 ? "\(recipes.count) recipes" : nil,

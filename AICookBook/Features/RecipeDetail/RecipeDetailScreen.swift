@@ -55,6 +55,7 @@ struct RecipeDetailScreen: View {
     @State private var showWatchReel = false
     @State private var showDeleteConfirm = false
     @AppStorage(LanguagePrefs.key) private var preferredLang = LanguagePrefs.default.rawValue
+    @AppStorage(IndianIngredientNames.key) private var indianNames = false   // redraws when Profile switch changes
     @State private var showGroceryBanner = false
     @State private var addedGroceryCount = 0
     @State private var showHeartBurst = false
@@ -745,7 +746,7 @@ struct RecipeDetailScreen: View {
                 stored: recipe.description,
                 items: recipe.ingredients.flatMap(\.items)
             ) {
-                descriptionBlock(description)
+                descriptionBlock(IndianIngredientNames.shown(description))
             }
 
             HStack(alignment: .center, spacing: 8) {
@@ -1016,7 +1017,7 @@ struct RecipeDetailScreen: View {
             ForEach(Array(lines.enumerated()), id: \.element.id) { i, line in
                 VStack(alignment: .leading, spacing: 8) {
                     ChecklistRow(
-                        title: boldQuantities(line.text, size: 17),
+                        title: boldQuantities(IndianIngredientNames.shown(line.text), size: 17),
                         subtitle: nil,
                         stepNumber: line.stepNumber,
                         chips: [],
@@ -1414,7 +1415,7 @@ private struct DirectionTimerListSheet: View {
                     .font(AppFont.label(11, weight: .bold))
                     .tracking(0.7)
                     .foregroundStyle(AppTheme.textTertiary)
-                Text(entry.instruction)
+                Text(IndianIngredientNames.shown(entry.instruction))
                     .font(AppFont.body(15, weight: .semibold))
                     .foregroundStyle(AppTheme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
