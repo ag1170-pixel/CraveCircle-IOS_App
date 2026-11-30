@@ -151,15 +151,6 @@ struct RecipeCommentsSection: View {
                     }
                 }
             }
-            .onChange(of: pickedItem) { _, item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self),
-                       let ui = UIImage(data: data) {
-                        await MainActor.run { withAnimation(AppMotion.snappy) { pickedImage = ui } }
-                    }
-                }
-            }
             if let notice {
                 Text(notice)
                     .font(AppFont.body(13, weight: .medium))
