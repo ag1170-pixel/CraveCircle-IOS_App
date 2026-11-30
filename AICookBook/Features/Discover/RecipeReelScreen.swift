@@ -333,6 +333,15 @@ private struct ReelCell: View {
         ZStack {
             Color.black.frame(width: size.width, height: cellHeight)
             if useFit {
+                // The bands above and below a fitted photo get a soft, dark copy of the same dish
+                // instead of plain black, so the screen reads as one picture.
+                RecipeCoverImage(recipe: recipe)
+                    .scaledToFill()
+                    .frame(width: size.width, height: cellHeight)
+                    .blur(radius: 40, opaque: true)
+                    .overlay(Color.black.opacity(0.45))
+                    .clipped()
+                    .accessibilityHidden(true)
                 RecipeCoverImage(recipe: recipe)
                     .scaledToFit()
                     .frame(width: size.width, height: fitPhotoHeight)

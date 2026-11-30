@@ -966,6 +966,15 @@ enum DirectionStepParser {
             if m.range(at: 3).location != NSNotFound { tail = r.substring(with: m.range(at: 3)) + tail }
             rest = r.substring(to: m.range.location)
         }
+        // "... and cinnamon with 1 cup water for 12 minutes": the cooking clause after the last
+        // ingredient is its own step ("Boil with 1 cup water for 12 minutes until mushy"), not part
+        // of the list. Without this the list fails the 4-word check and the step loses its verb.
+        var cookStep: String?
+        if let r = rest.range(of: #"\s+(?:with\s+\d|for\s+\d|with\s+(?:a|some|the)\s)[^,]*$"#,
+                              options: [.regularExpression, .caseInsensitive]) {
+            cookStep = String(rest[r]).trimmingCharacters(in: .whitespaces)
+            rest.removeSubrange(r)
+        }
         let words = rest.split(separator: " ", maxSplits: 1).map(String.init)
         // Only a cooking verb starts a run: "These will be high, but light and fluffy" is not one.
         guard words.count == 2, actionWords.union(["beat", "sift", "mash", "grind", "use", "take", "throw", "layer", "tip"])
@@ -1002,6 +1011,11 @@ enum DirectionStepParser {
                            short.map { "Add \(pair) to the \($0)\(end)" },
                            "Then add \(pair)\(end)"].compactMap { $0 }
             out.append(choices.first { $0.count <= stepBudget } ?? choices[choices.count - 1])
+        }
+        if let cookStep {
+            // The "until …" goes with the cooking, not with the last two ingredients.
+            if !tail.isEmpty, out[out.count - 1].hasSuffix(tail) { out[out.count - 1].removeLast(tail.count) }
+            out.append(verb.prefix(1).uppercased() + verb.dropFirst().lowercased() + " " + cookStep + tail)
         }
         if let after { out.append(after) }
         return out

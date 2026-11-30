@@ -13,27 +13,29 @@ import UserNotifications
 
 struct HealthProfileSection: View {
     @Environment(AppEnvironment.self) private var environment
-    @State private var showDiet = false
-    @State private var showConditions = false
-    @State private var showTargets = false
 
     var body: some View {
         let profile = environment.healthProfile
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Text("Health & diet").sectionLabelStyle()
+            // Plain NavigationLinks, like the rest of Profile. `.navigationDestination` here sat
+            // inside the tab's lazily built content, which SwiftUI flags as unreliable.
             VStack(spacing: 0) {
-                SettingRow(icon: "leaf.fill", title: "Diet & allergies",
-                           detail: profile.dietCount == 0 ? "None" : "\(profile.dietCount) on",
-                           tint: Color(hex: "3A9D5D")) { showDiet = true }
+                NavigationLink { DietAllergiesScreen() } label: {
+                    row("leaf.fill", "Diet & allergies",
+                        profile.dietCount == 0 ? "None" : "\(profile.dietCount) on", Color(hex: "3A9D5D"))
+                }
                 Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                SettingRow(icon: "heart.text.square.fill", title: "Health conditions",
-                           detail: profile.conditionCount == 0 ? "None" : "\(profile.conditionCount) on",
-                           tint: Color(hex: "D9485F")) { showConditions = true }
+                NavigationLink { HealthConditionsScreen() } label: {
+                    row("heart.text.square.fill", "Health conditions",
+                        profile.conditionCount == 0 ? "None" : "\(profile.conditionCount) on", Color(hex: "D9485F"))
+                }
                 Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                SettingRow(icon: "target", title: "Daily targets",
-                           detail: "\(profile.targets.calories.formatted()) kcal",
-                           tint: Color(hex: "E0A02E")) { showTargets = true }
+                NavigationLink { NutritionTargetsScreen() } label: {
+                    row("target", "Daily targets", "\(profile.targets.calories.formatted()) kcal", Color(hex: "E0A02E"))
+                }
             }
+            .buttonStyle(.plain)
             .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
 
@@ -42,9 +44,30 @@ struct HealthProfileSection: View {
                 .foregroundStyle(AppTheme.textTertiary)
                 .padding(.horizontal, 4)
         }
-        .navigationDestination(isPresented: $showDiet) { DietAllergiesScreen() }
-        .navigationDestination(isPresented: $showConditions) { HealthConditionsScreen() }
-        .navigationDestination(isPresented: $showTargets) { NutritionTargetsScreen() }
+    }
+
+    /// Same look as `SettingRow`, as a link label.
+    private func row(_ icon: String, _ title: String, _ detail: String, _ tint: Color) -> some View {
+        HStack(spacing: AppSpacing.sm) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(tint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(title)
+                .font(AppFont.body(16, weight: .medium))
+                .foregroundStyle(AppTheme.textPrimary)
+            Spacer()
+            Text(detail)
+                .font(AppFont.body(15))
+                .foregroundStyle(AppTheme.textSecondary)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(AppTheme.textTertiary)
+        }
+        .padding(.horizontal, AppSpacing.md)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
     }
 }
 
