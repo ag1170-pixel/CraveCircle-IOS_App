@@ -736,6 +736,13 @@ final class ActivityAlertTests: XCTestCase {
 }
 
 final class DirectionLineTests: XCTestCase {
+    func testLongIngredientListKeepsVerbAndPan() {
+        let lines = DirectionStepParser.shortLines("In a saucepan, boil tomatoes, soaked cashews, ginger, garlic, cardamoms, bay leaf, and cinnamon with 1 cup water for 12 minutes until tomatoes are mushy.")
+        XCTAssertEqual(lines.first, "In a saucepan, boil tomatoes and soaked cashews")
+        XCTAssertTrue(lines.dropFirst().allSatisfy { $0.hasPrefix("Then add") || $0.hasPrefix("Add") || $0.hasPrefix("Boil") })
+        XCTAssertTrue(lines.contains("Boil with 1 cup water for 12 minutes until tomatoes are mushy"))
+    }
+
     func testAParagraphBecomesShortLines() {
         let lines = DirectionStepParser.shortLines("Heat olive oil and butter in a large skillet over medium-high heat. Sear salmon skin-side down for 5 minutes, flip, and cook 3 minutes more. Transfer to a plate.")
         XCTAssertGreaterThan(lines.count, 2)
@@ -1020,5 +1027,18 @@ final class CustomHealthEntryTests: XCTestCase {
         XCTAssertTrue(flags.contains(HealthFlag(text: "Contains mushroom", hard: true)))
         XCTAssertTrue(flags.contains(HealthFlag(text: "Has red wine · Migraine", hard: false)))
         XCTAssertFalse(flags.contains { $0.text.contains("coriander") })
+    }
+}
+
+final class GroceryDuplicateTests: XCTestCase {
+    func testHandAddedDuplicatesMergeButRecipeItemsStay() {
+        let items = [
+            GroceryItem(id: "1", ingredientName: "Milk", checked: true),
+            GroceryItem(id: "2", ingredientName: "milk ", checked: false),
+            GroceryItem(id: "3", ingredientName: "Milk", checked: false, recipeName: "Pancakes")
+        ]
+        let merged = AppEnvironment.mergingHandAddedDuplicates(items)
+        XCTAssertEqual(merged.map(\.id), ["1", "3"])
+        XCTAssertFalse(merged[0].checked)
     }
 }

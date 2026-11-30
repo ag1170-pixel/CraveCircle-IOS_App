@@ -694,6 +694,8 @@ struct RecipeComment: Codable, Identifiable, Hashable {
     var likesCount: Int = 0
     var isLiked: Bool = false
     var imageData: Data? = nil      // optional photo: "here's how mine turned out"
+    /// The same photo once it is on the server, so everyone sees it (not just the poster's phone).
+    var imageURL: String? = nil
     var createdAt: Date? = nil
     /// What the row shows. A synced comment uses the real time; older local rows keep their label.
     var displayTime: String {
@@ -716,7 +718,8 @@ struct RecipeComment: Codable, Identifiable, Hashable {
     var sampleKey: String { "\(authorUsername)|\(text)" }
 
     /// Server list wins. A comment still waiting to upload stays. The demo rows do not.
-    /// ponytail: likes and photos stay on the phone that made them; the shared row is the text.
+    /// Photos and like counts come from the server; the poster's own copy of the photo is kept
+    /// so it shows instantly while the shared one loads.
     static func synced(remote: [RecipeComment], local: [RecipeComment]) -> [RecipeComment] {
         let demo = Set(defaultSamples.values.flatMap { $0.map(\.sampleKey) })
         let remoteIds = Set(remote.map(\.id))
@@ -726,8 +729,7 @@ struct RecipeComment: Codable, Identifiable, Hashable {
             var copy = row
             if let old = localById[row.id] {
                 copy.imageData = old.imageData
-                copy.isLiked = old.isLiked
-                copy.likesCount = old.likesCount
+                if copy.imageURL == nil { copy.imageURL = old.imageURL }
             }
             return copy
         }

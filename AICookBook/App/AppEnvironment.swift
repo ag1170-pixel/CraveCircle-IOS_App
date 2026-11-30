@@ -337,7 +337,8 @@ final class AppEnvironment {
 
         ownedCollections = loadScoped([CollectionItem].self, "owned_collections.json", userId: userId) ?? []
         sharedCollections = loadScoped([CollectionItem].self, "shared_collections.json", userId: userId) ?? []
-        groceryItems = loadScoped([GroceryItem].self, "grocery.json", userId: userId) ?? []
+        groceryItems = Self.mergingHandAddedDuplicates(
+            loadScoped([GroceryItem].self, "grocery.json", userId: userId) ?? [])
         studioDraftIds = Set(loadScoped([String].self, "studio_drafts.json", userId: userId) ?? [])
         plannedMeals = loadScoped([PlannedMeal].self, "meal_plan.json", userId: userId) ?? []
         followedCreators = Set(loadScoped([String].self, "followed_creators.json", userId: userId) ?? [])
@@ -2558,9 +2559,11 @@ final class AppEnvironment {
         }
         if likedRecipeIds.contains(id) {
             likedRecipeIds.remove(id)
+            if let n = recipeLikeCounts[id] { recipeLikeCounts[id] = max(0, n - 1) }
             Haptics.tap()
         } else {
             likedRecipeIds.insert(id)
+            if let n = recipeLikeCounts[id] { recipeLikeCounts[id] = n + 1 }
             logInteraction(recipeId: id, eventType: "like")
             Haptics.success()
             if let r = recipes.first(where: { $0.id == id }) {
@@ -2768,9 +2771,34 @@ final class AppEnvironment {
         return added
     }
 
+    /// One row per hand-typed item ("Milk" added twice before this was fixed). Keeps the first;
+    /// it stays unticked if any copy was still unticked.
+    nonisolated static func mergingHandAddedDuplicates(_ items: [GroceryItem]) -> [GroceryItem] {
+        var firstIndex: [String: Int] = [:]
+        var out: [GroceryItem] = []
+        for item in items {
+            guard item.recipeName == nil else { out.append(item); continue }
+            let key = item.ingredientName.trimmingCharacters(in: .whitespaces).lowercased()
+            if let i = firstIndex[key] {
+                if !item.checked { out[i].checked = false }
+            } else {
+                firstIndex[key] = out.count
+                out.append(item)
+            }
+        }
+        return out
+    }
+
     func addCustomGroceryItem(name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
+        // Typing "Milk" twice is one row, not two. If it was already ticked off, bring it back.
+        if let idx = groceryItems.firstIndex(where: {
+            $0.recipeName == nil && $0.ingredientName.caseInsensitiveCompare(trimmed) == .orderedSame
+        }) {
+            groceryItems[idx].checked = false
+            return
+        }
         let newItem = GroceryItem(id: UUID().uuidString, ingredientName: trimmed, checked: false)
         groceryItems.insert(newItem, at: 0)
     }
@@ -2828,7 +2856,7 @@ final class AppEnvironment {
         guard !trimmed.isEmpty || imageData != nil else { return nil }
         let user = currentUser?.fullName ?? "You"
         let handle = currentUser?.username ?? "@cravecircle"
-        let newComment = RecipeComment(
+        var newComment = RecipeComment(
             recipeId: recipeId,
             authorName: user,
             authorUsername: handle.hasPrefix("@") ? handle : "@\(handle)",
@@ -2839,14 +2867,21 @@ final class AppEnvironment {
             imageData: imageData,
             createdAt: Date()
         )
-        if !trimmed.isEmpty, canPost {
+        if canPost {
+            // The photo goes to the server first so other people see it, not just this phone.
+            if let imageData {
+                guard let url = await supabase.uploadCommentPhoto(imageData, commentId: newComment.id) else {
+                    return "Couldn't upload that photo. Try again."
+                }
+                newComment.imageURL = url
+            }
             let posted = await supabase.postComment(newComment)
             if !posted { return "Couldn't share that comment. Try again." }
         }
         var list = recipeComments[recipeId] ?? []
         list.insert(newComment, at: 0)
         recipeComments[recipeId] = list
-        if !trimmed.isEmpty, canPost {
+        if canPost {
             await refreshComments(for: recipeId)
         }
         logInteraction(recipeId: recipeId, eventType: "comment")
@@ -2866,10 +2901,21 @@ final class AppEnvironment {
 
     /// Pull the shared thread for this recipe. Both phones read the same rows.
     func refreshComments(for recipeId: String) async {
-        guard let remote = await supabase.fetchComments(recipeId: recipeId) else { return }
+        async let remoteRows = supabase.fetchComments(recipeId: recipeId)
+        async let likeRows = supabase.commentLikeCounts(recipeId: recipeId)
+        guard let remote = await remoteRows else { return }
+        let likes = await likeRows ?? [:]
         let local = (recipeComments[recipeId] ?? []).filter { !CommentModeration.isBlocked($0.text) }
         recipeComments[recipeId] = RecipeComment.synced(remote: remote, local: local)
             .filter { !CommentModeration.isBlocked($0.text) }
+            .map { comment in
+                // Shared counts from the server; a comment not on the server keeps its own.
+                guard let entry = likes[comment.id] else { return comment }
+                var copy = comment
+                copy.likesCount = entry.likes
+                copy.isLiked = entry.mine
+                return copy
+            }
     }
 
     /// Delete a comment. Server-side RLS enforces who's allowed (author, recipe owner, admin);
@@ -2906,14 +2952,26 @@ final class AppEnvironment {
     func toggleCommentLike(recipeId: String, commentId: UUID) {
         guard var list = recipeComments[recipeId],
               let idx = list.firstIndex(where: { $0.id == commentId }) else { return }
-        if list[idx].isLiked {
-            list[idx].isLiked = false
-            list[idx].likesCount = max(0, list[idx].likesCount - 1)
-        } else {
-            list[idx].isLiked = true
-            list[idx].likesCount += 1
-        }
+        let liked = !list[idx].isLiked
+        list[idx].isLiked = liked
+        list[idx].likesCount = max(0, list[idx].likesCount + (liked ? 1 : -1))
         recipeComments[recipeId] = list
+        // Signed in: the like is shared. If the server refuses, re-read the real counts.
+        guard supabase.hasSession else { return }
+        Task {
+            let ok = await supabase.setCommentLike(commentId: commentId, liked: liked)
+            if !ok { await refreshComments(for: recipeId) }
+        }
+    }
+
+    // MARK: - Recipe like counts (shared)
+
+    /// How many people liked each recipe, from the server. Missing = not loaded yet.
+    private(set) var recipeLikeCounts: [String: Int] = [:]
+
+    func refreshLikeCount(for recipeId: String) async {
+        guard let counts = await supabase.recipeLikeCounts(ids: [recipeId]) else { return }
+        recipeLikeCounts[recipeId] = counts[recipeId] ?? 0
     }
 
     // MARK: - Telemetry / Recommendation Engine

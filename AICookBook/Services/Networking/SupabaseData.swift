@@ -664,7 +664,7 @@ struct SupabaseData {
         // The anon key in `request()` is enough: the SELECT policy allows the anon role.
         guard let enc = recipeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let req = request(
-                path: "rest/v1/comments?recipe_id=eq.\(enc)&select=id,recipe_id,author_name,author_username,body,created_at&order=created_at.desc&limit=200",
+                path: "rest/v1/comments?recipe_id=eq.\(enc)&select=id,recipe_id,author_name,author_username,body,image_url,created_at&order=created_at.desc&limit=200",
                 method: "GET"
               ) else { return nil }
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -675,20 +675,70 @@ struct SupabaseData {
 
     /// Insert one comment as the signed-in user. The author id is the database default (`auth.uid()`).
     func postComment(_ comment: RecipeComment) async -> Bool {
-        guard hasSession, !comment.text.isEmpty, var req = request(path: "rest/v1/comments") else { return false }
+        guard hasSession, !comment.text.isEmpty || comment.imageURL != nil,
+              var req = request(path: "rest/v1/comments") else { return false }
         req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
-        let row: [String: Any] = [
+        var row: [String: Any] = [
             "id": comment.id.uuidString.lowercased(),
             "recipe_id": comment.recipeId,
             "author_name": comment.authorName,
             "author_username": comment.authorUsername,
             "body": comment.text
         ]
+        if let url = comment.imageURL { row["image_url"] = url }
         guard let body = try? JSONSerialization.data(withJSONObject: row) else { return false }
         req.httpBody = body
         guard let (_, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
+    }
+
+    /// Upload a comment's photo to the public bucket so other people can load it.
+    func uploadCommentPhoto(_ data: Data, commentId: UUID) async -> String? {
+        await uploadThumbnail(data: data, path: "comments/\(commentId.uuidString.lowercased()).jpg",
+                              contentType: "image/jpeg")
+    }
+
+    /// Like or unlike a comment as the signed-in user.
+    func setCommentLike(commentId: UUID, liked: Bool) async -> Bool {
+        guard hasSession, let uid = currentUserId() else { return false }
+        let id = commentId.uuidString.lowercased()
+        let req: URLRequest?
+        if liked {
+            req = request(path: "rest/v1/comment_likes", method: "POST").map {
+                var r = $0
+                r.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
+                r.httpBody = try? JSONSerialization.data(withJSONObject: ["comment_id": id, "user_id": uid])
+                return r
+            }
+        } else {
+            req = request(path: "rest/v1/comment_likes?comment_id=eq.\(id)&user_id=eq.\(uid)", method: "DELETE")
+        }
+        guard let req, let (_, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else { return false }
+        return (200..<300).contains(http.statusCode)
+    }
+
+    /// Likes per comment on one recipe, and whether the caller liked each. Readable signed out.
+    func commentLikeCounts(recipeId: String) async -> [UUID: (likes: Int, mine: Bool)]? {
+        struct Row: Decodable { let comment_id: UUID; let likes: Int; let liked_by_me: Bool }
+        guard var req = request(path: "rest/v1/rpc/comment_like_counts") else { return nil }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["p_recipe": recipeId])
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rows = try? JSONDecoder().decode([Row].self, from: data) else { return nil }
+        return Dictionary(rows.map { ($0.comment_id, ($0.likes, $0.liked_by_me)) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// How many people liked each recipe. Readable signed out.
+    func recipeLikeCounts(ids: [String]) async -> [String: Int]? {
+        struct Row: Decodable { let recipe_id: String; let likes: Int }
+        guard !ids.isEmpty, var req = request(path: "rest/v1/rpc/recipe_like_counts") else { return nil }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["p_ids": ids])
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rows = try? JSONDecoder().decode([Row].self, from: data) else { return nil }
+        return Dictionary(rows.map { ($0.recipe_id, $0.likes) }, uniquingKeysWith: { a, _ in a })
     }
 
     // MARK: - Meal Plan (owner-only read/write)
@@ -841,6 +891,7 @@ private struct RemoteCommentRow: Decodable {
     let authorName: String
     let authorUsername: String
     let body: String
+    let imageUrl: String?
     let createdAt: Date
     var comment: RecipeComment {
         RecipeComment(
@@ -850,6 +901,7 @@ private struct RemoteCommentRow: Decodable {
             authorUsername: authorUsername,
             text: body,
             timeAgo: "",
+            imageURL: imageUrl,
             createdAt: createdAt
         )
     }

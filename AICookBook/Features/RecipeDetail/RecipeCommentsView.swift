@@ -103,6 +103,14 @@ struct RecipeCommentsSection: View {
                 }
             }
 
+            // Guests can comment, but only on this phone. Say so, so nobody thinks it went public.
+            if environment.isGuest {
+                Text("As a guest, your comments stay on this phone. Sign in to share them with everyone.")
+                    .font(AppFont.body(12))
+                    .foregroundStyle(AppTheme.textTertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             // Composer: one rounded field, photo on the left, send button inside on the right.
             HStack(alignment: .bottom, spacing: AppSpacing.xs) {
                 PhotosPicker(selection: $pickedItem, matching: .images) {
@@ -252,7 +260,8 @@ struct CommentRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                // Photo of how their dish turned out.
+                // Photo of how their dish turned out: this phone's copy if it has one, else the
+                // shared one from the server (what everyone else sees).
                 if let data = comment.imageData, let ui = UIImage(data: data) {
                     Image(uiImage: ui)
                         .resizable()
@@ -262,6 +271,20 @@ struct CommentRow: View {
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .padding(.top, 2)
+                } else if let link = comment.imageURL, let url = URL(string: link) {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            AppTheme.surfaceElevated
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 170)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.top, 2)
+                    .accessibilityLabel("Photo from \(comment.authorName)")
                 }
             }
 

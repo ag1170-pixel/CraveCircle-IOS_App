@@ -128,7 +128,10 @@ struct RecipeDetailScreen: View {
         // Like, Share and More sit in the navigation bar beside Back. Drawn as a floating overlay
         // they were under the transparent bar, which took every tap.
         .toolbar { topControls }
-        .task(id: recipe.id) { environment.refreshAuthoritativeNutrition(for: recipe) }
+        .task(id: recipe.id) {
+            environment.refreshAuthoritativeNutrition(for: recipe)
+            await environment.refreshLikeCount(for: recipe.id)
+        }
         // `initial`: a recipe opened before (estimate already cached) has its numbers ready before
         // this screen appears, so there is no later change to wait for.
         .onChange(of: environment.selectedRecipe, initial: true) { _, selected in
@@ -895,6 +898,11 @@ struct RecipeDetailScreen: View {
                 divider
             }
             metaItem("Serves", "\(servings)")
+            // How many people liked it, shared across everyone (loaded from the server).
+            if let likes = environment.recipeLikeCounts[recipe.id], likes > 0 {
+                divider
+                metaItem(likes == 1 ? "Like" : "Likes", "\(likes)")
+            }
         }
     }
 
