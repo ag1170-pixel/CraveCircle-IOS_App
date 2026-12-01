@@ -50,6 +50,7 @@ struct ProfileScreen: View {
     }
 
     @State private var showLanguagePicker = false
+    @State private var showPreferences = false
     @State private var showTranscribeTest = false
     @State private var showServerPicker = false
     @State private var showNotifications = false
@@ -61,6 +62,15 @@ struct ProfileScreen: View {
     @State private var showContactOptions = false
     @State private var activeSafariURL: IdentifiableURL? = nil
     @State private var activeLegalDocument: LocalLegalDocument? = nil
+
+    /// "Vegetarian · 3 cuisines" — what the feed is built on right now.
+    private var preferencesSummary: String? {
+        let a = environment.onboardingAnswers
+        var parts: [String] = []
+        if let eating = a.eating { parts.append(eating.title) }
+        if !a.cuisines.isEmpty { parts.append("\(a.cuisines.count) cuisine\(a.cuisines.count == 1 ? "" : "s")") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 
     private var language: AppLanguage {
         AppLanguage(rawValue: langCode) ?? LanguagePrefs.default
@@ -106,6 +116,11 @@ struct ProfileScreen: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground { AppScreenBackground() }
+        }
+        .fullScreenCover(isPresented: $showPreferences) {
+            OnboardingView(editing: true,
+                           onCompletion: { showPreferences = false },
+                           onCancel: { showPreferences = false })
         }
         .sheet(isPresented: $showLanguagePicker) {
             LanguagePickerSheet(selection: $langCode)
@@ -251,6 +266,12 @@ struct ProfileScreen: View {
             Text("Preferences").sectionLabelStyle()
 
             VStack(spacing: 0) {
+                // The onboarding questions again, filled in: diet, cuisines, goals, sources, language.
+                SettingRow(icon: "slider.horizontal.3", title: "Your cooking preferences",
+                           detail: preferencesSummary, tint: Color(hex: "C2410C")) {
+                    showPreferences = true
+                }
+                Divider().overlay(AppTheme.separator).padding(.leading, 56)
                 SettingRow(
                     icon: "globe",
                     title: "Recipe language",

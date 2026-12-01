@@ -44,7 +44,8 @@ struct FlashcardCookScreen: View {
     @State private var index = 0
     @State private var timerStepNumber: Int?
     @State private var voiceOn = true
-    @State private var readAloud = false
+    // On from the start for people who picked "Learn to cook" at onboarding.
+    @State private var readAloud = UserDefaults.standard.bool(forKey: AppEnvironment.readAloudDefaultKey)
     @State private var reader = SpeechReader()
 
     private let cards: [FlashCard]
@@ -183,6 +184,7 @@ struct FlashcardCookScreen: View {
             reader.onStart = { [weak voice] in voice?.suppress(true) }
             reader.onFinish = { [weak voice] in voice?.suppress(false) }
             if voiceOn { voice.start() }
+            speakCurrentCard()   // only speaks when read-aloud is on (it starts on for "Learn to cook")
         }
         .onDisappear {
             lockOrientation(.portrait)

@@ -3065,19 +3065,130 @@ final class AppEnvironment {
                 fitting.append(contentsOf: extra)
             }
         }
-        let wantsProtein = healthProfile.diets.contains(.highProtein)
-        let wantsMed = healthProfile.diets.contains(.mediterranean)
-        guard wantsProtein || wantsMed else { return fitting }
+        // Onboarding answers set the order: cuisines, goals, and variety (RecommendationEngine).
+        fitting = RecommendationEngine.answerOrdered(
+            fitting, goals: activeGoals, preferredCuisines: preferredCuisines,
+            nutrition: nutritionForRanking(goals: activeGoals))
+        guard healthProfile.diets.contains(.mediterranean) else { return fitting }
         let medWords = ["olive oil", "feta", "chickpea", "hummus", "tomato", "lentil", "salmon", "olive", "greek"]
         func boosted(_ r: Recipe) -> Bool {
-            if wantsProtein, (shownNutrition(for: r)?.proteinG ?? 0) >= 20 { return true }
-            if wantsMed {
-                let text = (r.title + " " + r.ingredients.flatMap(\.items).joined(separator: " ")).lowercased()
-                return medWords.contains { text.contains($0) }
-            }
-            return false
+            let text = (r.title + " " + r.ingredients.flatMap(\.items).joined(separator: " ")).lowercased()
+            return medWords.contains { text.contains($0) }
         }
         return fitting.filter(boosted) + fitting.filter { !boosted($0) }
+    }
+
+    // MARK: Onboarding answers
+
+    /// Goals in effect: the onboarding answers, plus High-protein switched on in Health & diet.
+    var activeGoals: Set<CookingGoal> {
+        var goals = Set(onboardingGoalsRaw.split(separator: ",").compactMap { CookingGoal(rawValue: String($0)) })
+        if healthProfile.diets.contains(.highProtein) { goals.insert(.protein) }
+        return goals
+    }
+
+    /// Nutrition is only looked up when a goal ranks by it (each lookup hashes the recipe).
+    private func nutritionForRanking(goals: Set<CookingGoal>) -> (Recipe) -> RecipeNutrition? {
+        guard goals.contains(.protein) || goals.contains(.healthier) else { return { _ in nil } }
+        return { [unowned self] r in self.shownNutrition(for: r) ?? r.nutrition }
+    }
+
+    /// The answers as they stand now: the saved set, or (for people who onboarded before it
+    /// existed) one rebuilt from the profile, so Profile › Your cooking preferences opens filled in.
+    var onboardingAnswers: OnboardingAnswers {
+        _ = answersRevision   // the saved copy lives in UserDefaults; this makes views redraw on a save
+        if let saved = OnboardingAnswers.load() { return saved }
+        var a = OnboardingAnswers()
+        a.eating = EatingStyle(diets: healthProfile.diets)
+        a.allergens = healthProfile.allergens
+        a.cuisines = preferredCuisines
+        a.goals = Set(onboardingGoalsRaw.split(separator: ",").compactMap { CookingGoal(rawValue: String($0)) })
+        a.habits = Set(onboardingSourcesRaw.split(separator: ",").compactMap { RecipeHabit(rawValue: String($0)) })
+        a.language = UserDefaults.standard.string(forKey: LanguagePrefs.key) ?? LanguagePrefs.default.rawValue
+        a.indianNames = UserDefaults.standard.bool(forKey: IndianIngredientNames.key)
+        return a
+    }
+
+    /// Put every answer to work, save it with today's date, and (signed in) send it to the
+    /// profile. `finish` also ends onboarding; Profile edits pass false.
+    func applyOnboardingAnswers(_ answers: OnboardingAnswers, finish: Bool) {
+        var a = answers
+        a.answeredAt = Date()
+        a.save()
+        answersRevision += 1
+
+        // Rules: eating style and allergens (kept on this phone, like the rest of Health & diet).
+        var profile = healthProfile
+        profile.diets.subtract([.vegetarian, .eggetarian, .vegan])
+        if let diet = a.eating?.diet { profile.diets.insert(diet) }
+        if a.goals.contains(.protein) { profile.diets.insert(.highProtein) } else { profile.diets.remove(.highProtein) }
+        profile.allergens = a.allergens
+        healthProfile = profile
+
+        // Order: cuisines and goals. Habits pick the how-to.
+        preferredCuisines = a.cuisines
+        onboardingGoalsRaw = a.goals.map(\.rawValue).sorted().joined(separator: ",")
+        onboardingSourcesRaw = a.habits.map(\.rawValue).sorted().joined(separator: ",")
+
+        // How recipes read. Learning to cook turns on read-aloud in cook mode.
+        UserDefaults.standard.set(a.language, forKey: LanguagePrefs.key)
+        UserDefaults(suiteName: Self.appGroupID)?.set(a.language, forKey: "shared_recipe_language")
+        UserDefaults.standard.set(a.indianNames, forKey: IndianIngredientNames.key)
+        if a.goals.contains(.improve) { UserDefaults.standard.set(true, forKey: Self.readAloudDefaultKey) }
+
+        if !isGuest {
+            let cuisines = Array(a.cuisines).sorted()
+            let goals = a.goals.map(\.rawValue).sorted()
+            let habits = a.habits.map(\.rawValue).sorted()
+            Task { _ = await supabase.saveOnboardingAnswers(cuisines: cuisines, goals: goals, sources: habits, hearAbout: nil) }
+        }
+        if finish { markOnboarded() }
+        Task { await fetchSuggestedFeed(force: true) }
+    }
+
+    /// Bumped on every save of the answers (see `onboardingAnswers`).
+    private(set) var answersRevision = 0
+
+    /// Cook mode starts with read-aloud on when this is set ("Learn to cook").
+    static let readAloudDefaultKey = "cook_read_aloud_default"
+
+    /// "I have an account": skip the first-run questions and go to sign-in. If that account
+    /// never onboarded, the questions come back after sign-in.
+    func skipPreAuthOnboarding() {
+        deviceOnboarded = true
+    }
+
+    /// The dishes the last onboarding screen shows: allowed by the rules, in answer order,
+    /// each with up to three reasons drawn from the answers.
+    func onboardingPicks(for a: OnboardingAnswers, limit: Int = 3) -> [(recipe: Recipe, reasons: [String])] {
+        var profile = healthProfile
+        profile.diets.subtract([.vegetarian, .eggetarian, .vegan])
+        if let diet = a.eating?.diet { profile.diets.insert(diet) }
+        profile.allergens = a.allergens
+        let allowed = recipes.filter { !HealthCheck.flags(for: $0, profile: profile).contains(where: \.hard) }
+        let nutrition: (Recipe) -> RecipeNutrition? = { [unowned self] r in self.shownNutrition(for: r) ?? r.nutrition }
+        let ordered = RecommendationEngine.answerOrdered(allowed, goals: a.goals, preferredCuisines: a.cuisines,
+                                                         nutrition: nutrition)
+        return ordered.prefix(limit).map { r in
+            var reasons: [String] = []
+            if let chip = a.eating?.chip { reasons.append(chip) }
+            if let id = RecommendationEngine.cuisineIds(for: r).first(where: { a.cuisines.contains($0) }),
+               let label = RecommendationEngine.cuisines.first(where: { $0.id == id })?.label {
+                reasons.append(label)
+            }
+            let minutes = RecipeSearch.totalMinutes(r)
+            if a.goals.contains(.protein), let p = nutrition(r)?.proteinG, p >= 20 {
+                reasons.append("\(Int(p.rounded())) g protein")
+            } else if a.goals.contains(.healthier), let k = nutrition(r)?.calories, k > 0, k < 500 {
+                reasons.append("\(Int(k.rounded())) kcal")
+            } else if minutes > 0, minutes <= 30 {
+                reasons.append("Quick")
+            }
+            if reasons.count < 3, let allergen = Allergen.allCases.first(where: { a.allergens.contains($0) }) {
+                reasons.append("No \(allergen.title.lowercased())")
+            }
+            return (r, Array(reasons.prefix(3)))
+        }
     }
     /// recipeId → short "why you're seeing this" reason, when there's a real personalized signal.
     private(set) var suggestionReasons: [String: String] = [:]

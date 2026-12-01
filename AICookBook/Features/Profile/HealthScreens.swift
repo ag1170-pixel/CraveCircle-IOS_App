@@ -271,7 +271,7 @@ private struct OwnIngredientsCard: View {
 }
 
 /// Lays chips left to right, wrapping to a new line when a row is full.
-private struct ChipFlow: Layout {
+struct ChipFlow: Layout {
     var spacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

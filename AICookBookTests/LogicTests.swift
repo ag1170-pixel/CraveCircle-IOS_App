@@ -1105,3 +1105,55 @@ final class NutritionSignatureTests: XCTestCase {
         XCTAssertEqual(NutritionEstimator.cacheSignature(for: reloaded), first)
     }
 }
+
+final class OnboardingAnswerTests: XCTestCase {
+    private func recipe(_ id: String, _ title: String, _ items: [String], cook: String? = nil) -> Recipe {
+        var r = Recipe(id: id, ownerId: "t", title: title, servings: 2,
+                       ingredients: [IngredientGroup(groupName: nil, items: items)], directions: [])
+        r.cookTime = cook
+        return r
+    }
+
+    func testVegetarianExcludesEggButEggetarianAllowsIt() {
+        let omelette = recipe("o", "Masala Omelette", ["3 eggs", "1 onion"])
+        let curry = recipe("c", "Chicken Curry", ["500g chicken", "1 onion"])
+        var veg = HealthProfile(); veg.diets = [.vegetarian]
+        var egg = HealthProfile(); egg.diets = [.eggetarian]
+        XCTAssertTrue(HealthCheck.flags(for: omelette, profile: veg).contains { $0.hard })
+        XCTAssertFalse(HealthCheck.flags(for: omelette, profile: egg).contains { $0.hard })
+        XCTAssertTrue(HealthCheck.flags(for: curry, profile: egg).contains { $0.hard })
+    }
+
+    func testPickedCuisineAndQuickGoalComeFirst() {
+        let pasta = recipe("p", "Spaghetti Carbonara", ["200g spaghetti", "parmesan"], cook: "20 min")
+        let slowDal = recipe("d", "Dal Makhani", ["1 cup urad dal", "2 tbsp ghee"], cook: "1 hr 30 min")
+        let quickPaneer = recipe("q", "Paneer Bhurji", ["200g paneer", "1 tsp garam masala"], cook: "15 min")
+        let ordered = RecommendationEngine.answerOrdered(
+            [pasta, slowDal, quickPaneer], goals: [.quick], preferredCuisines: ["indian"], nutrition: { _ in nil })
+        XCTAssertEqual(ordered.map(\.id), ["q", "d", "p"])   // Indian+quick 50, Indian 30, quick 20
+    }
+
+    func testNoMoreThanTwoOfOneCuisineInARow() {
+        let indian = (1...4).map { recipe("i\($0)", "Paneer Dish \($0)", ["paneer", "garam masala"]) }
+        let italian = recipe("it", "Pasta", ["spaghetti", "basil"])
+        let ordered = RecommendationEngine.answerOrdered(indian + [italian], goals: [], preferredCuisines: ["indian"],
+                                                         nutrition: { _ in nil })
+        XCTAssertEqual(ordered.prefix(3).map(\.id), ["i1", "i2", "it"])
+    }
+
+    func testHowToFollowsWhereRecipesComeFrom() {
+        XCTAssertEqual(RecipeHabit.primary(of: [.printed, .websites]), .websites)
+        XCTAssertEqual(RecipeHabit.primary(of: []), .social)
+        XCTAssertEqual(RecipeHabit.printed.howTo.title, "Save a family recipe")
+    }
+
+    func testAnswersSurviveSaveAndOldGoalIdsStillRead() throws {
+        var a = OnboardingAnswers()
+        a.eating = .eggetarian; a.allergens = [.peanuts]; a.cuisines = ["indian"]
+        a.goals = [.quick, .protein]; a.habits = [.social]; a.language = "hi"; a.indianNames = true
+        let back = try JSONDecoder().decode(OnboardingAnswers.self, from: JSONEncoder().encode(a))
+        XCTAssertEqual(back, a)
+        XCTAssertEqual(CookingGoal(rawValue: "improve"), .improve)   // saved by the old onboarding
+        XCTAssertEqual(EatingStyle(diets: [.eggetarian, .highProtein]), .eggetarian)
+    }
+}

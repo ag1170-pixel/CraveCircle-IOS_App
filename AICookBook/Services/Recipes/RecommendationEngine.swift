@@ -147,6 +147,7 @@ enum RecommendationEngine {
     /// or ingredients. Keys are stable ids stored in `preferredCuisines`.
     static let cuisines: [(id: String, label: String, keywords: [String])] = [
         ("indian",        "Indian",        ["paneer","masala","curry","tikka","dal","daal","naan","tandoori","ghee","garam","biryani","chutney","samosa"]),
+        ("streetfood",    "Street food",   ["pav bhaji","vada pav","chaat","pani puri","golgappa","bhel","dabeli","kathi roll","frankie","momos","kachori","chole bhature","bhature","pakora","pakoda","misal"]),
         ("italian",       "Italian",       ["pasta","rigatoni","spaghetti","parmesan","basil","mozzarella","risotto","pesto","pizza","carbonara","lasagna","fettuccine","alfredo","gnocchi","minestrone","bruschetta","ricotta","bolognese"]),
         ("mexican",       "Mexican",       ["taco","burrito","salsa","chipotle","guacamole","tortilla","quesadilla","enchilada","jalapeno","fajita","carnitas","nacho","refried"]),
         ("korean",        "Korean",        ["gochujang","kimchi","bibimbap","bulgogi","tteokbokki","gochugaru"]),
@@ -219,5 +220,72 @@ enum RecommendationEngine {
                 .map(String.init)
                 .filter { $0.count >= 3 && !stopwords.contains($0) && Int($0) == nil }
         )
+    }
+}
+
+// MARK: - Onboarding answers → feed order
+
+extension RecommendationEngine {
+    /// Cuisine ids a recipe matches (by title and ingredient keywords), in list order.
+    static func cuisineIds(for r: Recipe) -> [String] {
+        let text = recipeText(r)
+        return recommendationCuisines.filter { c in c.keywords.contains { text.contains($0) } }.map(\.id)
+    }
+
+    /// Points a recipe earns from the onboarding answers. Rules (diet, allergens) are applied
+    /// before this; this only decides the order of what is left.
+    static func answerScore(_ r: Recipe,
+                            goals: Set<CookingGoal>,
+                            preferredCuisines: Set<String>,
+                            nutrition: RecipeNutrition?,
+                            cuisines: [String]? = nil) -> Int {
+        var score = 0
+        if !preferredCuisines.isDisjoint(with: cuisines ?? cuisineIds(for: r)) { score += 30 }
+        let minutes = RecipeSearch.totalMinutes(r)
+        if goals.contains(.quick), minutes > 0, minutes <= 30 { score += 20 }
+        if goals.contains(.protein), (nutrition?.proteinG ?? 0) >= 20 { score += 20 }
+        if goals.contains(.healthier), let kcal = nutrition?.calories, kcal > 0, kcal < 500 { score += 15 }
+        if goals.contains(.improve), r.ingredients.flatMap(\.items).count <= 10 { score += 15 }
+        return score
+    }
+
+    /// The feed in answer order:
+    /// 1. sort by `answerScore`, keeping the incoming order (taste history) for ties;
+    /// 2. with "Try new cuisines", every 4th place goes to a dish from a cuisine not picked;
+    /// 3. no more than 2 dishes of one cuisine in any 6 in a row, so it never turns into one dish type.
+    static func answerOrdered(_ recipes: [Recipe],
+                              goals: Set<CookingGoal>,
+                              preferredCuisines: Set<String>,
+                              nutrition: (Recipe) -> RecipeNutrition?) -> [Recipe] {
+        // Each recipe's cuisines once: Home recomputes this on every redraw.
+        let cuisinesOf = Dictionary(recipes.map { ($0.id, cuisineIds(for: $0)) }, uniquingKeysWith: { a, _ in a })
+        let scored = recipes.enumerated().map { item in
+            (index: item.offset, recipe: item.element,
+             score: answerScore(item.element, goals: goals, preferredCuisines: preferredCuisines,
+                                nutrition: nutrition(item.element), cuisines: cuisinesOf[item.element.id] ?? []))
+        }
+        var queue = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }.map(\.recipe)
+
+        var out: [Recipe] = []
+        var mainOfOut: [String?] = []
+        while !queue.isEmpty {
+            var pick = 0
+            if goals.contains(.tryNew), !preferredCuisines.isEmpty, out.count % 4 == 3,
+               let fresh = queue.firstIndex(where: { r in
+                   let ids = cuisinesOf[r.id] ?? []
+                   return !ids.isEmpty && preferredCuisines.isDisjoint(with: ids)
+               }) {
+                pick = fresh
+            } else if let varied = queue.firstIndex(where: { r in
+                guard let main = cuisinesOf[r.id]?.first else { return true }
+                return mainOfOut.suffix(5).filter { $0 == main }.count < 2
+            }) {
+                pick = varied
+            }
+            let chosen = queue.remove(at: pick)
+            out.append(chosen)
+            mainOfOut.append(cuisinesOf[chosen.id]?.first)
+        }
+        return out
     }
 }

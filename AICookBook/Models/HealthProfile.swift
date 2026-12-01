@@ -18,11 +18,12 @@ import Foundation
 // MARK: - Choices
 
 enum DietStyle: String, Codable, CaseIterable, Identifiable {
-    case vegetarian, vegan, pescatarian, plantBased, keto, lowCarb, paleo, highProtein, mediterranean
+    case vegetarian, eggetarian, vegan, pescatarian, plantBased, keto, lowCarb, paleo, highProtein, mediterranean
     var id: String { rawValue }
     var title: String {
         switch self {
         case .vegetarian: "Vegetarian"
+        case .eggetarian: "Eggetarian"
         case .vegan: "Vegan"
         case .pescatarian: "Pescatarian"
         case .plantBased: "Plant-based"
@@ -36,6 +37,7 @@ enum DietStyle: String, Codable, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .vegetarian: "carrot"
+        case .eggetarian: "oval"
         case .vegan, .plantBased: "leaf"
         case .pescatarian: "fish"
         case .keto, .lowCarb: "chart.bar.xaxis"
@@ -394,8 +396,11 @@ enum HealthCheck {
 
         for d in DietStyle.allCases where profile.diets.contains(d) {
             switch d {
-            case .vegetarian where hasMeat || hasFish || hasShellfish:
+            // Indian convention, as in Search: vegetarian means no egg either. Eggetarian allows it.
+            case .vegetarian where hasMeat || hasFish || hasShellfish || hasEgg:
                 hard.append("Not vegetarian")
+            case .eggetarian where hasMeat || hasFish || hasShellfish:
+                hard.append("Has meat or fish")
             case .vegan where hasMeat || hasFish || hasShellfish || hasDairy || hasEgg || has(["honey"]),
                  .plantBased where hasMeat || hasFish || hasShellfish || hasDairy || hasEgg:
                 hard.append("Not \(d.title.lowercased())")
