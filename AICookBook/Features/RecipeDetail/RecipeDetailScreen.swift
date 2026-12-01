@@ -33,6 +33,7 @@ struct RecipeDetailScreen: View {
     @State private var recipe: Recipe
 
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -142,6 +143,12 @@ struct RecipeDetailScreen: View {
             if recipe.nutrition?.breakdown?.isEmpty == false,
                let incoming = selected.nutrition, incoming.estimated, incoming.breakdown?.isEmpty != false { return }
             recipe.nutrition = selected.nutrition
+        }
+        .onChange(of: environment.shownNutrition(for: recipe), initial: true) { _, computed in
+            guard let computed, computed != recipe.nutrition else { return }
+            if recipe.nutrition?.breakdown?.isEmpty == false,
+               computed.estimated, computed.breakdown?.isEmpty != false { return }
+            recipe.nutrition = computed
         }
         .coordinateSpace(.named("detail"))
         // Disable iOS 26's content-wide pop recognizer. The native edge-back gesture remains
@@ -319,6 +326,7 @@ struct RecipeDetailScreen: View {
                 Haptics.success()
                 environment.deleteOwnedRecipe(id: recipe.id)
                 environment.dismissRecipeDetail()
+                dismiss()
             }
             Button("Back", role: .cancel) {}
         } message: {
@@ -1556,6 +1564,7 @@ private struct ContentPopGesture: UIViewControllerRepresentable {
 
 struct RecipeDetailPager: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var index: Int
     @State private var segment = 0            // 0 = Ingredients, 1 = Directions
@@ -1589,6 +1598,7 @@ struct RecipeDetailPager: View {
                     if (dir > 0 && index < list.count - 1) || (dir < 0 && index > 0) {
                         guard environment.canViewRecipe() else {
                             environment.dismissRecipeDetail()
+                            dismiss()
                             return
                         }
                     }
@@ -1605,8 +1615,13 @@ struct RecipeDetailPager: View {
         .background(AppScreenBackground())
         .onChange(of: index) { _, next in
             // Keep `selectedRecipe` pointing at the page on screen (nutrition, share, guest budget).
-            guard list.indices.contains(next), environment.selectedRecipe != nil else { return }
-            environment.selectRecipe(current(list[next]), in: environment.recipeSwipeContext)
+            guard list.indices.contains(next) else { return }
+            let nextRecipe = current(list[next])
+            if environment.selectedRecipe != nil {
+                environment.selectRecipe(nextRecipe, in: environment.recipeSwipeContext)
+            } else {
+                environment.refreshAuthoritativeNutrition(for: nextRecipe)
+            }
         }
     }
 }

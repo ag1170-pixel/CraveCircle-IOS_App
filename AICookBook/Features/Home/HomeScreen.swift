@@ -39,8 +39,8 @@ struct HomeScreen: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Namespace private var heroZoomNamespace
     @Binding var showingImportSheet: Bool
-    var zoomNamespace: Namespace.ID
     @State private var showNotifications = false
     @State private var showMealPlan = false
     /// Community Recipes shows this many cards; reaching the last one reveals the next batch.
@@ -188,6 +188,27 @@ struct HomeScreen: View {
                         // so the bell on home stops saying "new" the moment they come back.
                         environment.markAllNotificationsRead()
                     }
+            }
+            .navigationDestination(for: FeaturedPickTarget.self) { target in
+                RecipeDetailPager(
+                    start: environment.resolvedNutritionRecipe(target.recipe),
+                    context: target.context
+                )
+                .environment(environment)
+                .toolbarBackground(.hidden, for: .navigationBar)
+                .toolbarVisibility(.hidden, for: .tabBar)
+                .modifier(ZoomNavigationTransitionModifier(
+                    sourceID: "home-pick-\(target.recipeID)",
+                    namespace: heroZoomNamespace
+                ))
+                .onAppear {
+                    Haptics.tap()
+                    environment.hidesImportFAB = true
+                    _ = environment.canViewRecipe(target.recipeID)
+                }
+                .onDisappear {
+                    environment.hidesImportFAB = false
+                }
             }
             .sheet(isPresented: $showShared) {
                 SharedScreen()
@@ -1018,8 +1039,8 @@ struct HomeScreen: View {
                             .containerRelativeFrame(.horizontal)
                             .scrollTransition(.interactive, axis: .horizontal) { content, phase in
                                 content
-                                    .scaleEffect(reduceMotion || phase.isIdentity ? 1 : 0.96)
-                                    .opacity(reduceMotion || phase.isIdentity ? 1 : 0.88)
+                                    .scaleEffect(reduceMotion || phase.isIdentity ? 1 : 0.97)
+                                    .opacity(reduceMotion || phase.isIdentity ? 1 : 0.92)
                             }
                             .id(recipe.id)
                     }
@@ -1048,10 +1069,7 @@ struct HomeScreen: View {
     }
 
     private func tonightsPick(_ recipe: Recipe, context: [Recipe], label: String) -> some View {
-        Button {
-            Haptics.tap()
-            environment.selectRecipe(recipe, in: context, zoomSourceID: "home-pick-\(recipe.id)")
-        } label: {
+        NavigationLink(value: FeaturedPickTarget(recipeID: recipe.id, recipe: recipe, context: context)) {
             ZStack(alignment: .bottomLeading) {
                 Color.clear
                     .aspectRatio(0.9, contentMode: .fit)
@@ -1090,13 +1108,13 @@ struct HomeScreen: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .matchedTransitionSource(id: "home-pick-\(recipe.id)", in: zoomNamespace) { source in
+            .matchedTransitionSource(id: "home-pick-\(recipe.id)", in: heroZoomNamespace) { source in
                 source
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .background(AppTheme.background)
             }
         }
-        .buttonStyle(HeroCardButtonStyle())
+        .buttonStyle(.plain)
         // Not a perch for the kitchen cat: she would sit on top of the featured photo.
         .accessibilityLabel("\(label.capitalized): \(recipe.title), \(metaLine(recipe))")
         .accessibilityHint("Opens the recipe")
@@ -1144,16 +1162,32 @@ struct HomeScreen: View {
         }
     }
 
-    private struct HeroCardButtonStyle: ButtonStyle {
+    private struct FeaturedPickTarget: Hashable {
+        let recipeID: String
+        let recipe: Recipe
+        let context: [Recipe]
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.recipeID == rhs.recipeID && lhs.context.map(\.id) == rhs.context.map(\.id)
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(recipeID)
+            hasher.combine(context.map(\.id))
+        }
+    }
+
+    private struct ZoomNavigationTransitionModifier: ViewModifier {
+        let sourceID: String
+        let namespace: Namespace.ID
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-                .animation(
-                    reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
-                    value: configuration.isPressed
-                )
+        func body(content: Content) -> some View {
+            if reduceMotion {
+                content
+            } else {
+                content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+            }
         }
     }
 

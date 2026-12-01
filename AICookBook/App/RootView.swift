@@ -347,8 +347,6 @@ struct LoginView: View {
 // MARK: - SwiftUI View Component
 struct MainTabView: View {
     @Environment(AppEnvironment.self) private var environment
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var recipeZoomNamespace
     @State private var showingImportSheet = false
     @State private var showingAddGrocery = false
     @State private var showingProgressDetail = false
@@ -443,7 +441,7 @@ struct MainTabView: View {
         NavigationStack {
             TabView(selection: $tab) {
                 Tab(value: AppTab.home) {
-                    HomeScreen(showingImportSheet: importSheetBinding, zoomNamespace: recipeZoomNamespace)
+                    HomeScreen(showingImportSheet: importSheetBinding)
                 } label: {
                     Image(systemName: AppTab.home.icon)
                         .accessibilityLabel(AppTab.home.title)
@@ -489,19 +487,7 @@ struct MainTabView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar(tab == .profile ? .visible : .hidden, for: .navigationBar)
             .navigationDestination(isPresented: Binding(
-                get: { environment.selectedRecipe != nil && environment.recipeZoomSourceID != nil && !reduceMotion },
-                set: { isPresented in
-                    if !isPresented { environment.dismissRecipeDetail() }
-                }
-            )) {
-                recipeDetailDestination
-                    .navigationTransition(.zoom(
-                        sourceID: environment.recipeZoomSourceID ?? "",
-                        in: recipeZoomNamespace
-                    ))
-            }
-            .navigationDestination(isPresented: Binding(
-                get: { environment.selectedRecipe != nil && (environment.recipeZoomSourceID == nil || reduceMotion) },
+                get: { environment.selectedRecipe != nil },
                 set: { isPresented in
                     if !isPresented { environment.dismissRecipeDetail() }
                 }
