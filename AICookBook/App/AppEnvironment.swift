@@ -410,6 +410,7 @@ final class AppEnvironment {
         nutritionAttempted = []
         nutritionCache = [:]
         recipeSwipeContext = nil
+        recipeZoomSourceID = nil
     }
 
     func bootstrap() async {
@@ -1004,11 +1005,16 @@ final class AppEnvironment {
     }
 
     private(set) var recipeSwipeContext: [Recipe]?
+    /// Source card id for the Apple-native zoom transition when opening a featured Home card.
+    private(set) var recipeZoomSourceID: String?
 
-    func selectRecipe(_ recipe: Recipe, in context: [Recipe]? = nil) {
+    func selectRecipe(_ recipe: Recipe, in context: [Recipe]? = nil, zoomSourceID: String? = nil) {
         // For guests this records the recipe id in the view budget. Returns false (and raises
         // the paywall) once they've opened `guestViewLimit` distinct recipes.
         guard canViewRecipe(recipe.id) else { return }
+        if selectedRecipe == nil {
+            recipeZoomSourceID = zoomSourceID
+        }
         recipeSwipeContext = context
         var openedRecipe = recipe
         if let cached = nutritionCache[recipe.id],
@@ -1125,6 +1131,8 @@ final class AppEnvironment {
     func dismissRecipeDetail() {
         selectedRecipe = nil
         recipeSwipeContext = nil
+        // Keep `recipeZoomSourceID` intact until the next `selectRecipe` so the pop
+        // transition still knows which card to zoom back into.
     }
 
     /// Save edits to a recipe the user owns (updates the list + open detail).

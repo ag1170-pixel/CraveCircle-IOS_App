@@ -37,7 +37,10 @@ struct HorizontalScrollFrameKey: PreferenceKey {
 // MARK: - SwiftUI View Component
 struct HomeScreen: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Binding var showingImportSheet: Bool
+    var zoomNamespace: Namespace.ID
     @State private var showNotifications = false
     @State private var showMealPlan = false
     /// Community Recipes shows this many cards; reaching the last one reveals the next batch.
@@ -1013,6 +1016,11 @@ struct HomeScreen: View {
                         tonightsPick(recipe, context: picks, label: Self.pickLabel(for: slot))
                             .padding(.horizontal, AppSpacing.md)
                             .containerRelativeFrame(.horizontal)
+                            .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                content
+                                    .scaleEffect(reduceMotion || phase.isIdentity ? 1 : 0.96)
+                                    .opacity(reduceMotion || phase.isIdentity ? 1 : 0.88)
+                            }
                             .id(recipe.id)
                     }
                 }
@@ -1032,7 +1040,7 @@ struct HomeScreen: View {
                             .frame(width: (pickID ?? picks.first?.id) == recipe.id ? 18 : 6, height: 6)
                     }
                 }
-                .animation(AppMotion.snappy, value: pickID)
+                .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: pickID)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Dish \((picks.firstIndex { $0.id == (pickID ?? picks.first?.id) } ?? 0) + 1) of \(picks.count). Swipe for more.")
             }
@@ -1042,17 +1050,13 @@ struct HomeScreen: View {
     private func tonightsPick(_ recipe: Recipe, context: [Recipe], label: String) -> some View {
         Button {
             Haptics.tap()
-            environment.selectRecipe(recipe, in: context)
+            environment.selectRecipe(recipe, in: context, zoomSourceID: "home-pick-\(recipe.id)")
         } label: {
             ZStack(alignment: .bottomLeading) {
                 Color.clear
                     .aspectRatio(0.9, contentMode: .fit)
                     .overlay { RecipeCoverImage(recipe: recipe).scaledToFill() }
                     .clipped()
-                LinearGradient(stops: [.init(color: .clear, location: 0.35),
-                                       .init(color: .black.opacity(0.12), location: 0.55),
-                                       .init(color: .black.opacity(0.74), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(label)
                         .font(AppFont.label(12, weight: .bold))
@@ -1078,15 +1082,79 @@ struct HomeScreen: View {
                     }
                     .padding(.top, 6)
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
+                .padding(.top, 52)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { frostedCardBackdrop }
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .matchedTransitionSource(id: "home-pick-\(recipe.id)", in: zoomNamespace) { source in
+                source
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .background(AppTheme.background)
+            }
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(HeroCardButtonStyle())
         // Not a perch for the kitchen cat: she would sit on top of the featured photo.
         .accessibilityLabel("\(label.capitalized): \(recipe.title), \(metaLine(recipe))")
         .accessibilityHint("Opens the recipe")
+    }
+
+    @ViewBuilder
+    private var frostedCardBackdrop: some View {
+        if reduceTransparency {
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black.opacity(0.68), location: 0.28),
+                    .init(color: .black.opacity(0.88), location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            ZStack {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .environment(\.colorScheme, .dark)
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black.opacity(0.28), location: 0.45),
+                        .init(color: .black.opacity(0.55), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black.opacity(0.55), location: 0.25),
+                        .init(color: .black, location: 0.52),
+                        .init(color: .black, location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+        }
+    }
+
+    private struct HeroCardButtonStyle: ButtonStyle {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+                .animation(
+                    reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
+                    value: configuration.isPressed
+                )
+        }
     }
 
     // MARK: Suggested for you (top 3, See all for the rest)

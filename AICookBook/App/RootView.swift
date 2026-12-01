@@ -347,6 +347,8 @@ struct LoginView: View {
 // MARK: - SwiftUI View Component
 struct MainTabView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var recipeZoomNamespace
     @State private var showingImportSheet = false
     @State private var showingAddGrocery = false
     @State private var showingProgressDetail = false
@@ -405,6 +407,17 @@ struct MainTabView: View {
             .presentationDragIndicator(.visible)
     }
 
+    private var recipeDetailDestination: some View {
+        RecipeDetailPager(
+            start: environment.selectedRecipe ?? Recipe.placeholderRecipes[0],
+            context: environment.recipeSwipeContext ?? environment.recipes
+        )
+        .environment(environment)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .sheet(isPresented: Bindable(environment).showGuestPaywall) { guestWall }
+        .sheet(item: importFeedbackTarget(whileRecipeOpen: true)) { importFeedbackSheet($0) }
+    }
+
     private func importFeedbackTarget(whileRecipeOpen: Bool) -> Binding<ImportFeedbackTarget?> {
         Binding(
             get: {
@@ -430,7 +443,7 @@ struct MainTabView: View {
         NavigationStack {
             TabView(selection: $tab) {
                 Tab(value: AppTab.home) {
-                    HomeScreen(showingImportSheet: importSheetBinding)
+                    HomeScreen(showingImportSheet: importSheetBinding, zoomNamespace: recipeZoomNamespace)
                 } label: {
                     Image(systemName: AppTab.home.icon)
                         .accessibilityLabel(AppTab.home.title)
@@ -476,19 +489,24 @@ struct MainTabView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar(tab == .profile ? .visible : .hidden, for: .navigationBar)
             .navigationDestination(isPresented: Binding(
-                get: { environment.selectedRecipe != nil },
+                get: { environment.selectedRecipe != nil && environment.recipeZoomSourceID != nil && !reduceMotion },
                 set: { isPresented in
                     if !isPresented { environment.dismissRecipeDetail() }
                 }
             )) {
-                RecipeDetailPager(
-                    start: environment.selectedRecipe ?? Recipe.placeholderRecipes[0],
-                    context: environment.recipeSwipeContext ?? environment.recipes
-                )
-                .environment(environment)
-                .toolbarBackground(.hidden, for: .navigationBar)
-                .sheet(isPresented: Bindable(environment).showGuestPaywall) { guestWall }
-                .sheet(item: importFeedbackTarget(whileRecipeOpen: true)) { importFeedbackSheet($0) }
+                recipeDetailDestination
+                    .navigationTransition(.zoom(
+                        sourceID: environment.recipeZoomSourceID ?? "",
+                        in: recipeZoomNamespace
+                    ))
+            }
+            .navigationDestination(isPresented: Binding(
+                get: { environment.selectedRecipe != nil && (environment.recipeZoomSourceID == nil || reduceMotion) },
+                set: { isPresented in
+                    if !isPresented { environment.dismissRecipeDetail() }
+                }
+            )) {
+                recipeDetailDestination
             }
         }
         // Keep the floating add action on Home and Grocery, where it has a clear context.
