@@ -103,7 +103,9 @@ struct CatCompanion: View {
         GeometryReader { geo in
             let og = geo.frame(in: .global).origin
             ZStack {
-                if enabled, held || freeCenter != nil || currentCard != nil {
+                // Only while her card's top edge is in view (or she's held / mid-jump). Otherwise she
+                // was pinned under the clock, sitting in the middle of whatever photo was there.
+                if enabled, held || freeCenter != nil || (currentCard.map(isInPlay) ?? false) {
                     let a = sprite()
                     let g = centerGlobal(a.h, og)                 // where the cat should be, in global space
                     Image(a.name)

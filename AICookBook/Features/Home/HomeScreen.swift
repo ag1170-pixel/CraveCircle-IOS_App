@@ -876,11 +876,12 @@ struct HomeScreen: View {
     /// Suggested order (rules and answers already applied), then fresh, then anything else.
     private var homeFeed: some View {
         let suggested = environment.suggestedForHealth
-        let fresh = Array(freshFeedRecipes.prefix(Self.railLimit))
+        // Diet and allergy rules hold in every section, not just Suggested.
+        let fresh = Array(freshFeedRecipes.filter(fitsRules).prefix(Self.railLimit))
         let pick = suggested.first ?? fresh.first
         let suggestedRest = suggested.filter { $0.id != pick?.id }
         let quick = quickRecipes(excluding: pick?.id)
-        let community = Array(communityRecipes.prefix(4))
+        let community = Array(communityRecipes.filter(fitsRules).prefix(4))
         return VStack(alignment: .leading, spacing: AppSpacing.xl) {
             if let pick {
                 tonightsPick(pick, context: suggested.isEmpty ? fresh : suggested)
@@ -901,6 +902,11 @@ struct HomeScreen: View {
                 communityGrid(community)
             }
         }
+    }
+
+    /// Allowed by the person's diet, allergy and health rules (no hard flag).
+    private func fitsRules(_ r: Recipe) -> Bool {
+        !environment.healthFlags(for: r).contains(where: \.hard)
     }
 
     /// Up to 20 minutes, allowed by the diet and allergy rules, in answer order.
@@ -1001,7 +1007,7 @@ struct HomeScreen: View {
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(PressableStyle())
-        .reportsCardFrame(id: "pick-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
+        // Not a perch for the kitchen cat: she would sit on top of the featured photo.
         .accessibilityLabel("Tonight's pick: \(recipe.title), \(metaLine(recipe))")
         .accessibilityHint("Opens the recipe")
     }
@@ -1076,7 +1082,7 @@ struct HomeScreen: View {
 
     private func freshRow(_ recipes: [Recipe]) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            sectionHeader("Fresh in your Circle") { openList("Fresh in your Circle", freshFeedRecipes) }
+            sectionHeader("Fresh in your Circle") { openList("Fresh in your Circle", freshFeedRecipes.filter(fitsRules)) }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: AppSpacing.md) {
                     ForEach(recipes) { recipe in
