@@ -419,12 +419,12 @@ struct NutritionSummaryCard: View {
     private let fatColor = Color(hex: "4C8FE8")
 
     @Environment(AppEnvironment.self) private var environment
-    private var nutrition: RecipeNutrition { environment.shownNutrition(for: recipe) ?? recipe.nutritionOrEstimate }
-    private var shown: (kcal: Int, proteinG: Int, carbsG: Int, fatG: Int) {
-        nutrition.shown(servings: max(recipe.servings ?? 1, 1), whole: false)
-    }
 
     var body: some View {
+        // Looked up once per draw, so the number, the bar and the label all come from the same values.
+        let found = environment.shownNutrition(for: recipe)
+        let nutrition = found ?? recipe.nutritionOrEstimate
+        let shown = nutrition.shown(servings: max(recipe.servings ?? 1, 1), whole: false)
         let mark = RecipeNutrition.dayMark(amount: Double(shown.kcal), reference: Double(environment.healthProfile.targets.calories))
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 14) {
@@ -443,7 +443,7 @@ struct NutritionSummaryCard: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(AppTheme.textTertiary)
                 }
-                if environment.shownNutrition(for: recipe) != nil {
+                if found != nil {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(shown.kcal)")
                             .font(AppFont.display(40, weight: .bold))
@@ -456,7 +456,7 @@ struct NutritionSummaryCard: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    macroBar
+                    macroBar(nutrition)
                 } else {
                     HStack(spacing: AppSpacing.sm) {
                         ProgressView().controlSize(.small)
@@ -472,12 +472,12 @@ struct NutritionSummaryCard: View {
             .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(recipe.nutrition == nil
+        .accessibilityLabel(found == nil
             ? "Nutrition estimate calculating"
             : "Nutrition, \(shown.kcal) kilocalories per serving, \(mark.over ? "a full day" : "\(mark.percent) percent of the daily goal")")
     }
 
-    private var macroBar: some View {
+    private func macroBar(_ nutrition: RecipeNutrition) -> some View {
         let parts = [
             (nutrition.proteinPercent, proteinColor),
             (nutrition.carbsPercent, carbsColor),

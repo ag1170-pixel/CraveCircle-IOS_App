@@ -251,8 +251,13 @@ enum NutritionEstimator {
             let ingredients: [IngredientGroup]
             let servings: Int?
         }
-        let data = (try? JSONEncoder().encode(Inputs(ingredients: recipe.ingredients, servings: recipe.servings))) ?? Data()
-        let versionedData = Data("nutrition-estimate-v2|".utf8) + data
+        // Sorted keys: without them JSONEncoder writes keys in a random order, so the same recipe
+        // got a different signature from call to call. The cached estimate then matched on one
+        // read and missed on the next, and the card flickered between "0 kcal" and "Calculating…".
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = (try? encoder.encode(Inputs(ingredients: recipe.ingredients, servings: recipe.servings))) ?? Data()
+        let versionedData = Data("nutrition-estimate-v3|".utf8) + data
         return SHA256.hash(data: versionedData).map { String(format: "%02x", $0) }.joined()
     }
 

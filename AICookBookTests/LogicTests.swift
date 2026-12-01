@@ -1090,3 +1090,18 @@ final class IndianIngredientNameTests: XCTestCase {
         XCTAssertEqual(IndianIngredientNames.englishNames(for: "gobi").sorted(), ["cabbage", "cauliflower", "red cabbage"])
     }
 }
+
+final class NutritionSignatureTests: XCTestCase {
+    /// The same recipe must always give the same signature, or the cached estimate is found on one
+    /// read and missed on the next (the recipe card showed "0 kcal", then "Calculating…").
+    func testSignatureIsStableAcrossCallsAndReload() throws {
+        let r = Recipe(id: "p", ownerId: "t", title: "Palak Paneer", servings: 4,
+                       ingredients: [IngredientGroup(groupName: "Gravy", items: ["250g paneer", "500g spinach", "2 tbsp ghee"]),
+                                     IngredientGroup(groupName: nil, items: ["1 tsp salt"])],
+                       directions: [])
+        let first = NutritionEstimator.cacheSignature(for: r)
+        let reloaded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(r))
+        for _ in 0..<50 { XCTAssertEqual(NutritionEstimator.cacheSignature(for: r), first) }
+        XCTAssertEqual(NutritionEstimator.cacheSignature(for: reloaded), first)
+    }
+}
