@@ -81,6 +81,9 @@ struct OnboardingView: View {
             loaded = true
             // Editing starts from what is saved; a first run starts from the phone's settings.
             answers = environment.onboardingAnswers
+            // Allergies are never pre-ticked on a first run: the person picks each one.
+            // Editing from Profile shows the saved ones so they can be changed.
+            if !editing { answers.allergens = [] }
         }
         .sheet(isPresented: $showConditions) {
             NavigationStack {
