@@ -51,7 +51,10 @@ struct HomeScreen: View {
     @State private var searchQuery = ""
     @AppStorage("recent_home_searches") private var recentSearchesCSV: String = ""
     @State private var filters = RecipeFilters()
-    @State private var navigateToLibrary = false
+    /// Your Library, opened on one of its filters (All, Imported, Saved, Liked, Created).
+    @State private var libraryFilter: LibraryScreen.Filter?
+    /// The dish showing in the swipeable meal picks at the top.
+    @State private var pickID: String?
     @State private var showShared = false
     @State private var voiceSearch = VoiceSearchController()
     @FocusState private var searchFocused: Bool
@@ -166,8 +169,8 @@ struct HomeScreen: View {
                 MealPlanScreen()
             }
             .onChange(of: showMealPlan) { _, open in environment.hidesImportFAB = open }
-            .navigationDestination(isPresented: $navigateToLibrary) {
-                LibraryScreen()
+            .navigationDestination(item: $libraryFilter) { filter in
+                LibraryScreen(filter: filter)
             }
             .navigationDestination(isPresented: $showCommunity) {
                 CommunityRecipesScreen()
@@ -199,7 +202,7 @@ struct HomeScreen: View {
                     .font(AppFont.label(13, weight: .semibold))
                     .tracking(0.6)
                     .foregroundStyle(AppTheme.textSecondary)
-                Text("Cook tonight")
+                Text(Self.heading(for: MealSlot.suggested(for: .now)))
                     .font(AppFont.display(34, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
             }
@@ -875,23 +878,25 @@ struct HomeScreen: View {
 
     /// Suggested order (rules and answers already applied), then fresh, then anything else.
     private var homeFeed: some View {
+        let slot = MealSlot.suggested(for: .now)
         let suggested = environment.suggestedForHealth
         // Diet and allergy rules hold in every section, not just Suggested.
         let fresh = Array(freshFeedRecipes.filter(fitsRules).prefix(Self.railLimit))
-        let pick = suggested.first ?? fresh.first
-        let suggestedRest = suggested.filter { $0.id != pick?.id }
-        let quick = quickRecipes(excluding: pick?.id)
+        let picks = mealPicks(for: slot, suggested: suggested, fallback: fresh)
+        let pickIds = Set(picks.map(\.id))
+        let suggestedRest = suggested.filter { !pickIds.contains($0.id) }
+        let quick = quickRecipes(excluding: picks.first?.id)
         let community = Array(communityRecipes.filter(fitsRules).prefix(4))
         return VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            if let pick {
-                tonightsPick(pick, context: suggested.isEmpty ? fresh : suggested)
-                    .padding(.horizontal, AppSpacing.md)
-            } else {
+            if picks.isEmpty {
                 EmptyRecipesState { showingImportSheet = true }
+            } else {
+                mealPicksCarousel(picks, slot: slot)
             }
             if !suggestedRest.isEmpty {
                 suggestedList(suggestedRest)
             }
+            librarySection
             if !fresh.isEmpty {
                 freshRow(fresh)
             }
@@ -902,6 +907,39 @@ struct HomeScreen: View {
                 communityGrid(community)
             }
         }
+    }
+
+    // MARK: Time of day
+
+    /// The page heading for the meal it is now.
+    static func heading(for slot: MealSlot, hour: Int = Calendar.current.component(.hour, from: .now)) -> String {
+        switch slot {
+        case .breakfast: return "Breakfast ideas"
+        case .lunch: return "Lunch today"
+        case .dinner: return "Cook tonight"
+        case .snack: return hour >= 22 || hour < 5 ? "Late-night bites" : "Evening snacks"
+        }
+    }
+
+    private static func pickLabel(for slot: MealSlot) -> String {
+        switch slot {
+        case .breakfast: return "BREAKFAST PICK"
+        case .lunch: return "LUNCH PICK"
+        case .dinner: return "TONIGHT'S PICK"
+        case .snack: return "SNACK PICK"
+        }
+    }
+
+    /// Up to 5 dishes for this meal (breakfast in the morning, dinner at night), allowed by the
+    /// rules, in answer order, Suggested first. Falls back to Suggested if nothing fits the meal.
+    private func mealPicks(for slot: MealSlot, suggested: [Recipe], fallback: [Recipe]) -> [Recipe] {
+        let suggestedIds = Set(suggested.map(\.id))
+        let others = environment.recipes.filter { !suggestedIds.contains($0.id) && !environment.isOwner(of: $0) && fitsRules($0) }
+        let ordered = suggested + RecommendationEngine.answerOrdered(
+            others, goals: environment.activeGoals, preferredCuisines: environment.preferredCuisines, nutrition: { _ in nil })
+        let forMeal = ordered.filter { $0.mealSlots.contains(slot) }
+        let chosen = forMeal.isEmpty ? (suggested.isEmpty ? fallback : suggested) : forMeal
+        return Array(chosen.prefix(5))
     }
 
     /// Allowed by the person's diet, allergy and health rules (no hard flag).
@@ -960,9 +998,43 @@ struct HomeScreen: View {
         seeAll = RecipeListScreen.List(title: title, ids: recipes.map(\.id))
     }
 
-    // MARK: Tonight's pick
+    // MARK: Meal picks (swipe for the next dish)
 
-    private func tonightsPick(_ recipe: Recipe, context: [Recipe]) -> some View {
+    private func mealPicksCarousel(_ picks: [Recipe], slot: MealSlot) -> some View {
+        VStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(picks) { recipe in
+                        tonightsPick(recipe, context: picks, label: Self.pickLabel(for: slot))
+                            .padding(.horizontal, AppSpacing.md)
+                            .containerRelativeFrame(.horizontal)
+                            .id(recipe.id)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $pickID)
+            // Sideways swipes here page the dishes, not the tabs.
+            .background(GeometryReader { geo in
+                Color.clear.preference(key: HorizontalScrollFrameKey.self, value: [geo.frame(in: .global)])
+            })
+            if picks.count > 1 {
+                HStack(spacing: 6) {
+                    ForEach(picks) { recipe in
+                        Capsule()
+                            .fill((pickID ?? picks.first?.id) == recipe.id ? AppTheme.textPrimary : AppTheme.hairline)
+                            .frame(width: (pickID ?? picks.first?.id) == recipe.id ? 18 : 6, height: 6)
+                    }
+                }
+                .animation(AppMotion.snappy, value: pickID)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Dish \((picks.firstIndex { $0.id == (pickID ?? picks.first?.id) } ?? 0) + 1) of \(picks.count). Swipe for more.")
+            }
+        }
+    }
+
+    private func tonightsPick(_ recipe: Recipe, context: [Recipe], label: String) -> some View {
         Button {
             Haptics.tap()
             environment.selectRecipe(recipe, in: context)
@@ -977,7 +1049,7 @@ struct HomeScreen: View {
                                        .init(color: .black.opacity(0.74), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("TONIGHT'S PICK")
+                    Text(label)
                         .font(AppFont.label(12, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(Color(hex: "FFB59E"))
@@ -1008,7 +1080,7 @@ struct HomeScreen: View {
         }
         .buttonStyle(PressableStyle())
         // Not a perch for the kitchen cat: she would sit on top of the featured photo.
-        .accessibilityLabel("Tonight's pick: \(recipe.title), \(metaLine(recipe))")
+        .accessibilityLabel("\(label.capitalized): \(recipe.title), \(metaLine(recipe))")
         .accessibilityHint("Opens the recipe")
     }
 
@@ -1145,8 +1217,98 @@ struct HomeScreen: View {
 
     // MARK: Lists behind the sections
 
+    /// Other people's recipes. Your own (written or imported) live in Your Library.
     private var communityRecipes: [Recipe] {
-        environment.recipes.filter { !environment.isDraft(recipeId: $0.id) }
+        environment.recipes.filter {
+            !environment.isDraft(recipeId: $0.id) && !environment.isOwner(of: $0) && !$0.isImportedFromSocial
+        }
+    }
+
+    // MARK: Your Library
+
+    /// Shortcuts into each part of the library, then your most recent recipes.
+    private var librarySection: some View {
+        let mine = environment.myLibraryRecipes
+        let shortcuts: [(LibraryScreen.Filter, Int)] = [
+            (.imported, environment.importedRecipes.count),
+            (.saved, environment.savedRecipes.count),
+            (.liked, environment.likedRecipes.count),
+            (.created, environment.createdRecipes.count)
+        ]
+        return VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            sectionHeader("Your Library") { libraryFilter = .all }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(shortcuts, id: \.0) { filter, count in
+                        Button {
+                            Haptics.tap(); libraryFilter = filter
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: filter.symbol).font(.system(size: 13, weight: .semibold))
+                                Text("\(filter.title) \(count)")
+                                    .font(AppFont.body(14, weight: .semibold))
+                                    .monospacedDigit()
+                            }
+                            .foregroundStyle(AppTheme.textPrimary)
+                            .padding(.horizontal, 14)
+                            .frame(height: 40)
+                            .background(AppTheme.surface, in: Capsule())
+                            .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityLabel("\(filter.title), \(count) recipes")
+                    }
+                }
+                .padding(.horizontal, AppSpacing.md)
+            }
+            .background(GeometryReader { geo in
+                Color.clear.preference(key: HorizontalScrollFrameKey.self, value: [geo.frame(in: .global)])
+            })
+            if mine.isEmpty {
+                Button {
+                    Haptics.tap(); showingImportSheet = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "square.and.arrow.down")
+                            .font(.system(size: 20, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                            .background(AppTheme.accentSoft, in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Save your first reel")
+                                .font(AppFont.body(16, weight: .semibold))
+                            Text("Recipes you import or save land here.")
+                                .font(AppFont.body(13))
+                                .foregroundStyle(AppTheme.textSecondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(AppTheme.textTertiary)
+                    }
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .padding(14)
+                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+                }
+                .buttonStyle(PressableStyle())
+                .padding(.horizontal, AppSpacing.md)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: AppSpacing.md) {
+                        ForEach(Array(mine.prefix(Self.railLimit))) { recipe in
+                            FreshCard(recipe: recipe) { environment.selectRecipe(recipe, in: mine) }
+                                .reportsCardFrame(id: "lib-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
+                        }
+                    }
+                    .padding(.horizontal, AppSpacing.md)
+                }
+                .scrollClipDisabled()
+                .background(GeometryReader { geo in
+                    Color.clear.preference(key: HorizontalScrollFrameKey.self, value: [geo.frame(in: .global)])
+                })
+            }
+        }
     }
 }
 

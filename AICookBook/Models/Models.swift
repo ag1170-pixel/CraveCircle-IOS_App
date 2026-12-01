@@ -810,11 +810,15 @@ enum MealSlot: String, Codable, CaseIterable, Hashable, Identifiable {
     /// Returns the slots the recipe plausibly fits; empty if nothing matches, caller then
     /// decides a fallback (we treat empty as "fits lunch + dinner" — the broad middle).
     static func classify(title: String?, description: String?, ingredients: [String]) -> Set<MealSlot> {
-        let bag = ([title, description].compactMap { $0 } + ingredients)
-            .joined(separator: " ")
-            .lowercased()
+        // Whole words only: "pie" must not match "1-inch ginger piece", nor "tart" match "start".
+        let text = ([title, description].compactMap { $0 } + ingredients).joined(separator: " ").lowercased()
+        let bag = " " + text.split { !$0.isLetter }.joined(separator: " ") + " "
+        func has(_ word: String) -> Bool {
+            let w = " " + word.split { !$0.isLetter }.joined(separator: " ")
+            return bag.contains(w + " ") || bag.contains(w + "s ")
+        }
         var hits: Set<MealSlot> = []
-        for (slot, words) in keywords where words.contains(where: { bag.contains($0) }) {
+        for (slot, words) in keywords where words.contains(where: has) {
             hits.insert(slot)
         }
         return hits

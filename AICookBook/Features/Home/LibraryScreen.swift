@@ -28,49 +28,129 @@ import SwiftUI
 
 // MARK: - SwiftUI View Component
 struct LibraryScreen: View {
+    /// Which part of the library to show. Home's shortcuts open it on one of these.
+    enum Filter: String, CaseIterable, Identifiable, Hashable {
+        case all, imported, saved, liked, created
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .all: "All"
+            case .imported: "Imported"
+            case .saved: "Saved"
+            case .liked: "Liked"
+            case .created: "Created"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .all: "square.grid.2x2"
+            case .imported: "square.and.arrow.down"
+            case .saved: "bookmark"
+            case .liked: "heart"
+            case .created: "pencil"
+            }
+        }
+    }
+
     @Environment(AppEnvironment.self) private var environment
-    @State private var filter = 0   // 0 All, 1 Liked, 2 Saved, 3 Created
+    @State private var selected: Filter
+
+    init(filter: Filter = .all) {
+        _selected = State(initialValue: filter)
+    }
 
     private let columns = [
         GridItem(.flexible(), spacing: AppSpacing.sm),
         GridItem(.flexible(), spacing: AppSpacing.sm)
     ]
 
-    private var filteredRecipes: [Recipe] {
-        switch filter {
-        case 1: // Liked
-            return environment.likedRecipes
-        case 2: // Saved
-            return environment.savedRecipes
-        case 3: // Created — written here, not imported
-            return environment.createdRecipes
-        default: // All
-            return environment.myLibraryRecipes
+    private func recipes(_ f: Filter) -> [Recipe] {
+        switch f {
+        case .all: environment.myLibraryRecipes
+        case .imported: environment.importedRecipes
+        case .saved: environment.savedRecipes
+        case .liked: environment.likedRecipes
+        case .created: environment.createdRecipes
+        }
+    }
+
+    private var filteredRecipes: [Recipe] { recipes(selected) }
+
+    /// All · Imported · Saved · Liked · Created, each with its count. Scrolls sideways on small phones.
+    private var filterChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Filter.allCases) { f in
+                    let on = selected == f
+                    Button {
+                        Haptics.select()
+                        withAnimation(AppMotion.snappy) { selected = f }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: f.symbol).font(.system(size: 13, weight: .semibold))
+                            Text("\(f.title) \(recipes(f).count)")
+                                .font(AppFont.body(14, weight: on ? .bold : .semibold))
+                                .monospacedDigit()
+                        }
+                        .foregroundStyle(on ? AppTheme.onAccent : AppTheme.textPrimary)
+                        .padding(.horizontal, 14)
+                        .frame(height: 40)
+                        .background(on ? AppTheme.accent : AppTheme.surface, in: Capsule())
+                        .overlay(Capsule().stroke(on ? .clear : AppTheme.hairline, lineWidth: 1))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressableStyle())
+                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                }
+            }
+            .padding(.horizontal, AppSpacing.md)
+        }
+        .padding(.horizontal, -AppSpacing.md)
+    }
+
+    private var emptySymbol: String {
+        switch selected {
+        case .liked: "heart.slash"
+        case .saved: "bookmark.slash"
+        case .imported: "square.and.arrow.down"
+        default: "tray"
+        }
+    }
+
+    private var emptyTitle: String {
+        switch selected {
+        case .all: "Nothing in your library yet"
+        case .imported: "No imports yet"
+        case .saved: "No saved recipes"
+        case .liked: "No liked recipes yet"
+        case .created: "No recipes you wrote"
+        }
+    }
+
+    private var emptyDetail: String {
+        switch selected {
+        case .all: "Import a reel or write a recipe and it lands here."
+        case .imported: "Share a reel or a recipe link to CraveCircle and it lands here."
+        case .saved: "Save recipes to find them quickly here."
+        case .liked: "Tap the heart on any recipe to keep it here."
+        case .created: "Write a recipe and it shows up here. Imports are under Imported."
         }
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                LimeSegmentedControl(
-                    segments: [
-                        "All \(environment.myLibraryRecipes.count)",
-                        "Liked \(environment.likedRecipeIds.count)",
-                        "Saved \(environment.savedRecipes.count)",
-                        "Created \(environment.createdRecipes.count)"
-                    ],
-                    selection: $filter
-                )
+                filterChips
 
                 if filteredRecipes.isEmpty {
                     VStack(spacing: AppSpacing.sm) {
-                        Image(systemName: filter == 1 ? "heart.slash" : (filter == 2 ? "bookmark.slash" : "tray"))
+                        Image(systemName: emptySymbol)
                             .font(.system(size: 32))
-                            .foregroundStyle(filter == 1 ? Color(hex: "FF2D55") : AppTheme.textTertiary)
-                        Text(filter == 1 ? "No liked recipes yet" : (filter == 2 ? "No saved recipes" : (filter == 3 ? "No recipes you wrote" : "No recipes found")))
+                            .foregroundStyle(selected == .liked ? Color(hex: "FF2D55") : AppTheme.textTertiary)
+                        Text(emptyTitle)
                             .font(AppFont.body(16, weight: .semibold))
                             .foregroundStyle(AppTheme.textPrimary)
-                        Text(filter == 1 ? "Double-tap any cooking photo to heart it and save it to your liked list." : (filter == 2 ? "Save recipes to find them quickly here." : (filter == 3 ? "Write a recipe and it shows up here. Imports stay in All." : "Import or author recipes to see them here.")))
+                        Text(emptyDetail)
                             .font(AppFont.body(14))
                             .foregroundStyle(AppTheme.textSecondary)
                             .multilineTextAlignment(.center)
@@ -85,13 +165,13 @@ struct LibraryScreen: View {
                                 .onAppear {
                                     // Infinite scroll: load the next page as the last card appears
                                     // (only on the full "All" list — the other tabs are local subsets).
-                                    if filter == 0, recipe.id == filteredRecipes.last?.id {
+                                    if selected == .all, recipe.id == filteredRecipes.last?.id {
                                         Task { await environment.loadMoreRecipes() }
                                     }
                                 }
                         }
                     }
-                    if filter == 0 && environment.isLoadingMore {
+                    if selected == .all && environment.isLoadingMore {
                         ProgressView()
                             .tint(AppTheme.accentInk)
                             .frame(width: 36, height: 36)
@@ -106,7 +186,7 @@ struct LibraryScreen: View {
         }
         .background(AppScreenBackground())
         .scrollIndicators(.hidden)
-        .navigationTitle("Library")
+        .navigationTitle("Your Library")
         .navigationBarTitleDisplayMode(.large)
         .task {
             if environment.recipes.isEmpty { await environment.refreshRecipes() }

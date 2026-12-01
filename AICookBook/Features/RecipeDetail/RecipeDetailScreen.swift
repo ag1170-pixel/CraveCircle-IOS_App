@@ -741,6 +741,10 @@ struct RecipeDetailScreen: View {
                 .lineSpacing(-2)
                 .fixedSize(horizontal: false, vertical: true)
 
+            // Where the recipe came from, kept small under the title (not in the Cook / Serves row).
+            originChip
+                .padding(.top, -AppSpacing.sm)
+
             if let description = DishBlurb.line(
                 title: recipe.title,
                 stored: recipe.description,
@@ -756,7 +760,6 @@ struct RecipeDetailScreen: View {
                 if !healthFlags.isEmpty {
                     HealthAlertPill(flags: healthFlags)
                 }
-                originChip
             }
 
             PillButton(title: "Start Cooking", systemImage: "flame.fill", kind: .filled, fullWidth: true) {
@@ -876,16 +879,12 @@ struct RecipeDetailScreen: View {
             // "Handcrafted Recipe" chip removed — the user didn't want it on the detail screen.
             EmptyView()
         } else if let src = AppLanguage.from(code: recipe.sourceLanguage), src != userLang {
-            HStack(spacing: 6) {
-                Image(systemName: "globe")
-                    .font(.system(size: 12, weight: .semibold))
-                Text("Translated from \(src.name)")
-                    .font(AppFont.body(13, weight: .semibold))
-            }
-            .foregroundStyle(AppTheme.accentInk)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(AppTheme.accentSoft, in: Capsule())
+            // A quiet one-line note, not a chip.
+            Label("From \(src.name)", systemImage: "globe")
+                .font(AppFont.body(12, weight: .medium))
+                .foregroundStyle(AppTheme.textTertiary)
+                .labelStyle(.titleAndIcon)
+                .accessibilityLabel("Translated from \(src.name)")
         } else {
             // Social-reel default chip ("Original Audio Reel") removed — owner call.
             EmptyView()

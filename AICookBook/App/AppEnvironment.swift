@@ -1745,6 +1745,8 @@ final class AppEnvironment {
     var ownedRecipes: [Recipe] { recipes.filter { isOwner(of: $0) } }
     /// Recipes this account wrote. Imports stay in All.
     var createdRecipes: [Recipe] { ownedRecipes.filter { $0.wasWrittenHere(by: currentUser?.username) } }
+    /// Recipes this account brought in from a reel, a web page or a photo (owned, not written here).
+    var importedRecipes: [Recipe] { ownedRecipes.filter { !$0.wasWrittenHere(by: currentUser?.username) } }
     /// Studio only ever lists recipes this account WROTE. Imports from a reel or a web page are
     /// someone else's content — they stay in the library and never appear as drafts or "published".
     var myDrafts: [Recipe] { createdRecipes.filter { isDraft(recipeId: $0.id) } }

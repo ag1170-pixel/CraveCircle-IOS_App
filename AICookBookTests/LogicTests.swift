@@ -1157,3 +1157,15 @@ final class OnboardingAnswerTests: XCTestCase {
         XCTAssertEqual(EatingStyle(diets: [.eggetarian, .highProtein]), .eggetarian)
     }
 }
+
+final class MealSlotWordTests: XCTestCase {
+    func testWholeWordsOnly() {
+        let curry = MealSlot.classify(title: "Restaurant Paneer Butter Masala", description: nil,
+                                      ingredients: ["1-inch ginger piece", "start with oil"])
+        XCTAssertFalse(curry.contains(.snack))
+        XCTAssertTrue(MealSlot.classify(title: "Apple Pie", description: nil, ingredients: []).contains(.snack))
+        XCTAssertTrue(MealSlot.classify(title: "Masala Dosa", description: nil, ingredients: []).contains(.breakfast))
+        XCTAssertEqual(HomeScreen.heading(for: .snack, hour: 23), "Late-night bites")
+        XCTAssertEqual(HomeScreen.heading(for: .breakfast, hour: 8), "Breakfast ideas")
+    }
+}
