@@ -887,7 +887,12 @@ struct HomeScreen: View {
         let suggestedRest = suggested.filter { !pickIds.contains($0.id) }
         let quick = quickRecipes(excluding: picks.first?.id)
         let community = Array(communityRecipes.filter(fitsRules).prefix(4))
+        let library = environment.myLibraryRecipes
         return VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            // Your own recipes come first, once there are any (imported, saved, liked or written).
+            if !library.isEmpty {
+                librarySection(library)
+            }
             if picks.isEmpty {
                 EmptyRecipesState { showingImportSheet = true }
             } else {
@@ -896,7 +901,6 @@ struct HomeScreen: View {
             if !suggestedRest.isEmpty {
                 suggestedList(suggestedRest)
             }
-            librarySection
             if !fresh.isEmpty {
                 freshRow(fresh)
             }
@@ -963,7 +967,8 @@ struct HomeScreen: View {
         var parts: [String] = []
         if let t = r.totalTimeText { parts.append(t) }
         if let s = r.servings { parts.append("Serves \(s)") }
-        if let id = RecommendationEngine.cuisineIds(for: r).first,
+        // A cuisine, not "Desserts": that bucket matches cream or sugar in savoury dishes too.
+        if let id = RecommendationEngine.cuisineIds(for: r).first(where: { $0 != "desserts" }),
            let label = RecommendationEngine.cuisines.first(where: { $0.id == id })?.label {
             parts.append(label)
         }
@@ -1226,88 +1231,43 @@ struct HomeScreen: View {
 
     // MARK: Your Library
 
-    /// Shortcuts into each part of the library, then your most recent recipes.
-    private var librarySection: some View {
-        let mine = environment.myLibraryRecipes
-        let shortcuts: [(LibraryScreen.Filter, Int)] = [
-            (.imported, environment.importedRecipes.count),
-            (.saved, environment.savedRecipes.count),
-            (.liked, environment.likedRecipes.count),
-            (.created, environment.createdRecipes.count)
-        ]
-        return VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            sectionHeader("Your Library") { libraryFilter = .all }
+    /// "Your Library ›" and your most recent recipes. The arrow opens the full library
+    /// (All, Imported, Saved, Liked, Created).
+    private func librarySection(_ mine: [Recipe]) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Button {
+                Haptics.tap(); libraryFilter = .all
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("Your Library")
+                        .font(AppFont.display(22, weight: .bold))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(AppTheme.textSecondary)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Your Library, \(mine.count) recipes")
+            .accessibilityHint("Opens all your imported, saved, liked and written recipes")
+            .padding(.horizontal, AppSpacing.md)
+
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(shortcuts, id: \.0) { filter, count in
-                        Button {
-                            Haptics.tap(); libraryFilter = filter
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: filter.symbol).font(.system(size: 13, weight: .semibold))
-                                Text("\(filter.title) \(count)")
-                                    .font(AppFont.body(14, weight: .semibold))
-                                    .monospacedDigit()
-                            }
-                            .foregroundStyle(AppTheme.textPrimary)
-                            .padding(.horizontal, 14)
-                            .frame(height: 40)
-                            .background(AppTheme.surface, in: Capsule())
-                            .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(PressableStyle())
-                        .accessibilityLabel("\(filter.title), \(count) recipes")
+                LazyHStack(alignment: .top, spacing: AppSpacing.md) {
+                    ForEach(Array(mine.prefix(Self.railLimit))) { recipe in
+                        FreshCard(recipe: recipe) { environment.selectRecipe(recipe, in: mine) }
+                            .reportsCardFrame(id: "lib-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
                     }
                 }
                 .padding(.horizontal, AppSpacing.md)
             }
+            .scrollClipDisabled()
             .background(GeometryReader { geo in
                 Color.clear.preference(key: HorizontalScrollFrameKey.self, value: [geo.frame(in: .global)])
             })
-            if mine.isEmpty {
-                Button {
-                    Haptics.tap(); showingImportSheet = true
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "square.and.arrow.down")
-                            .font(.system(size: 20, weight: .semibold))
-                            .frame(width: 44, height: 44)
-                            .background(AppTheme.accentSoft, in: Circle())
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Save your first reel")
-                                .font(AppFont.body(16, weight: .semibold))
-                            Text("Recipes you import or save land here.")
-                                .font(AppFont.body(13))
-                                .foregroundStyle(AppTheme.textSecondary)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(AppTheme.textTertiary)
-                    }
-                    .foregroundStyle(AppTheme.textPrimary)
-                    .padding(14)
-                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
-                }
-                .buttonStyle(PressableStyle())
-                .padding(.horizontal, AppSpacing.md)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: AppSpacing.md) {
-                        ForEach(Array(mine.prefix(Self.railLimit))) { recipe in
-                            FreshCard(recipe: recipe) { environment.selectRecipe(recipe, in: mine) }
-                                .reportsCardFrame(id: "lib-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
-                        }
-                    }
-                    .padding(.horizontal, AppSpacing.md)
-                }
-                .scrollClipDisabled()
-                .background(GeometryReader { geo in
-                    Color.clear.preference(key: HorizontalScrollFrameKey.self, value: [geo.frame(in: .global)])
-                })
-            }
         }
     }
 }
