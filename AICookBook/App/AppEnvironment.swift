@@ -1048,7 +1048,9 @@ final class AppEnvironment {
         if let cached = nutritionCache[recipe.id] {
             if cached.signature == signature {
                 nutritionAttempted.insert(attemptKey)
-                selectedRecipe?.nutrition = Self.preferredNutrition(stored: recipe.nutrition, computed: cached.nutrition)
+                if selectedRecipe?.id == recipe.id {
+                    selectedRecipe?.nutrition = Self.preferredNutrition(stored: recipe.nutrition, computed: cached.nutrition)
+                }
                 return
             }
             nutritionCache.removeValue(forKey: recipe.id)
@@ -3090,7 +3092,19 @@ final class AppEnvironment {
     /// Nutrition is only looked up when a goal ranks by it (each lookup hashes the recipe).
     private func nutritionForRanking(goals: Set<CookingGoal>) -> (Recipe) -> RecipeNutrition? {
         guard goals.contains(.protein) || goals.contains(.healthier) else { return { _ in nil } }
-        return { [unowned self] r in self.shownNutrition(for: r) ?? r.nutrition }
+        return { [unowned self] r in self.rankingNutrition(for: r) }
+    }
+
+    /// Nutrition good enough to rank by: worked out on this phone from the recipe's own
+    /// ingredients, or stated by the recipe. A stored rough estimate is not used: several starter
+    /// recipes carry ones that are far off (guacamole at 31 g protein), which pushed them to the top.
+    func rankingNutrition(for r: Recipe) -> RecipeNutrition? {
+        if let cached = nutritionCache[r.id], cached.signature == NutritionEstimator.cacheSignature(for: r),
+           cached.nutrition.calories > 0 {
+            return cached.nutrition
+        }
+        guard let stored = r.nutrition, !stored.estimated else { return nil }
+        return stored
     }
 
     /// The answers as they stand now: the saved set, or (for people who onboarded before it
@@ -3166,7 +3180,7 @@ final class AppEnvironment {
         if let diet = a.eating?.diet { profile.diets.insert(diet) }
         profile.allergens = a.allergens
         let allowed = recipes.filter { !HealthCheck.flags(for: $0, profile: profile).contains(where: \.hard) }
-        let nutrition: (Recipe) -> RecipeNutrition? = { [unowned self] r in self.shownNutrition(for: r) ?? r.nutrition }
+        let nutrition: (Recipe) -> RecipeNutrition? = { [unowned self] r in self.rankingNutrition(for: r) }
         let ordered = RecommendationEngine.answerOrdered(allowed, goals: a.goals, preferredCuisines: a.cuisines,
                                                          nutrition: nutrition)
         return ordered.prefix(limit).map { r in
@@ -3414,6 +3428,8 @@ final class AppEnvironment {
         let performanceStart = PerformanceDiagnostics.start()
         defer { PerformanceDiagnostics.record("Suggestion explanations", since: performanceStart) }
         suggestedRecipes = list
+        // Each runs off the main thread once per recipe version; the feed re-orders as they land.
+        for r in list { refreshAuthoritativeNutrition(for: r) }
         var reasons: [String: String] = [:]
         for r in list {
             if let why = RecommendationEngine.reason(for: r, history: interactionHistory, allRecipes: recipes) {
