@@ -95,6 +95,7 @@ struct GroceryScreen: View {
             }
             .scrollIndicators(.hidden)
             .scrollDisabled(catHeld)          // don't let the page scroll (and cancel the drag) while held
+            .preference(key: TabSwipeLockKey.self, value: catHeld)   // dragging the cat never flips tabs
             .navigationTitle("Grocery")
             .navigationBarTitleDisplayMode(.inline)
             .task {

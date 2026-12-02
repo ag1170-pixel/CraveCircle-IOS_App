@@ -27,10 +27,21 @@
 
 import SwiftUI
 
+/// Areas that slide sideways on their own (recipe rails, the meal-picks carousel, chip strips).
+/// The tab-switch swipe never starts inside one of these, so they keep scrolling as before.
 struct HorizontalScrollFrameKey: PreferenceKey {
     static var defaultValue: [CGRect] = []
     static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
         value.append(contentsOf: nextValue())
+    }
+}
+
+/// True while something on the screen owns the finger (the cat being dragged), so a sideways
+/// drag doesn't also flip the tab.
+struct TabSwipeLockKey: PreferenceKey {
+    static var defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
     }
 }
 
@@ -142,6 +153,7 @@ struct HomeScreen: View {
             }
             .scrollIndicators(.hidden)
             .scrollDisabled(catHeld)          // don't let the page scroll (and cancel the drag) while held
+            .preference(key: TabSwipeLockKey.self, value: catHeld)   // dragging the cat never flips tabs
             .refreshable {
                 await environment.refreshRecipes()
                 await environment.fetchSuggestedFeed(force: true)

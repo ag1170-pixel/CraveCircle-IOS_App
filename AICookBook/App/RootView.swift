@@ -357,6 +357,12 @@ struct MainTabView: View {
     @State private var discoverReel: [Recipe] = []
     @State private var discoverCurrentID: String?
     @State private var visitedTabs: Set<AppTab> = [.home]
+    // Swipe between tabs from the open parts of a page. Each tab reports the areas that slide
+    // sideways on their own (rails, carousel, chips) and whether its cat is being dragged; a
+    // swipe that starts in one of those is left alone.
+    @State private var swipeAreas: [AppTab: [CGRect]] = [:]
+    @State private var swipeLocks: [AppTab: Bool] = [:]
+    @State private var swipeDecision: Bool?          // per drag: nil = undecided, true = may switch
 
     /// The ONE gate for the Add-a-recipe sheet. Every opener (+ button, Home empty state, import
     /// progress "reopen", onboarding) writes through this binding, so a guest gets the sign-in
@@ -423,6 +429,29 @@ struct MainTabView: View {
             .presentationBackground { AppScreenBackground() }
     }
 
+    /// Swipe left → next tab, swipe right → previous tab (Home ⇄ Discover ⇄ Grocery ⇄ Profile).
+    /// Only on the tab pages themselves (an opened recipe sits above this view), only for a mostly
+    /// sideways drag, and never when the drag began on a rail, the carousel, a chip strip or the cat.
+    private var tabSwipe: some Gesture {
+        DragGesture(minimumDistance: 30, coordinateSpace: .global)
+            .onChanged { value in
+                guard swipeDecision == nil else { return }
+                let start = value.startLocation
+                let onSlider = (swipeAreas[tab] ?? []).contains { $0.contains(start) }
+                swipeDecision = !onSlider && !(swipeLocks[tab] ?? false)
+            }
+            .onEnded { value in
+                defer { swipeDecision = nil }
+                guard swipeDecision == true, environment.selectedRecipe == nil else { return }
+                let h = value.translation.width
+                let v = value.translation.height
+                guard abs(h) > 60, abs(h) > abs(v) * 1.5 else { return }
+                guard let target = h < 0 ? tab.next : tab.previous else { return }
+                Haptics.select()
+                withAnimation(.easeOut(duration: 0.25)) { tab = target }
+            }
+    }
+
     var body: some View {
         // Instagram's iOS 26 bar is the system UITabBar: one floating Liquid Glass
         // platter (the "glass bubble"), five equal icons, selection capsule drawn by UIKit,
@@ -430,47 +459,62 @@ struct MainTabView: View {
         NavigationStack {
             TabView(selection: $tab) {
                 Tab(value: AppTab.home) {
-                    HomeScreen(showingImportSheet: importSheetBinding)
+                    Group {
+                        HomeScreen(showingImportSheet: importSheetBinding)
+                    }
+                    .reportsTabSwipeAreas(for: .home, areas: $swipeAreas, locks: $swipeLocks)
                 } label: {
                     Image(systemName: AppTab.home.icon)
                         .accessibilityLabel(AppTab.home.title)
                 }
                 Tab(value: AppTab.discover) {
-                    if visitedTabs.contains(.discover) {
-                        // Search lives on Home; the immersive reel loads only on first visit.
-                        RecipeReelScreen(
-                            tabSignal: discoverSignal,
-                            reel: $discoverReel,
-                            currentID: $discoverCurrentID
-                        )
-                    } else {
-                        Color.clear
+                    Group {
+                        if visitedTabs.contains(.discover) {
+                            // Search lives on Home; the immersive reel loads only on first visit.
+                            RecipeReelScreen(
+                                tabSignal: discoverSignal,
+                                reel: $discoverReel,
+                                currentID: $discoverCurrentID
+                            )
+                        } else {
+                            Color.clear
+                        }
                     }
+                    .reportsTabSwipeAreas(for: .discover, areas: $swipeAreas, locks: $swipeLocks)
                 } label: {
                     Image(systemName: AppTab.discover.icon)
                         .accessibilityLabel(AppTab.discover.title)
                 }
                 Tab(value: AppTab.groceries) {
-                    if visitedTabs.contains(.groceries) {
-                        GroceryScreen()
-                    } else {
-                        Color.clear
+                    Group {
+                        if visitedTabs.contains(.groceries) {
+                            GroceryScreen()
+                        } else {
+                            Color.clear
+                        }
                     }
+                    .reportsTabSwipeAreas(for: .groceries, areas: $swipeAreas, locks: $swipeLocks)
                 } label: {
                     Image(systemName: AppTab.groceries.icon)
                         .accessibilityLabel(AppTab.groceries.title)
                 }
                 Tab(value: AppTab.profile) {
-                    if visitedTabs.contains(.profile) {
-                        ProfileScreen()
-                    } else {
-                        Color.clear
+                    Group {
+                        if visitedTabs.contains(.profile) {
+                            ProfileScreen()
+                        } else {
+                            Color.clear
+                        }
                     }
+                    .reportsTabSwipeAreas(for: .profile, areas: $swipeAreas, locks: $swipeLocks)
                 } label: {
                     Image(systemName: AppTab.profile.icon)
                         .accessibilityLabel(AppTab.profile.title)
                 }
             }
+            // On the TabView itself, so pages pushed on top (a recipe, Your Library, See all)
+            // keep their own swipes and the system back swipe.
+            .simultaneousGesture(tabSwipe)
             .navigationTitle(tab == .profile ? "Profile" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -923,3 +967,22 @@ struct ImportToastBanner: View {
     }
 }
 
+
+
+// MARK: - Tab swipe areas
+
+private extension View {
+    /// Collect one tab's sideways-sliding areas and cat-drag lock, keyed by that tab, so a hidden
+    /// tab's rails (still laid out behind the visible one) never block a swipe on another tab.
+    func reportsTabSwipeAreas(for tab: AppTab,
+                              areas: Binding<[AppTab: [CGRect]]>,
+                              locks: Binding<[AppTab: Bool]>) -> some View {
+        self
+            .onPreferenceChange(HorizontalScrollFrameKey.self) { frames in
+                MainActor.assumeIsolated { areas.wrappedValue[tab] = frames }
+            }
+            .onPreferenceChange(TabSwipeLockKey.self) { held in
+                MainActor.assumeIsolated { locks.wrappedValue[tab] = held }
+            }
+    }
+}

@@ -66,5 +66,18 @@ enum AppTab: CaseIterable, Hashable {
         }
     }
 
+    /// The tab to the right in the bar (a swipe to the left goes here). Nil on the last tab.
+    var next: AppTab? {
+        let all = Self.allCases
+        guard let i = all.firstIndex(of: self), i + 1 < all.count else { return nil }
+        return all[i + 1]
+    }
+
+    /// The tab to the left in the bar (a swipe to the right goes here). Nil on the first tab.
+    var previous: AppTab? {
+        let all = Self.allCases
+        guard let i = all.firstIndex(of: self), i > 0 else { return nil }
+        return all[i - 1]
+    }
 }
 
