@@ -34,6 +34,13 @@ struct GroceryScreen: View {
     @State private var catHeld = false          // true while dragging the grocery cat → freeze scroll
     @State private var selectedDish: String? = nil   // nil = All; else show only that dish's ingredients
     @State private var listHeight: CGFloat = 0
+    /// Set when Finish is tapped; holds the dish (or nil for the whole list) waiting on a yes.
+    @State private var finishConfirm: FinishTarget? = nil
+
+    private struct FinishTarget: Identifiable {
+        let dish: String?
+        var id: String { dish ?? "__all__" }
+    }
     @AppStorage("grocery_sort_mode") private var sortModeRaw = GrocerySortMode.recipe.rawValue
     @AppStorage(IndianIngredientNames.key) private var indianNames = false   // redraws when Profile switch changes
 
@@ -125,12 +132,8 @@ struct GroceryScreen: View {
             .accessibilityLabel("Sort list")
             Spacer(minLength: 8)
             Button {
-                Haptics.success()
-                let dish = selectedDish
-                withAnimation(AppMotion.snappy) {
-                    environment.finishGrocery(dish: dish)
-                    selectedDish = nil
-                }
+                Haptics.tap()
+                finishConfirm = FinishTarget(dish: selectedDish)
             } label: {
                 Text("Finish")
                     .font(AppFont.body(14, weight: .bold))
@@ -142,7 +145,39 @@ struct GroceryScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(selectedDish == nil ? "Finish the whole list" : "Finish \(selectedDish ?? "this recipe")")
+            .confirmationDialog(finishTitle, isPresented: finishDialogShown, titleVisibility: .visible,
+                                presenting: finishConfirm) { target in
+                Button(target.dish == nil ? "Clear the whole list" : "Clear \(target.dish ?? "this recipe")",
+                       role: .destructive) {
+                    Haptics.success()
+                    withAnimation(AppMotion.snappy) {
+                        environment.finishGrocery(dish: target.dish)
+                        selectedDish = nil
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { target in
+                Text(finishMessage(for: target))
+            }
         }
+    }
+
+    private var finishDialogShown: Binding<Bool> {
+        Binding(get: { finishConfirm != nil }, set: { if !$0 { finishConfirm = nil } })
+    }
+
+    private var finishTitle: String {
+        finishConfirm?.dish == nil ? "Finish your list?" : "Finish this recipe?"
+    }
+
+    private func finishMessage(for target: FinishTarget) -> String {
+        let count = target.dish == nil
+            ? environment.groceryItems.count
+            : environment.groceryItems.filter { GrocerySort.dishName($0) == target.dish }.count
+        let things = count == 1 ? "1 item" : "\(count) items"
+        return target.dish == nil
+            ? "This removes \(things) from your grocery list. You can't undo this."
+            : "This removes \(things) for \(target.dish ?? "this recipe") from your list. You can't undo this."
     }
 
     private var sortModeBinding: Binding<GrocerySortMode> {
