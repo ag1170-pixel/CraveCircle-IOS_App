@@ -37,6 +37,7 @@ struct HorizontalScrollFrameKey: PreferenceKey {
 // MARK: - SwiftUI View Component
 struct HomeScreen: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Namespace private var heroZoomNamespace
@@ -58,6 +59,10 @@ struct HomeScreen: View {
     @State private var libraryFilter: LibraryScreen.Filter?
     /// The dish showing in the swipeable meal picks at the top.
     @State private var pickID: String?
+    /// Current 3-course thali randomized on Home (Main + Starter + Dessert).
+    @State private var thaliSelection: MealCourse.ThaliSelection?
+    @State private var thaliShuffleCount = 0
+    @ScaledMetric(relativeTo: .body) private var thaliPlateHeight: CGFloat = 256
     @State private var showShared = false
     @State private var voiceSearch = VoiceSearchController()
     @FocusState private var searchFocused: Bool
@@ -166,6 +171,10 @@ struct HomeScreen: View {
             }
             .onAppear {
                 if environment.pendingSearchFocus { focusSearchSoon(proxy) }
+                syncThali(with: thaliPool)
+            }
+            .onChange(of: thaliPool.map(\.id)) { _, _ in
+                syncThali(with: thaliPool)
             }
             }
             .navigationDestination(isPresented: $showMealPlan) {
@@ -922,6 +931,9 @@ struct HomeScreen: View {
             } else {
                 mealPicksCarousel(picks, slot: slot)
             }
+            if let thali = thaliSelection, thaliPool.count >= 3 {
+                thaliSection(thali, pool: thaliPool)
+            }
             if !suggestedRest.isEmpty {
                 suggestedList(suggestedRest)
             }
@@ -1189,6 +1201,255 @@ struct HomeScreen: View {
                 content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
             }
         }
+    }
+
+    private var thaliPool: [Recipe] {
+        environment.recipes.filter { !environment.isDraft(recipeId: $0.id) && fitsRules($0) }
+    }
+
+    private func syncThali(with pool: [Recipe]) {
+        guard pool.count >= 3 else {
+            thaliSelection = nil
+            return
+        }
+        let validIDs = Set(pool.map(\.id))
+        if let current = thaliSelection,
+           validIDs.contains(current.starter.id),
+           validIDs.contains(current.main.id),
+           validIDs.contains(current.dessert.id) {
+            return
+        }
+        thaliSelection = MealCourse.pickThali(from: pool)
+    }
+
+    private func randomizeThali(from pool: [Recipe]) {
+        let currentIDs = (thaliSelection?.starter.id, thaliSelection?.main.id, thaliSelection?.dessert.id)
+        guard let next = MealCourse.pickThali(from: pool, avoiding: currentIDs) else { return }
+        Haptics.select()
+        thaliShuffleCount += 1
+        withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84)) {
+            thaliSelection = next
+        }
+    }
+
+    private func swapThaliCourse(_ course: MealCourse, in pool: [Recipe]) {
+        guard let current = thaliSelection,
+              let replacement = MealCourse.pickReplacement(for: course, in: pool, current: current) else { return }
+        Haptics.select()
+        let updated: MealCourse.ThaliSelection = switch course {
+        case .starter: .init(starter: replacement, main: current.main, dessert: current.dessert)
+        case .main:    .init(starter: current.starter, main: replacement, dessert: current.dessert)
+        case .dessert: .init(starter: current.starter, main: current.main, dessert: replacement)
+        }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84)) {
+            thaliSelection = updated
+        }
+    }
+
+    // MARK: 3-Course Thali Plate
+
+    private func thaliSection(_ thali: MealCourse.ThaliSelection, pool: [Recipe]) -> some View {
+        let plateHeight = min(thaliPlateHeight, 320)
+        let spacing: CGFloat = 8
+        return VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Today's Thali")
+                        .font(AppFont.display(22, weight: .bold))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Starter · Main · Dessert")
+                        .font(AppFont.body(13))
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    randomizeThali(from: pool)
+                } label: {
+                    HStack(spacing: 6) {
+                        if reduceMotion {
+                            Image(systemName: "shuffle")
+                                .font(.system(size: 13, weight: .bold))
+                        } else {
+                            Image(systemName: "shuffle")
+                                .font(.system(size: 13, weight: .bold))
+                                .symbolEffect(.bounce, value: thaliShuffleCount)
+                        }
+                        Text("Randomize")
+                            .font(AppFont.body(14, weight: .semibold))
+                    }
+                    .foregroundStyle(AppTheme.accentInk)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(AppTheme.accentSoft, in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel("Randomize 3-course thali")
+            }
+            .padding(.horizontal, AppSpacing.md)
+
+            GeometryReader { geo in
+                let innerWidth = max(0, geo.size.width - spacing)
+                let mainWidth = floor(innerWidth * 0.57)
+                let sideWidth = max(0, innerWidth - mainWidth)
+                let sideHeight = max(0, (plateHeight - spacing) / 2)
+
+                HStack(spacing: spacing) {
+                    thaliTile(thali.main, course: .main, isPrimary: true, thali: thali, pool: pool)
+                        .frame(width: mainWidth, height: plateHeight)
+                    VStack(spacing: spacing) {
+                        thaliTile(thali.starter, course: .starter, isPrimary: false, thali: thali, pool: pool)
+                            .frame(width: sideWidth, height: sideHeight)
+                        thaliTile(thali.dessert, course: .dessert, isPrimary: false, thali: thali, pool: pool)
+                            .frame(width: sideWidth, height: sideHeight)
+                    }
+                }
+            }
+            .frame(height: plateHeight)
+            .padding(8)
+            .background { thaliTrayWell }
+            .padding(10)
+            .background { thaliPlateOuterRim }
+            .padding(.horizontal, AppSpacing.md)
+        }
+    }
+
+    /// Outer raised stoneware/lacquer rim of the 3-compartment thali plate.
+    private var thaliPlateOuterRim: some View {
+        let dark = colorScheme == .dark
+        let rimColors = dark
+            ? [Color(hex: "39302B"), Color(hex: "2A231F"), Color(hex: "1E1815")]
+            : [Color(hex: "FCF9F2"), Color(hex: "EFE8DA"), Color(hex: "E1D7C4")]
+        return RoundedRectangle(cornerRadius: 30, style: .continuous)
+            .fill(LinearGradient(colors: rimColors, startPoint: .top, endPoint: .bottom))
+            .overlay(
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(dark ? 0.16 : 0.92),
+                                Color.black.opacity(dark ? 0.45 : 0.12)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1.5
+                    )
+            )
+            .shadow(color: .black.opacity(dark ? 0.42 : 0.10), radius: 14, y: 6)
+            .shadow(color: .black.opacity(dark ? 0.25 : 0.05), radius: 3, y: 1)
+    }
+
+    /// Recessed bento tray bed and molded dividers that seat the three dish compartments.
+    private var thaliTrayWell: some View {
+        let dark = colorScheme == .dark
+        let wellColor = dark ? Color(hex: "14100E") : Color(hex: "D9CFC0")
+        return RoundedRectangle(cornerRadius: 21, style: .continuous)
+            .fill(wellColor)
+            .overlay(
+                RoundedRectangle(cornerRadius: 21, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.black.opacity(dark ? 0.60 : 0.18),
+                                Color.white.opacity(dark ? 0.08 : 0.65)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1.5
+                    )
+            )
+    }
+
+    private func thaliTile(
+        _ recipe: Recipe,
+        course: MealCourse,
+        isPrimary: Bool,
+        thali: MealCourse.ThaliSelection,
+        pool: [Recipe]
+    ) -> some View {
+        let plateList = [thali.starter, thali.main, thali.dessert]
+        return Button {
+            Haptics.tap()
+            environment.selectRecipe(recipe, in: plateList)
+        } label: {
+            ZStack(alignment: .bottomLeading) {
+                Color.clear
+                    .overlay { RecipeCoverImage(recipe: recipe).scaledToFill() }
+                    .clipped()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(course.eyebrow)
+                        .font(AppFont.label(isPrimary ? 11 : 10, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(Color(hex: "FFB59E"))
+                    Text(recipe.title)
+                        .font(isPrimary ? AppFont.display(18, weight: .bold) : AppFont.body(14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    if isPrimary {
+                        let meta = metaLine(recipe)
+                        if !meta.isEmpty {
+                            Text(meta)
+                                .font(AppFont.body(12))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .lineLimit(1)
+                                .padding(.top, 2)
+                        }
+                    }
+                }
+                .padding(.horizontal, isPrimary ? 14 : 11)
+                .padding(.bottom, isPrimary ? 14 : 10)
+                .padding(.top, isPrimary ? 36 : 26)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { frostedCardBackdrop }
+            }
+            .overlay(alignment: .top) {
+                LinearGradient(
+                    colors: [.black.opacity(0.20), .clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 18)
+                .allowsHitTesting(false)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.black.opacity(0.24), .white.opacity(0.14)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .id("\(course.rawValue)-\(recipe.id)")
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+        }
+        .buttonStyle(PressableStyle())
+        .contextMenu {
+            Button {
+                Haptics.tap()
+                environment.selectRecipe(recipe, in: plateList)
+            } label: {
+                Label("Open \(course.title)", systemImage: "fork.knife")
+            }
+            Button {
+                swapThaliCourse(course, in: pool)
+            } label: {
+                Label("Swap \(course.title)", systemImage: "shuffle")
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(course.title): \(recipe.title)")
+        .accessibilityHint("Opens recipe. Hold to swap this course.")
+        .accessibilityAddTraits(.isButton)
     }
 
     // MARK: Suggested for you (top 3, See all for the rest)

@@ -843,6 +843,112 @@ enum MealSlot: String, Codable, CaseIterable, Hashable, Identifiable {
     }
 }
 
+/// Three-course meal role for the Home screen's single-plate Indian thali randomizer.
+enum MealCourse: String, Codable, CaseIterable, Identifiable {
+    case starter, main, dessert
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .starter: return "Starter"
+        case .main:    return "Main Course"
+        case .dessert: return "Dessert"
+        }
+    }
+
+    var eyebrow: String {
+        switch self {
+        case .starter: return "STARTER"
+        case .main:    return "MAIN COURSE"
+        case .dessert: return "DESSERT"
+        }
+    }
+
+    struct ThaliSelection: Equatable {
+        let starter: Recipe
+        let main: Recipe
+        let dessert: Recipe
+    }
+
+    private static let dessertKeywords: Set<String> = [
+        "dessert", "cake", "cookie", "brownie", "tiramisu", "gulab jamun", "jamun",
+        "kheer", "halwa", "rasmalai", "rasgulla", "jalebi", "ladoo", "laddu", "barfi",
+        "payasam", "pudding", "mousse", "tart", "pie", "cheesecake", "gelato",
+        "ice cream", "sorbet", "pancake", "waffle", "crepe", "churro", "baklava",
+        "truffle", "fudge", "macaron", "pastry", "cupcake", "muffin", "lava cake",
+        "acai", "açaí", "souffle", "soufflé"
+    ]
+
+    private static let mainKeywords: Set<String> = [
+        "curry", "masala", "biryani", "pulao", "dal", "daal", "rogan josh", "korma",
+        "butter chicken", "chole", "rajma", "dosa", "pav bhaji", "pasta", "rigatoni",
+        "spaghetti", "lasagna", "risotto", "pizza", "burger", "taco", "burrito",
+        "bibimbap", "udon", "ramen", "pho", "salmon", "steak", "roast", "stew",
+        "casserole", "paella", "noodle", "fried rice", "stir fry", "pad krapow",
+        "shakshuka", "bhature", "paratha", "uttapam", "chettinad"
+    ]
+
+    private static let starterKeywords: Set<String> = [
+        "starter", "appetizer", "chaat", "samosa", "pakora", "pakoda", "tikki",
+        "bhajji", "vada", "soup", "salad", "wing", "gyoza", "dumpling", "spring roll",
+        "summer roll", "roll", "skewer", "satay", "kebab", "tikka", "mezze",
+        "bruschetta", "crostini", "dip", "hummus", "guacamole", "nachos", "toast",
+        "fritter", "pani puri", "panipuri", "bhel", "momos", "dhokla", "wrap"
+    ]
+
+    /// Classifies a recipe into starter, main course, or dessert by whole words in its title
+    /// and description. Main-course cues take precedence over starter words (e.g. "Chicken Tikka Masala").
+    static func classify(_ recipe: Recipe) -> MealCourse {
+        let raw = ([recipe.title, recipe.description].compactMap { $0 }).joined(separator: " ").lowercased()
+        let bag = " " + raw.split { !$0.isLetter }.joined(separator: " ") + " "
+        func has(_ word: String) -> Bool {
+            let w = " " + word.split { !$0.isLetter }.joined(separator: " ")
+            return bag.contains(w + " ") || bag.contains(w + "s ")
+        }
+        if dessertKeywords.contains(where: has) { return .dessert }
+        if mainKeywords.contains(where: has) { return .main }
+        if starterKeywords.contains(where: has) { return .starter }
+        return .main
+    }
+
+    /// Picks three distinct recipes (main, starter, dessert) from `pool`, preferring dishes that
+    /// differ from `avoiding` so randomizing produces a fresh combination.
+    static func pickThali(
+        from pool: [Recipe],
+        avoiding current: (starter: String?, main: String?, dessert: String?) = (nil, nil, nil)
+    ) -> ThaliSelection? {
+        guard pool.count >= 3 else { return nil }
+        let grouped = Dictionary(grouping: pool, by: classify)
+
+        func choose(from primary: [Recipe], excluding used: Set<String>, previousID: String?) -> Recipe? {
+            let availablePrimary = primary.filter { !used.contains($0.id) }
+            let candidates = availablePrimary.isEmpty ? pool.filter { !used.contains($0.id) } : availablePrimary
+            guard !candidates.isEmpty else { return nil }
+            let fresh = candidates.filter { $0.id != previousID }
+            return (fresh.isEmpty ? candidates : fresh).randomElement()
+        }
+
+        // Pick main first (largest plate slot), then starter, then dessert.
+        guard let main = choose(from: grouped[.main] ?? [], excluding: [], previousID: current.main),
+              let starter = choose(from: grouped[.starter] ?? [], excluding: [main.id], previousID: current.starter),
+              let dessert = choose(from: grouped[.dessert] ?? [], excluding: [main.id, starter.id], previousID: current.dessert)
+        else { return nil }
+        return ThaliSelection(starter: starter, main: main, dessert: dessert)
+    }
+
+    /// Picks a single replacement dish for `course` that isn't already on the plate.
+    static func pickReplacement(
+        for course: MealCourse,
+        in pool: [Recipe],
+        current: ThaliSelection
+    ) -> Recipe? {
+        let used: Set<String> = [current.starter.id, current.main.id, current.dessert.id]
+        let matching = pool.filter { classify($0) == course && !used.contains($0.id) }
+        if let hit = matching.randomElement() { return hit }
+        return pool.filter { !used.contains($0.id) }.randomElement()
+    }
+}
+
 /// One scheduled cook. Each row = "I want to make recipe X on this date, in this slot."
 /// Lives locally in a per-user JSON file + mirrors to `cravecircle.meal_plan` on Supabase.
 struct PlannedMeal: Codable, Identifiable, Hashable {

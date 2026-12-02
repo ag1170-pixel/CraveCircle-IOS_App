@@ -1169,3 +1169,49 @@ final class MealSlotWordTests: XCTestCase {
         XCTAssertEqual(HomeScreen.heading(for: .breakfast, hour: 8), "Breakfast ideas")
     }
 }
+
+final class MealCourseThaliTests: XCTestCase {
+    private func recipe(_ id: String, _ title: String, description: String? = nil) -> Recipe {
+        var r = Recipe(id: id, ownerId: "t", title: title, servings: 2, ingredients: [], directions: [])
+        r.description = description
+        return r
+    }
+
+    func testClassifiesStarterMainAndDessert() {
+        XCTAssertEqual(MealCourse.classify(recipe("1", "Crispy Delhi Street Samosa Chaat")), .starter)
+        XCTAssertEqual(MealCourse.classify(recipe("2", "Royal Chicken Tikka Masala")), .main)
+        XCTAssertEqual(MealCourse.classify(recipe("3", "Royal Cardamom Rose Gulab Jamun")), .dessert)
+        // Whole words only: "piece" must not trigger "pie"
+        XCTAssertEqual(MealCourse.classify(recipe("4", "Ginger Piece Curry")), .main)
+    }
+
+    func testPickThaliReturnsThreeDistinctCourseMatchedDishes() {
+        let s1 = recipe("s1", "Crispy Vegetable Gyoza")
+        let s2 = recipe("s2", "French Onion Soup")
+        let m1 = recipe("m1", "Authentic Butter Chicken")
+        let m2 = recipe("m2", "Creamy Dal Makhani")
+        let d1 = recipe("d1", "Molten Dark Chocolate Lava Cakes")
+        let d2 = recipe("d2", "Espresso Tiramisu")
+        let pool = [s1, s2, m1, m2, d1, d2]
+
+        let first = MealCourse.pickThali(from: pool)
+        XCTAssertNotNil(first)
+        if let first {
+            XCTAssertEqual(MealCourse.classify(first.starter), .starter)
+            XCTAssertEqual(MealCourse.classify(first.main), .main)
+            XCTAssertEqual(MealCourse.classify(first.dessert), .dessert)
+            XCTAssertEqual(Set([first.starter.id, first.main.id, first.dessert.id]).count, 3)
+
+            let second = MealCourse.pickThali(from: pool, avoiding: (first.starter.id, first.main.id, first.dessert.id))
+            XCTAssertNotNil(second)
+            XCTAssertNotEqual(second?.starter.id, first.starter.id)
+            XCTAssertNotEqual(second?.main.id, first.main.id)
+            XCTAssertNotEqual(second?.dessert.id, first.dessert.id)
+        }
+    }
+
+    func testPickThaliRequiresAtLeastThreeRecipes() {
+        let pool = [recipe("1", "Samosa Chaat"), recipe("2", "Dal Makhani")]
+        XCTAssertNil(MealCourse.pickThali(from: pool))
+    }
+}
