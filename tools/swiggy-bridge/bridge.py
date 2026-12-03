@@ -284,6 +284,61 @@ class RateLimited(TryLater):
         super().__init__(f"Swiggy is busy right now. Trying again in {int(wait)} s.", wait)
 
 
+class CallLog:
+    """How many calls each Swiggy account has made, to learn Swiggy's real limit (it publishes
+    none and its 429 says nothing). Every request that reaches Swiggy is noted with its answer;
+    the last 2 hours are kept on disk so a restart doesn't lose them. Times only, nothing else."""
+    KEEP = 2 * 60 * 60
+    WINDOWS = ((1, "1 min"), (5, "5 min"), (15, "15 min"), (60, "60 min"))
+    logs = {}
+    registry_lock = threading.Lock()
+
+    def __init__(self, user_key):
+        self.user = user_key[:8]
+        self.path = os.path.join(STATE_DIR, "calls", f"{user_key}.json")
+        self.lock = threading.Lock()
+        saved = _load(self.path) or {}
+        now = time.time()
+        self.calls = [c for c in saved.get("calls", []) if now - c[0] < self.KEEP]   # [time, status]
+        self.total = 0                                     # calls since the bridge started
+
+    @classmethod
+    def for_user(cls, user_key):
+        with cls.registry_lock:
+            if user_key not in cls.logs:
+                cls.logs[user_key] = cls(user_key)
+            return cls.logs[user_key]
+
+    def note(self, status):
+        with self.lock:
+            now = time.time()
+            self.calls = [c for c in self.calls if now - c[0] < self.KEEP] + [[now, status]]
+            self.total += 1
+            try:
+                _save_private(self.path, {"calls": self.calls})
+            except OSError:
+                pass
+
+    def counts(self):
+        now = time.time()
+        with self.lock:
+            return {label: sum(1 for c in self.calls if now - c[0] < minutes * 60)
+                    for minutes, label in self.WINDOWS}
+
+    def summary(self):
+        return " · ".join(f"{label}: {n}" for label, n in self.counts().items())
+
+    def limited(self):
+        """Called on a 429: what this account had done when Swiggy said stop."""
+        with self.lock:
+            limits = [c[0] for c in self.calls[:-1] if c[1] == 429]
+            last = limits[-1] if limits else None
+            since = sum(1 for c in self.calls[:-1] if last is None or c[0] > last)
+        gap = f"{since} since the last limit {time.strftime('%H:%M', time.localtime(last))}" if last \
+            else f"{since} in the last 2 h, no earlier limit"
+        _log(f"Swiggy limited user {self.user}. Calls including this one: {self.summary()} ({gap}).")
+
+
 class Backoff:
     """One per Swiggy account. Swiggy sends no Retry-After, so wait 60 s after a 429, doubling on
     repeat 429s up to 10 minutes. While waiting, that account's calls fail at once without
@@ -378,12 +433,14 @@ class MCPServer:
         # 20 s: a stalled Swiggy call should end in "try again", not a spinner that never stops.
         try:
             status, resp_headers, text = _http_json("POST", self.url, payload, headers, timeout=20)
+            CallLog.for_user(self.auth.user_key).note(status)
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             _log(f"Couldn't reach Swiggy: {type(e).__name__}: {getattr(e, 'reason', e)}")
             raise TryLater(f"Couldn't reach Swiggy ({type(e).__name__}). Trying again shortly.", 60)
         if status == 401 and retry_auth and self.auth.refresh():
             return self._post(payload, retry_auth=False)
         if status == 429:
+            CallLog.for_user(self.auth.user_key).limited()
             _Limiter.throttled()
             self.auth.backoff.hit()                # raises; never loop on a rate limit
         if status >= 400:
@@ -919,7 +976,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(401, {"error": "Missing or wrong bridge key."})
             user = self._user()
             connected = bool(user) and SwiggyAuth(b.oauth, user).signed_in()
-            return self._send(200, {"mode": "demo" if b.demo_only else "live", "connected": connected})
+            status = {"mode": "demo" if b.demo_only else "live", "connected": connected}
+            if connected:
+                status["calls"] = CallLog.for_user(user).counts()   # Swiggy calls in the last 1/5/15/60 min
+            return self._send(200, status)
         if url.path == "/callback":
             # Public on purpose (Swiggy's redirect can't carry our key). Only a `state` this bridge
             # handed out in the last 15 minutes is accepted, once.
@@ -963,6 +1023,8 @@ class Handler(BaseHTTPRequestHandler):
         if live and not (user and SwiggyAuth(b.oauth, user).signed_in()):
             return self._send(401, {"error": "Connect your Swiggy account first.", "code": "swiggy_not_connected"})
         sw = b.swiggy_for(user) if live else None
+        calls = CallLog.for_user(user) if live else None
+        calls_before = calls.total if calls else 0
         try:
             if path == "/instamart/cart":
                 # Items are names ("ginger") or {"name": "ginger", "need": "100g"}.
@@ -1006,6 +1068,10 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:                                   # keep the bridge alive for the demo
             _log(f"Unexpected error: {type(e).__name__}: {e}")
             return self._send(500, {"error": "Something went wrong on the bridge."})
+        finally:
+            if calls and calls.total > calls_before:
+                _log(f"  {path} used {calls.total - calls_before} Swiggy call(s). "
+                     f"User {user[:8]} so far: {calls.summary()}")
         return self._send(404, {"error": "not found"})
 
 
