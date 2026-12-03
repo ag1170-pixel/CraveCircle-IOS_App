@@ -87,8 +87,7 @@ struct RootView: View {
         // ready before the user taps Order.
         .onChange(of: environment.groceryItems, initial: true) { _, items in
             guard environment.appState == .signedIn else { return }
-            SwiggyCartSync.shared.schedule(GrocerySort.cartItems(items.filter { !$0.checked }.map(\.ingredientName)),
-                                           mode: ShopMode.saved ?? .value)
+            SwiggyCartSync.shared.follow(items)
         }
         .task {
             if environment.appState == .loading {

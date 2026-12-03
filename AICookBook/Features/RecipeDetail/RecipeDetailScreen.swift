@@ -57,7 +57,6 @@ struct RecipeDetailScreen: View {
     @AppStorage(LanguagePrefs.key) private var preferredLang = LanguagePrefs.default.rawValue
     @AppStorage(IndianIngredientNames.key) private var indianNames = false   // redraws when Profile switch changes
     @State private var showGroceryBanner = false
-    @State private var addedGroceryCount = 0
     @State private var showHeartBurst = false
     @State private var heartBurstScale: CGFloat = 0.2
     @State private var heartBurstOpacity: Double = 0.0
@@ -67,7 +66,7 @@ struct RecipeDetailScreen: View {
     @State private var showCustomizationMenu = false
     @State private var showScaleRecipeSheet = false
     @State private var showAddToGrocerySheet = false
-    @State private var swiggyCartItems: SwiggyCartRequest? = nil   // set -> Swiggy cart sheet opens
+    @State private var groceryBannerText = ""
     @State private var showShopPrep = false                          // how many people + how to shop
     @State private var viewStartTime: Date? = nil
     @State private var galleryIndex = 0
@@ -186,7 +185,7 @@ struct RecipeDetailScreen: View {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(Color.green)
-                    Text("Added \(addedGroceryCount) items to Grocery List!")
+                    Text(groceryBannerText)
                         .font(AppFont.body(14, weight: .semibold))
                         .foregroundStyle(AppTheme.textPrimary)
                 }
@@ -301,26 +300,31 @@ struct RecipeDetailScreen: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showShopPrep) {
+            // No cart screen here: the ingredients go on the grocery list (scaled to the people
+            // chosen) and the background sync fills the Swiggy cart. Grocery -> Order shows it.
             ShopPrepSheet(servings: servings) { _, people in
-                let base = recipe.servings ?? 2
-                let lines = recipe.ingredients.flatMap(\.items)
-                    .map { IngredientListFormat.scaledLine($0, from: base, to: people ?? servings) }
-                let items = GrocerySort.cartItems(lines)
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(350))
-                    swiggyCartItems = SwiggyCartRequest(items: items)
+                let count = environment.addSpecificIngredientsToGrocery(
+                    recipe: recipe,
+                    items: recipe.ingredients.flatMap(\.items),
+                    servings: people ?? servings
+                )
+                SwiggyCartSync.shared.follow(environment.groceryItems)   // also when nothing new was added
+                Haptics.success()
+                groceryBannerText = count == 0
+                    ? "Already on your list. Your cart is filling."
+                    : "Added \(count) items. Your cart is filling."
+                withAnimation { showGroceryBanner = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                    withAnimation { showGroceryBanner = false }
                 }
             }
-        }
-        .sheet(item: $swiggyCartItems) { request in
-            InstamartCartSheet(items: request.items, source: "This recipe")
         }
         .sheet(isPresented: $showAddToGrocerySheet) {
             AddToGrocerySheet(
                 recipe: recipe,
                 initialServings: servings,
                 onAdded: { count in
-                    addedGroceryCount = count
+                    groceryBannerText = "Added \(count) items to Grocery List!"
                     withAnimation { showGroceryBanner = true }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                         withAnimation { showGroceryBanner = false }
@@ -1640,10 +1644,4 @@ struct RecipeDetailPager: View {
 #Preview {
     RecipeDetailScreen(recipe: Recipe.placeholderRecipes[0])
         .environment(AppEnvironment())
-}
-
-/// The ingredients a recipe's "Add to Swiggy Cart" sends to the cart sheet.
-struct SwiggyCartRequest: Identifiable {
-    let id = UUID()
-    let items: [SwiggyBridgeClient.WantedItem]
 }

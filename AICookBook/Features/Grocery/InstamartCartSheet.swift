@@ -519,11 +519,19 @@ struct InstamartCartSheet: View {
             return
         }
         loading = true
-        do {
-            cart = try await sync.cart(for: items, mode: mode)
-            Haptics.success()
-        } catch {
-            errorText = error.localizedDescription
+        // A newer build (the list changed while we waited) cancels the one we joined: join again.
+        for _ in 0..<3 {
+            do {
+                cart = try await sync.cart(for: items, mode: mode)
+                Haptics.success()
+                break
+            } catch is CancellationError {
+                if Task.isCancelled { break }        // the sheet itself went away
+                continue
+            } catch {
+                errorText = error.localizedDescription
+                break
+            }
         }
         loading = false
     }

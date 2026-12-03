@@ -227,6 +227,44 @@ class MCPError(Exception):
     pass
 
 
+class RateLimited(MCPError):
+    """Swiggy said 429. We back off and stop calling it until the wait is over."""
+    def __init__(self, wait):
+        super().__init__(f"Swiggy is busy right now. Trying again in {int(wait)} s.")
+        self.wait = int(wait)
+
+
+class _Backoff:
+    """Shared by every Swiggy call. Swiggy sends no Retry-After, so wait 60 s after a 429, doubling
+    on repeat 429s up to 10 minutes. While waiting, calls fail at once without reaching Swiggy:
+    hammering a rate limit only keeps it in place."""
+    lock = threading.Lock()
+    until = 0.0
+    step = 0
+
+    @classmethod
+    def check(cls):
+        left = cls.until - time.time()
+        if left > 0:
+            raise RateLimited(left)
+
+    @classmethod
+    def hit(cls):
+        with cls.lock:
+            wait = min(60 * (2 ** cls.step), 600)
+            cls.step += 1
+            cls.until = time.time() + wait
+        _log(f"Swiggy rate limit (429). Pausing Swiggy calls for {wait} s.")
+        raise RateLimited(wait)
+
+    @classmethod
+    def ok(cls):
+        if cls.step:
+            with cls.lock:
+                cls.step = 0
+
+
+
 class MCPServer:
     def __init__(self, auth, path):
         self.auth, self.url = auth, f"{BASE}/{path}"
@@ -235,6 +273,7 @@ class MCPServer:
         self.lock = threading.Lock()
 
     def _post(self, payload, retry_auth=True):
+        _Backoff.check()                           # still cooling down from a 429: don't call
         token = self.auth.access_token()
         if not token:
             raise MCPError("Not signed in to Swiggy. Open http://localhost:8787/login")
@@ -248,11 +287,10 @@ class MCPServer:
         if status == 401 and retry_auth and self.auth.refresh():
             return self._post(payload, retry_auth=False)
         if status == 429:
-            wait = int(resp_headers.get("Retry-After", "2") or 2)
-            time.sleep(min(wait, 10))
-            return self._post(payload, retry_auth=False)
+            _Backoff.hit()                         # raises; never loop on a rate limit
         if status >= 400:
             raise MCPError(f"Swiggy MCP HTTP {status}: {text[:300]}")
+        _Backoff.ok()
         sid = resp_headers.get("Mcp-Session-Id") or resp_headers.get("mcp-session-id")
         if sid:
             self.session_id = sid
@@ -808,6 +846,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "No query."})
                 _log(f"Dineout search '{q}' [{'live' if live else 'demo'}]")
                 return self._send(200, b.swiggy.dineout_search(q, b.lat, b.lng) if live else demo_dineout(q))
+        except RateLimited as e:
+            return self._send(503, {"error": str(e), "retryAfter": e.wait})
         except MCPError as e:
             _log(f"Swiggy error: {e}")
             return self._send(502, {"error": str(e)})

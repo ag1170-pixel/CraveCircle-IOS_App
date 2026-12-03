@@ -24,7 +24,10 @@ struct ShopPrepSheet: View {
                 Text("Before we fill your cart")
                     .font(AppFont.display(22, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
-                Text("We'll pick every ingredient for you on Swiggy.")
+                Text(servings == nil
+                     ? "We'll pick every ingredient for you on Swiggy."
+                     : "We'll add it to your grocery list and fill your Swiggy cart in the background.")
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(AppFont.body(14))
                     .foregroundStyle(AppTheme.textSecondary)
             }
@@ -63,7 +66,7 @@ struct ShopPrepSheet: View {
                 onContinue(mode, servings == nil ? nil : people)
                 dismiss()
             } label: {
-                Text("Fill my cart")
+                Text(servings == nil ? "Fill my cart" : "Add to list & fill cart")
                     .font(AppFont.body(17, weight: .bold))
                     .foregroundStyle(AppTheme.onBrand)
                     .frame(maxWidth: .infinity)
@@ -76,7 +79,7 @@ struct ShopPrepSheet: View {
         .padding(.top, AppSpacing.sm)
         .background(AppTheme.background)
         .onAppear { if let servings { people = servings } }
-        .presentationDetents([.height(servings == nil ? 400 : 470)])
+        .presentationDetents([.height(servings == nil ? 400 : 490)])
         .presentationDragIndicator(.visible)
     }
 

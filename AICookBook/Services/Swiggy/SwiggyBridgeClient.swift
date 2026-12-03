@@ -2,8 +2,8 @@
 //  SwiggyBridgeClient.swift
 //  CraveCircle (AICookBook)
 //
-//  Talks to the Swiggy MCP bridge (tools/swiggy-bridge/bridge.py) running on the Mac next to the
-//  Simulator. The bridge holds the user's Swiggy sign-in and calls Swiggy's MCP servers
+//  Talks to the Swiggy MCP bridge (tools/swiggy-bridge/bridge.py), which runs on the homelab
+//  behind import.cravecircle.cc/swiggy, so no Mac has to be on. The bridge holds the user's Swiggy sign-in and calls Swiggy's MCP servers
 //  (Instamart, Food, Dineout); the app only sends ingredient names or a dish and shows results.
 //  Prototype for Swiggy Food for Thought 2.0. Nothing here places an order: checkout stays in
 //  the Swiggy app with the user.
@@ -36,15 +36,31 @@ enum SwiggyBridgeClient {
 
     enum BridgeError: LocalizedError {
         case unreachable
+        case timedOut
+        /// Swiggy is rate-limiting; the bridge pauses calls for `retryAfter` seconds.
+        case busy(retryAfter: Int)
         case server(String)
 
         var errorDescription: String? {
             switch self {
-            case .unreachable: return "Couldn't reach Swiggy. Start the Swiggy bridge on your Mac and try again."
+            case .unreachable: return "Couldn't connect. Check your internet and try again."
+            case .timedOut: return "Swiggy is taking too long to answer. Try again in a minute."
+            case .busy: return "Swiggy is busy right now. We'll fill your cart as soon as it answers."
             case .server(let message): return message
             }
         }
+
+        /// How long to wait before trying again on our own; nil when retrying won't help.
+        var retryDelay: Duration? {
+            switch self {
+            case .busy(let seconds): return .seconds(max(seconds, 30) + 5)
+            case .timedOut, .unreachable: return .seconds(60)
+            case .server: return nil
+            }
+        }
     }
+
+    private struct BusyBody: Decodable { let retryAfter: Int? }
 
     struct BillLine: Codable, Hashable {
         let label: String
@@ -186,10 +202,16 @@ enum SwiggyBridgeClient {
         let response: URLResponse
         do {
             (data, response) = try await URLSession.shared.data(for: request)
+        } catch let error as URLError where error.code == .timedOut {
+            throw BridgeError.timedOut
         } catch {
-            throw BridgeError.unreachable
+            throw error is CancellationError || (error as? URLError)?.code == .cancelled
+                ? CancellationError() : BridgeError.unreachable
         }
         guard let http = response as? HTTPURLResponse else { throw BridgeError.unreachable }
+        if http.statusCode == 503 || http.statusCode == 429 {
+            throw BridgeError.busy(retryAfter: (try? JSONDecoder().decode(BusyBody.self, from: data))?.retryAfter ?? 60)
+        }
         guard http.statusCode == 200 else {
             let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
             throw BridgeError.server(message ?? "Swiggy didn't answer (\(http.statusCode)). Try again.")

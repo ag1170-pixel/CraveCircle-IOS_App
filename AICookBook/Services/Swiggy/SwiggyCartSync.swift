@@ -37,7 +37,8 @@ enum ShopMode: String, CaseIterable, Identifiable {
 final class SwiggyCartSync {
     static let shared = SwiggyCartSync()
 
-    enum Phase: Equatable { case idle, syncing, ready, failed }
+    /// `waiting`: the last try failed in a way that passes (Swiggy busy or slow); a retry is set.
+    enum Phase: Equatable { case idle, syncing, waiting, ready, failed }
 
     /// What was last sent to Swiggy, how, and the cart Swiggy answered with.
     private(set) var items: [SwiggyBridgeClient.WantedItem] = []
@@ -47,6 +48,9 @@ final class SwiggyCartSync {
 
     @ObservationIgnored private var build: Task<SwiggyBridgeClient.InstamartCart, Error>?
     @ObservationIgnored private var debounce: Task<Void, Never>?
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var attempts = 0
+    private static let maxAttempts = 5
 
     private init() {}
 
@@ -55,6 +59,7 @@ final class SwiggyCartSync {
     func schedule(_ wanted: [SwiggyBridgeClient.WantedItem], mode: ShopMode) {
         debounce?.cancel()
         guard !wanted.isEmpty, !matches(wanted, mode) || phase == .failed else { return }
+        attempts = 0
         debounce = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
@@ -62,13 +67,21 @@ final class SwiggyCartSync {
         }
     }
 
+    /// Keep the cart in step with the grocery list: everything not yet ticked off, shopped the
+    /// way the user last chose.
+    func follow(_ list: [GroceryItem]) {
+        schedule(GrocerySort.cartItems(list.filter { !$0.checked }.map(\.ingredientName)),
+                 mode: ShopMode.saved ?? .value)
+    }
+
     /// True once the Swiggy cart holds exactly these items, shopped this way.
     func isReady(for wanted: [SwiggyBridgeClient.WantedItem], mode: ShopMode) -> Bool {
         phase == .ready && matches(wanted, mode) && cart != nil
     }
 
+    /// Building, or waiting to try again: either way the cart is on its way.
     func isSyncing(_ wanted: [SwiggyBridgeClient.WantedItem], mode: ShopMode) -> Bool {
-        phase == .syncing && matches(wanted, mode)
+        (phase == .syncing || phase == .waiting) && matches(wanted, mode)
     }
 
     /// The cart for these items: at once if it's already built, else the build in flight,
@@ -76,7 +89,10 @@ final class SwiggyCartSync {
     func cart(for wanted: [SwiggyBridgeClient.WantedItem], mode: ShopMode) async throws -> SwiggyBridgeClient.InstamartCart {
         debounce?.cancel()
         if matches(wanted, mode), let cart, phase == .ready { return cart }
-        if !matches(wanted, mode) || build == nil || phase == .failed { start(wanted, mode: mode) }
+        if !matches(wanted, mode) || build == nil || phase == .failed || phase == .waiting {
+            attempts = 0
+            start(wanted, mode: mode)
+        }
         guard let build else { throw SwiggyBridgeClient.BridgeError.unreachable }
         return try await build.value
     }
@@ -93,6 +109,8 @@ final class SwiggyCartSync {
 
     private func start(_ wanted: [SwiggyBridgeClient.WantedItem], mode wantedMode: ShopMode) {
         build?.cancel()
+        retry?.cancel()
+        attempts += 1
         items = wanted
         mode = wantedMode
         phase = .syncing
@@ -100,14 +118,25 @@ final class SwiggyCartSync {
         build = task
         Task { [weak self] in
             let result = await task.result
-            guard let self, self.matches(wanted, wantedMode) else { return }   // a newer request took over
+            guard let self, self.build == task else { return }   // a newer build took over
             switch result {
             case .success(let built):
                 self.cart = built
                 self.phase = .ready
-            case .failure:
+            case .failure(let error):
                 self.cart = nil
-                self.phase = .failed
+                // Swiggy busy or slow: try again on our own, quietly, a few times.
+                if let delay = (error as? SwiggyBridgeClient.BridgeError)?.retryDelay,
+                   self.attempts < Self.maxAttempts {
+                    self.phase = .waiting
+                    self.retry = Task { [weak self] in
+                        try? await Task.sleep(for: delay)
+                        guard !Task.isCancelled, let self, self.matches(wanted, wantedMode) else { return }
+                        self.start(wanted, mode: wantedMode)
+                    }
+                } else {
+                    self.phase = .failed
+                }
             }
         }
     }
