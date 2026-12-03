@@ -214,9 +214,13 @@ struct Recipe: Codable, Identifiable, Hashable {
         if let tags = mealTypes, !tags.isEmpty {
             return Set(tags.compactMap { MealSlot(rawValue: $0) })
         }
-        let names = ingredients.flatMap { $0.items }
-        let inferred = MealSlot.classify(title: title, description: description, ingredients: names)
-        return inferred.isEmpty ? [.lunch, .dinner] : inferred
+        // Worked out once per recipe version (see RecipeMemo): Home reads this for every
+        // recipe on every redraw.
+        return RecipeMemo.mealSlots.value(for: RecipeMemo.key(for: self)) {
+            let names = ingredients.flatMap { $0.items }
+            let inferred = MealSlot.classify(title: title, description: description, ingredients: names)
+            return inferred.isEmpty ? [.lunch, .dinner] : inferred
+        }
     }
 
     /// True only when this recipe was imported from a social reel (Instagram / TikTok / YouTube / Facebook).
@@ -815,7 +819,9 @@ enum MealSlot: String, Codable, CaseIterable, Hashable, Identifiable {
         let bag = " " + text.split { !$0.isLetter }.joined(separator: " ") + " "
         func has(_ word: String) -> Bool {
             let w = " " + word.split { !$0.isLetter }.joined(separator: " ")
-            return bag.contains(w + " ") || bag.contains(w + "s ")
+            // Literal: both sides are lowercase plain words; the default contains is far slower.
+            return bag.range(of: w + " ", options: .literal) != nil
+                || bag.range(of: w + "s ", options: .literal) != nil
         }
         var hits: Set<MealSlot> = []
         for (slot, words) in keywords where words.contains(where: has) {

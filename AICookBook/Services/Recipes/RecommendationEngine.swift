@@ -172,17 +172,15 @@ enum RecommendationEngine {
     }
 
     private static func cuisineMatchCount(_ r: Recipe, _ ids: Set<String>) -> Int {
-        let text = recipeText(r)
-        return recommendationCuisines
-            .filter { ids.contains($0.id) }
-            .reduce(0) { $0 + ($1.keywords.contains { text.contains($0) } ? 1 : 0) }
+        // Same answer as matching each wanted cuisine's keywords, read from the cached list.
+        cuisineIds(for: r).reduce(0) { $0 + (ids.contains($1) ? 1 : 0) }
     }
 
     /// A cold-start reason ("Because you love Indian") when a suggestion matches a picked cuisine.
     static func cuisineReason(for r: Recipe, preferredCuisines ids: Set<String>) -> String? {
-        let text = recipeText(r)
-        for c in recommendationCuisines where ids.contains(c.id) {
-            if c.keywords.contains(where: { text.contains($0) }) { return "Because you love \(c.label)" }
+        let matched = Set(cuisineIds(for: r))
+        for c in recommendationCuisines where ids.contains(c.id) && matched.contains(c.id) {
+            return "Because you love \(c.label)"
         }
         return nil
     }
@@ -227,9 +225,14 @@ enum RecommendationEngine {
 
 extension RecommendationEngine {
     /// Cuisine ids a recipe matches (by title and ingredient keywords), in list order.
+    /// Worked out once per recipe version (see RecipeMemo); every feed ranking asks for it.
     static func cuisineIds(for r: Recipe) -> [String] {
-        let text = recipeText(r)
-        return recommendationCuisines.filter { c in c.keywords.contains { text.contains($0) } }.map(\.id)
+        RecipeMemo.cuisineIds.value(for: RecipeMemo.key(for: r)) {
+            let text = recipeText(r)
+            return recommendationCuisines.filter { c in
+                c.keywords.contains { text.range(of: $0, options: .literal) != nil }
+            }.map(\.id)
+        }
     }
 
     /// Points a recipe earns from the onboarding answers. Rules (diet, allergens) are applied

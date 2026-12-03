@@ -348,6 +348,10 @@ struct LoginView: View {
 struct MainTabView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var showingImportSheet = false
+    /// Home's "add a recipe" request. A plain @State binding, which SwiftUI sees as the same on
+    /// every redraw; the gated `importSheetBinding` below is rebuilt each time, and handing that
+    /// to Home made it rebuild its whole feed on every tab switch (seen on device as lag).
+    @State private var homeWantsImport = false
     @State private var showingAddGrocery = false
     @State private var showingProgressDetail = false
     @State private var newRecipe: Recipe?          // write-from-scratch editor (from the home widget)
@@ -360,9 +364,9 @@ struct MainTabView: View {
     // Swipe between tabs from the open parts of a page. Each tab reports the areas that slide
     // sideways on their own (rails, carousel, chips) and whether its cat is being dragged; a
     // swipe that starts in one of those is left alone.
-    @State private var swipeAreas: [AppTab: [CGRect]] = [:]
-    @State private var swipeLocks: [AppTab: Bool] = [:]
-    @State private var swipeDecision: Bool?          // per drag: nil = undecided, true = may switch
+    // A plain object, not view state: rail frames change on every scrolled frame, and storing
+    // them as @State redrew this view (and rebuilt Home's whole feed) each time.
+    @State private var swipe = TabSwipeStore()
 
     /// The ONE gate for the Add-a-recipe sheet. Every opener (+ button, Home empty state, import
     /// progress "reopen", onboarding) writes through this binding, so a guest gets the sign-in
@@ -435,14 +439,14 @@ struct MainTabView: View {
     private var tabSwipe: some Gesture {
         DragGesture(minimumDistance: 30, coordinateSpace: .global)
             .onChanged { value in
-                guard swipeDecision == nil else { return }
+                guard swipe.decision == nil else { return }
                 let start = value.startLocation
-                let onSlider = (swipeAreas[tab] ?? []).contains { $0.contains(start) }
-                swipeDecision = !onSlider && !(swipeLocks[tab] ?? false)
+                let onSlider = (swipe.areas[tab] ?? []).contains { $0.contains(start) }
+                swipe.decision = !onSlider && !(swipe.locks[tab] ?? false)
             }
             .onEnded { value in
-                defer { swipeDecision = nil }
-                guard swipeDecision == true, environment.selectedRecipe == nil else { return }
+                defer { swipe.decision = nil }
+                guard swipe.decision == true, environment.selectedRecipe == nil else { return }
                 let h = value.translation.width
                 let v = value.translation.height
                 guard abs(h) > 60, abs(h) > abs(v) * 1.5 else { return }
@@ -460,9 +464,9 @@ struct MainTabView: View {
             TabView(selection: $tab) {
                 Tab(value: AppTab.home) {
                     Group {
-                        HomeScreen(showingImportSheet: importSheetBinding)
+                        HomeScreen(showingImportSheet: $homeWantsImport)
                     }
-                    .reportsTabSwipeAreas(for: .home, areas: $swipeAreas, locks: $swipeLocks)
+                    .reportsTabSwipeAreas(for: .home, store: swipe)
                 } label: {
                     Image(systemName: AppTab.home.icon)
                         .accessibilityLabel(AppTab.home.title)
@@ -480,7 +484,7 @@ struct MainTabView: View {
                             Color.clear
                         }
                     }
-                    .reportsTabSwipeAreas(for: .discover, areas: $swipeAreas, locks: $swipeLocks)
+                    .reportsTabSwipeAreas(for: .discover, store: swipe)
                 } label: {
                     Image(systemName: AppTab.discover.icon)
                         .accessibilityLabel(AppTab.discover.title)
@@ -493,7 +497,7 @@ struct MainTabView: View {
                             Color.clear
                         }
                     }
-                    .reportsTabSwipeAreas(for: .groceries, areas: $swipeAreas, locks: $swipeLocks)
+                    .reportsTabSwipeAreas(for: .groceries, store: swipe)
                 } label: {
                     Image(systemName: AppTab.groceries.icon)
                         .accessibilityLabel(AppTab.groceries.title)
@@ -506,7 +510,7 @@ struct MainTabView: View {
                             Color.clear
                         }
                     }
-                    .reportsTabSwipeAreas(for: .profile, areas: $swipeAreas, locks: $swipeLocks)
+                    .reportsTabSwipeAreas(for: .profile, store: swipe)
                 } label: {
                     Image(systemName: AppTab.profile.icon)
                         .accessibilityLabel(AppTab.profile.title)
@@ -565,6 +569,11 @@ struct MainTabView: View {
         .overlay(alignment: .top) {
             ImportToastBanner(onOpenDetails: { showingProgressDetail = true })
                 .padding(.top, 46)
+        }
+        .onChange(of: homeWantsImport) { _, wants in
+            guard wants else { return }
+            homeWantsImport = false
+            importSheetBinding.wrappedValue = true   // same guest gate as every other opener
         }
         .sheet(isPresented: $showingImportSheet) {
             AddRecipeSheet(showing: $showingImportSheet)
@@ -971,18 +980,24 @@ struct ImportToastBanner: View {
 
 // MARK: - Tab swipe areas
 
+/// Where each tab's sideways-sliding areas are and whether its cat is held. Deliberately not
+/// observable: writing here never redraws anything; the swipe gesture just reads it.
+final class TabSwipeStore {
+    var areas: [AppTab: [CGRect]] = [:]
+    var locks: [AppTab: Bool] = [:]
+    var decision: Bool?          // per drag: nil = undecided, true = may switch
+}
+
 private extension View {
     /// Collect one tab's sideways-sliding areas and cat-drag lock, keyed by that tab, so a hidden
     /// tab's rails (still laid out behind the visible one) never block a swipe on another tab.
-    func reportsTabSwipeAreas(for tab: AppTab,
-                              areas: Binding<[AppTab: [CGRect]]>,
-                              locks: Binding<[AppTab: Bool]>) -> some View {
+    func reportsTabSwipeAreas(for tab: AppTab, store: TabSwipeStore) -> some View {
         self
             .onPreferenceChange(HorizontalScrollFrameKey.self) { frames in
-                MainActor.assumeIsolated { areas.wrappedValue[tab] = frames }
+                MainActor.assumeIsolated { store.areas[tab] = frames }
             }
             .onPreferenceChange(TabSwipeLockKey.self) { held in
-                MainActor.assumeIsolated { locks.wrappedValue[tab] = held }
+                MainActor.assumeIsolated { store.locks[tab] = held }
             }
     }
 }

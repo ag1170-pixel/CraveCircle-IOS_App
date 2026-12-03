@@ -72,7 +72,13 @@ final class AppEnvironment {
     private var onboardingHearAboutRaw: String = AppEnvironment.storedDefault("onboarding.hearAbout", "") { didSet { UserDefaults.standard.set(onboardingHearAboutRaw, forKey: "onboarding.hearAbout") } }
     /// Per signed-in user. Not @AppStorage — that key was one list for the whole phone.
     private var deletedRecipeIdsRaw: String = ""
-    var recipes: [Recipe] = [] { didSet { persist(recipes, "recipes.json") } }
+    var recipes: [Recipe] = [] {
+        didSet {
+            persist(recipes, "recipes.json")
+            RecipeMemo.prewarm(recipes)   // meal and cuisine answers ready before Home asks
+            prewarmHealthFlags()          // diet and allergy checks too
+        }
+    }
     private(set) var selectedRecipe: Recipe?
     private(set) var importState: ImportFlowState = .idle {
         didSet {
@@ -3025,12 +3031,38 @@ final class AppEnvironment {
             healthFlagCache = [:]
             healthFlagCacheProfile = healthProfile
         }
-        // The ingredient list is part of the key, so an edited recipe is checked again.
-        let key = recipe.id + "|" + String(recipe.ingredients.flatMap(\.items).joined(separator: "\u{1F}").hashValue)
+        let key = Self.healthFlagKey(recipe)
         if let cached = healthFlagCache[key] { return cached }
         let flags = HealthCheck.flags(for: recipe, profile: healthProfile)
         healthFlagCache[key] = flags
         return flags
+    }
+
+    /// The ingredient list is part of the key, so an edited recipe is checked again.
+    nonisolated private static func healthFlagKey(_ recipe: Recipe) -> String {
+        recipe.id + "|" + String(recipe.ingredients.flatMap(\.items).joined(separator: "\u{1F}").hashValue)
+    }
+
+    /// Check every recipe against the diet and allergy rules in the background and fill the
+    /// cache, so Home's first draw doesn't run ~90 rule checks on the main thread (it took a
+    /// quarter of a second at launch). Results are dropped if the rules changed meanwhile.
+    private func prewarmHealthFlags() {
+        let profile = healthProfile
+        let list = recipes
+        guard !list.isEmpty else { return }
+        Task.detached(priority: .utility) { [weak self] in
+            var found: [String: [HealthFlag]] = [:]
+            for r in list { found[Self.healthFlagKey(r)] = HealthCheck.flags(for: r, profile: profile) }
+            await MainActor.run {
+                guard let self else { return }
+                if self.healthFlagCacheProfile != profile {
+                    guard self.healthProfile == profile else { return }
+                    self.healthFlagCache = [:]
+                    self.healthFlagCacheProfile = profile
+                }
+                self.healthFlagCache.merge(found) { current, _ in current }
+            }
+        }
     }
 
     /// Map of raw ingredient item string -> concise reason for any active health alert or heads-up.

@@ -358,23 +358,33 @@ enum HealthCheck {
         // every suggested recipe, and building patterns here made Home stutter while scrolling.
         let lines = recipe.ingredients.flatMap(\.items).map(normalized)
         func has(_ words: [String], except: [String] = []) -> Bool {
+            // Each word is cleaned once per check, not once per ingredient line (it was, and
+            // this ran for every recipe on Home's first draw).
             let skip = except.map(normalized)
+            let forms = words.map { word -> (String, String) in
+                let w = normalized(word)
+                return (w, String(w.dropLast()) + "s ")
+            }
             return lines.contains { line in
-                let cleaned = skip.reduce(line) { $0.replacingOccurrences(of: $1, with: " ") }
-                return words.contains { word in
-                    let w = normalized(word)
-                    return cleaned.contains(w) || cleaned.contains(String(w.dropLast()) + "s ")
+                let cleaned = skip.isEmpty ? line
+                    : skip.reduce(line) { $0.replacingOccurrences(of: $1, with: " ", options: .literal) }
+                // Literal search: both sides are already lowercase plain words, so the Unicode-aware
+                // default `contains` gives the same answer, many times slower.
+                return forms.contains {
+                    cleaned.range(of: $0.0, options: .literal) != nil
+                        || cleaned.range(of: $0.1, options: .literal) != nil
                 }
             }
         }
-        let hasMeat = has(meat)
-        let hasFish = has(fish) || has(["fish sauce"])
-        let hasShellfish = has(shellfish) || has(["oyster sauce"])
-        let hasDairy = has(dairy, except: notDairy)
-        let hasEgg = has(egg, except: notEgg)
-        let hasWheat = has(wheat, except: notWheat)
-        let hasGluten = hasWheat || has(glutenExtra)
-        let hasAlcohol = has(alcohol)
+        // Worked out only if a rule in this profile asks; most profiles use a few of these.
+        lazy var hasMeat = has(meat)
+        lazy var hasFish = has(fish) || has(["fish sauce"])
+        lazy var hasShellfish = has(shellfish) || has(["oyster sauce"])
+        lazy var hasDairy = has(dairy, except: notDairy)
+        lazy var hasEgg = has(egg, except: notEgg)
+        lazy var hasWheat = has(wheat, except: notWheat)
+        lazy var hasGluten = hasWheat || has(glutenExtra)
+        lazy var hasAlcohol = has(alcohol)
 
         var hard: [String] = []
         var soft: [String] = []
