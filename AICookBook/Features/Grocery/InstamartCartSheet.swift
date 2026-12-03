@@ -18,6 +18,7 @@ struct InstamartCartSheet: View {
     let items: [SwiggyBridgeClient.WantedItem]
     /// Where the items came from, for the first step: "Your list" or "This recipe".
     var source = "Your list"
+    @State private var mode: ShopMode = ShopMode.saved ?? .value
 
     @Environment(\.dismiss) private var dismiss
     @State private var cart: SwiggyBridgeClient.InstamartCart?
@@ -114,6 +115,38 @@ struct InstamartCartSheet: View {
         .accessibilityLabel("\(source) is in your cart. Next, check out in Swiggy.")
     }
 
+    /// "Shopping for: Save money ▾": switch and the cart is rebuilt that way (and remembered).
+    private var modeSwitch: some View {
+        Menu {
+            Picker("How to shop", selection: Binding(get: { mode }, set: { newMode in
+                guard newMode != mode else { return }
+                mode = newMode
+                ShopMode.saved = newMode
+                Haptics.select()
+                Task { await build() }
+            })) {
+                ForEach(ShopMode.allCases) { option in
+                    Label { Text(option.title); Text(option.detail) } icon: { Image(systemName: option.icon) }
+                        .tag(option)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: mode.icon).foregroundStyle(AppTheme.brand)
+                Text("Shopping for:").foregroundStyle(AppTheme.textSecondary)
+                Text(mode.title).foregroundStyle(AppTheme.textPrimary)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+            .font(AppFont.body(13, weight: .semibold))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(AppTheme.surface, in: Capsule())
+            .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel("Shopping for \(mode.title). Change")
+    }
+
     private func step(_ title: String, done: Bool = false, number: Int = 0) -> some View {
         HStack(spacing: 5) {
             ZStack {
@@ -186,7 +219,10 @@ struct InstamartCartSheet: View {
                 .background(AppTheme.accentSoft, in: RoundedRectangle(cornerRadius: AppRadius.sm))
         }
 
-        if !cart.lines.isEmpty { handoffSteps }
+        if !cart.lines.isEmpty {
+            handoffSteps
+            modeSwitch
+        }
 
         if cart.lines.isEmpty {
             Text(cart.warnings.first ?? "Your cart is empty.")
@@ -288,18 +324,29 @@ struct InstamartCartSheet: View {
                     .font(AppFont.body(15, weight: .semibold))
                     .foregroundStyle(AppTheme.textPrimary)
                     .lineLimit(2)
-                // What the dish needs, then the pack Swiggy sells ("Need 300g · 200 g pack").
+                // What the dish needs, then what this many packs give you, compared.
                 if let need = line.need, !need.isEmpty {
-                    let needText = Text("Need \(Self.needLabel(need))").foregroundStyle(Self.savingsGreen).bold()
-                    let packSuffix = Text(packText(line).map { " · \($0)" } ?? "").foregroundStyle(AppTheme.textSecondary)
-                    Text("\(needText)\(packSuffix)")
-                        .font(AppFont.body(13))
-                } else if let pack = packText(line) {
+                    Text("Need \(Self.needLabel(need))")
+                        .font(AppFont.body(13, weight: .bold))
+                        .foregroundStyle(Self.savingsGreen)
+                }
+                if let fit = Self.packFit(line) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Image(systemName: fit.covers ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(fit.covers ? Self.savingsGreen : Self.shortAmber)
+                        Text(fit.text)
+                            .foregroundStyle(fit.covers ? AppTheme.textSecondary : Self.shortAmber)
+                    }
+                    .font(AppFont.body(12, weight: .semibold))
+                    .contentTransition(.numericText())
+                    .accessibilityElement(children: .combine)
+                } else if let pack = Self.packText(line) {
                     Text(pack)
-                        .font(AppFont.body(13))
+                        .font(AppFont.body(12))
                         .foregroundStyle(AppTheme.textSecondary)
                 }
-                if line.name.lowercased() != line.query.lowercased() {
+                if !line.name.lowercased().contains(line.query.lowercased()) {
                     Text("for \(line.query)")
                         .font(AppFont.body(12))
                         .foregroundStyle(AppTheme.textTertiary)
@@ -461,11 +508,19 @@ struct InstamartCartSheet: View {
 
     // MARK: Work
 
+    /// Usually instant: the cart was filled in the background when the list changed
+    /// (SwiggyCartSync). Otherwise this joins that build, or starts one (a recipe's items).
     private func build() async {
-        loading = true
         errorText = nil
+        let sync = SwiggyCartSync.shared
+        if sync.isReady(for: items, mode: mode), let ready = sync.cart {
+            cart = ready
+            loading = false
+            return
+        }
+        loading = true
         do {
-            cart = try await SwiggyBridgeClient.instamartCart(for: items)
+            cart = try await sync.cart(for: items, mode: mode)
             Haptics.success()
         } catch {
             errorText = error.localizedDescription
@@ -487,6 +542,7 @@ struct InstamartCartSheet: View {
         do {
             let updated = try await SwiggyBridgeClient.updateCart(lines)
             withAnimation(AppMotion.snappy) { self.cart = updated }
+            SwiggyCartSync.shared.remember(updated)
         } catch {
             updateError = error.localizedDescription
         }
@@ -510,10 +566,34 @@ struct InstamartCartSheet: View {
         return count == 1 ? "\(need) pc" : "\(need) pcs"
     }
 
-    /// Swiggy's pack size, e.g. "200 g pack". Nil when Swiggy gave none (and in demo).
-    private func packText(_ line: SwiggyBridgeClient.CartLine) -> String? {
+    private static let shortAmber = Color(hex: "E8A23A")
+
+    /// Swiggy's pack size as it names it: "Pack: 160 g × 2". Nil when Swiggy gave none (demo).
+    private static func packText(_ line: SwiggyBridgeClient.CartLine) -> String? {
         guard let variant = line.variant?.trimmingCharacters(in: .whitespaces), !variant.isEmpty else { return nil }
-        return variant.lowercased().contains("pack") ? variant : "\(variant) pack"
+        return "Pack: " + variant.replacingOccurrences(of: " x ", with: " × ")
+    }
+
+    /// What the packs in the cart add up to against what the recipe needs:
+    /// "You get 400 g" (covers it) or "You get 200 g · 100 g short". Nil when either amount
+    /// can't be read (counts like "5 pcs", or a pack Swiggy names without a weight).
+    static func packFit(_ line: SwiggyBridgeClient.CartLine) -> (text: String, covers: Bool)? {
+        guard let pack = line.packAmount, pack > 0, let need = line.needAmount, need > 0 else { return nil }
+        let unit = line.packUnit ?? "g"
+        let total = pack * Double(line.quantity)
+        let get = line.quantity > 1 ? "You get \(amount(total, unit)) (\(line.quantity) × \(amount(pack, unit)))"
+                                    : "You get \(amount(total, unit))"
+        if total >= need * 0.98 { return (get, true) }
+        return ("\(get) · \(amount(need - total, unit)) short", false)
+    }
+
+    /// 400 -> "400 g", 1500 -> "1.5 kg", 250 ml -> "250 ml", 1000 ml -> "1 L".
+    static func amount(_ value: Double, _ unit: String) -> String {
+        let big = unit == "ml" ? "L" : "kg"
+        func trim(_ v: Double) -> String {
+            v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v).replacingOccurrences(of: ".0", with: "")
+        }
+        return value >= 1000 ? "\(trim(value / 1000)) \(big)" : "\(trim(value.rounded())) \(unit)"
     }
 
     private static func rupees(_ value: Double) -> String {

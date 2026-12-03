@@ -58,6 +58,9 @@ enum SwiggyBridgeClient {
         let name: String
         let variant: String?            // Swiggy's pack size ("200 g"); nil in demo
         let need: String?               // what the recipe needs ("300g"), from the grocery list
+        let packAmount: Double?         // one pack in g or ml ("200 g x 2" -> 400); nil if unreadable
+        let packUnit: String?           // "g" or "ml"
+        let needAmount: Double?         // `need` in the same unit (spoons/cups ~1 ml = 1 g); nil for counts
         var quantity: Int
         let maxQuantity: Int?
         let price: Double
@@ -119,13 +122,19 @@ enum SwiggyBridgeClient {
     static func searchTerm(for name: String) -> String? {
         let fillers: Set<String> = [
             "inch", "inches", "piece", "pieces", "clove", "cloves", "sprig", "sprigs", "pod", "pods",
-            "pinch", "handful", "few", "some", "bunch", "stalk", "stalks", "leaf", "leaves", "taste",
-            "to", "of", "a", "an", "for", "garnish", "optional", "as", "needed", "required",
+            "pinch", "handful", "few", "some", "bunch", "stalk", "stalks", "leaf", "leaves", "leave",
+            "taste", "to", "of", "a", "an", "for", "garnish", "optional", "as", "needed", "required",
+            // Words that send Instamart's search the wrong way ("canned tomato" -> canned fish).
+            "artisan", "canned", "tinned", "ball", "balls", "store", "bought", "good", "quality",
         ]
-        let keepPhrases = ["bay leaf", "curry leaves", "curry leaf", "coriander leaves", "mint leaves",
-                           "fenugreek leaves", "kasuri methi", "cinnamon stick", "spring onion"]
+        // Phrases where the leaf IS the product. Merged names arrive singular ("curry leave").
+        let keepPhrases: [(match: String, search: String)] = [
+            ("bay lea", "bay leaf"), ("curry lea", "curry leaves"), ("coriander lea", "coriander leaves"),
+            ("mint lea", "mint leaves"), ("fenugreek lea", "fenugreek leaves"), ("basil lea", "basil leaves"),
+            ("kasuri methi", "kasuri methi"), ("cinnamon stick", "cinnamon stick"), ("spring onion", "spring onion"),
+        ]
         let lower = name.lowercased()
-        if let phrase = keepPhrases.first(where: lower.contains) { return phrase }   // "inch cinnamon stick" -> "cinnamon stick"
+        if let phrase = keepPhrases.first(where: { lower.contains($0.match) }) { return phrase.search }
         let words = lower.split { !$0.isLetter }.map(String.init).filter { !fillers.contains($0) }
         let term = words.joined(separator: " ")
         let notBought: Set<String> = ["water", "hot water", "warm water", "cold water", "ice", "ice cubes"]
@@ -141,13 +150,13 @@ enum SwiggyBridgeClient {
 
     /// Builds a real Instamart cart in the user's Swiggy account. The bridge picks the pack and
     /// count that covers each `need` when it can read both amounts.
-    static func instamartCart(for items: [WantedItem]) async throws -> InstamartCart {
+    static func instamartCart(for items: [WantedItem], mode: ShopMode = .value) async throws -> InstamartCart {
         let body: [[String: String]] = items.map { item in
             var entry = ["name": item.name]
             if let need = item.need, !need.isEmpty { entry["need"] = need }
             return entry
         }
-        return try await post("instamart/cart", body: ["items": body])
+        return try await post("instamart/cart", body: ["items": body, "mode": mode.rawValue])
     }
 
     /// The whole cart with new quantities; a line left out (or at 0) is removed.

@@ -68,6 +68,7 @@ struct RecipeDetailScreen: View {
     @State private var showScaleRecipeSheet = false
     @State private var showAddToGrocerySheet = false
     @State private var swiggyCartItems: SwiggyCartRequest? = nil   // set -> Swiggy cart sheet opens
+    @State private var showShopPrep = false                          // how many people + how to shop
     @State private var viewStartTime: Date? = nil
     @State private var galleryIndex = 0
     @State private var galleryFrame: CGRect = .zero   // hero gallery's rect (in "detail" space)
@@ -298,6 +299,18 @@ struct RecipeDetailScreen: View {
             ScaleRecipeSheet(recipe: recipe, servings: $servings)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showShopPrep) {
+            ShopPrepSheet(servings: servings) { _, people in
+                let base = recipe.servings ?? 2
+                let lines = recipe.ingredients.flatMap(\.items)
+                    .map { IngredientListFormat.scaledLine($0, from: base, to: people ?? servings) }
+                let items = GrocerySort.cartItems(lines)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    swiggyCartItems = SwiggyCartRequest(items: items)
+                }
+            }
         }
         .sheet(item: $swiggyCartItems) { request in
             InstamartCartSheet(items: request.items, source: "This recipe")
@@ -715,13 +728,11 @@ struct RecipeDetailScreen: View {
                         Label("Grocery List", systemImage: "basket")
                     }
 
-                    // Straight to a Swiggy cart with this recipe's ingredients, at the servings shown.
+                    // Asks how many people and how to shop, then fills a Swiggy cart with this
+                    // recipe's ingredients scaled to that many people.
                     Button {
                         Haptics.tap()
-                        let base = recipe.servings ?? 2
-                        let lines = recipe.ingredients.flatMap(\.items)
-                            .map { IngredientListFormat.scaledLine($0, from: base, to: servings) }
-                        swiggyCartItems = SwiggyCartRequest(items: GrocerySort.cartItems(lines))
+                        showShopPrep = true
                     } label: {
                         Label("Add to Swiggy Cart", systemImage: "cart.badge.plus")
                     }

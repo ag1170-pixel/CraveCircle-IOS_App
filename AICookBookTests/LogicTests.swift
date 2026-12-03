@@ -1329,3 +1329,40 @@ final class ShortDishNameTests: XCTestCase {
         XCTAssertEqual(GrocerySort.shortDishName("Easy Recipe"), "Easy Recipe")   // nothing left -> original
     }
 }
+
+@MainActor
+final class PackFitTests: XCTestCase {
+    private func line(need: Double?, pack: Double?, unit: String = "g", quantity: Int = 1) -> SwiggyBridgeClient.CartLine {
+        SwiggyBridgeClient.CartLine(query: "paneer", spinId: "s", skuId: "k", name: "Paneer", variant: "200 g x 2",
+                                    need: "300g", packAmount: pack, packUnit: unit, needAmount: need,
+                                    quantity: quantity, maxQuantity: 5, price: 100, mrp: 110, imageUrl: nil)
+    }
+
+    func testPackThatCoversTheRecipe() {
+        let fit = InstamartCartSheet.packFit(line(need: 300, pack: 400))
+        XCTAssertEqual(fit?.text, "You get 400 g")
+        XCTAssertEqual(fit?.covers, true)
+    }
+
+    func testShortPackSaysByHowMuch() {
+        let fit = InstamartCartSheet.packFit(line(need: 500, pack: 200))
+        XCTAssertEqual(fit?.text, "You get 200 g · 300 g short")
+        XCTAssertEqual(fit?.covers, false)
+    }
+
+    func testMorePacksAddUp() {
+        let fit = InstamartCartSheet.packFit(line(need: 500, pack: 250, quantity: 2))
+        XCTAssertEqual(fit?.text, "You get 500 g (2 × 250 g)")
+        XCTAssertEqual(fit?.covers, true)
+    }
+
+    func testLargeAmountsAndVolumes() {
+        XCTAssertEqual(InstamartCartSheet.amount(1500, "g"), "1.5 kg")
+        XCTAssertEqual(InstamartCartSheet.amount(1000, "ml"), "1 L")
+        XCTAssertEqual(InstamartCartSheet.amount(250, "ml"), "250 ml")
+    }
+
+    func testCountsAreNotCompared() {
+        XCTAssertNil(InstamartCartSheet.packFit(line(need: nil, pack: 400)))
+    }
+}

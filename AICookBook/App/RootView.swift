@@ -83,6 +83,13 @@ struct RootView: View {
             if PerformanceDiagnostics.isEnabled { PerformanceHUD().zIndex(100) }
             #endif
         }
+        // Fill the Swiggy cart in the background whenever the grocery list changes, so it's
+        // ready before the user taps Order.
+        .onChange(of: environment.groceryItems, initial: true) { _, items in
+            guard environment.appState == .signedIn else { return }
+            SwiggyCartSync.shared.schedule(GrocerySort.cartItems(items.filter { !$0.checked }.map(\.ingredientName)),
+                                           mode: ShopMode.saved ?? .value)
+        }
         .task {
             if environment.appState == .loading {
                 let started = PerformanceDiagnostics.start()

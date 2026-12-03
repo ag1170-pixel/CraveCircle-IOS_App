@@ -40,6 +40,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = "https://mcp.swiggy.com"
@@ -186,8 +187,18 @@ class SwiggyAuth:
             return self.refresh()
         return tok.get("access_token")
 
+    _refresh_lock = threading.Lock()
+
     def refresh(self):
-        tok = _load(TOKENS_FILE)
+        # One refresh at a time: searches run in parallel, and a refresh token works only once.
+        # A second caller finds the token another thread just refreshed and uses it.
+        with SwiggyAuth._refresh_lock:
+            tok = _load(TOKENS_FILE)
+            if tok and time.time() - tok.get("obtained_at", 0) < 60:
+                return tok.get("access_token")
+            return self._refresh_locked(tok)
+
+    def _refresh_locked(self, tok):
         if not tok or not tok.get("refresh_token"):
             return None
         body = {"grant_type": "refresh_token", "refresh_token": tok["refresh_token"],
@@ -232,7 +243,8 @@ class MCPServer:
                    "MCP-Protocol-Version": "2025-06-18"}
         if self.session_id:
             headers["Mcp-Session-Id"] = self.session_id
-        status, resp_headers, text = _http_json("POST", self.url, payload, headers, timeout=45)
+        # 20 s: a stalled Swiggy call should end in "try again", not a spinner that never stops.
+        status, resp_headers, text = _http_json("POST", self.url, payload, headers, timeout=20)
         if status == 401 and retry_auth and self.auth.refresh():
             return self._post(payload, retry_auth=False)
         if status == 429:
@@ -244,7 +256,7 @@ class MCPServer:
         sid = resp_headers.get("Mcp-Session-Id") or resp_headers.get("mcp-session-id")
         if sid:
             self.session_id = sid
-        return _parse_rpc(text)
+        return _parse_rpc(text, payload.get("id"))
 
     def _ensure_session(self):
         if self.session_id is not None:
@@ -260,11 +272,15 @@ class MCPServer:
             self.session_id = ""                    # stateless server: don't initialize again
 
     def call(self, tool, arguments):
-        with self.lock:
+        with self.lock:                                  # session + id only; requests run in parallel
             self._ensure_session()
             self.next_id += 1
-            msg = self._post({"jsonrpc": "2.0", "id": self.next_id, "method": "tools/call",
-                              "params": {"name": tool, "arguments": arguments}})
+            request_id = self.next_id
+        msg = self._post({"jsonrpc": "2.0", "id": request_id, "method": "tools/call",
+                          "params": {"name": tool, "arguments": arguments}})
+        if msg is not None and msg.get("id") not in (None, request_id):
+            # Never use another request's answer (a search for "ginger" must not return onions).
+            raise MCPError(f"{tool}: reply was for a different request")
         if msg is None:
             raise MCPError(f"{tool}: empty response")
         if "error" in msg:
@@ -279,7 +295,8 @@ class MCPServer:
         return data if data is not None else {}
 
 
-def _parse_rpc(text):
+def _parse_rpc(text, want_id=None):
+    """The JSON-RPC reply in a response body; with want_id, only the reply to that request."""
     text = text.strip()
     if not text:
         return None
@@ -291,7 +308,7 @@ def _parse_rpc(text):
             chunk = line[5:].strip()
             if chunk.startswith("{"):
                 msg = json.loads(chunk)
-                if "result" in msg or "error" in msg:
+                if ("result" in msg or "error" in msg) and (want_id is None or msg.get("id") == want_id):
                     last = msg
     return last
 
@@ -384,9 +401,70 @@ def choose_pack(variations, need, cap=10):
         price = _offer_price(v)
         options.append(((price if price is not None else float("inf")) * count, size * count, v, count))
     if not options:
-        return stock[0], 1
+        # Can't compare amounts ("1 medium" onion): the smallest pack, then the cheapest, so a
+        # count never turns into a 3 kg sack.
+        return min(stock, key=lambda v: (_pack_size(v) or float("inf"), _offer_price(v) or float("inf"))), 1
     _, _, best, count = min(options, key=lambda o: (o[0], o[1]))
     return best, count
+
+
+def _words(text):
+    """Lower-case words with a plural 's' dropped: 'Canned Tomatoes' -> ['canned', 'tomato']."""
+    out = []
+    for w in re.findall(r"[a-z]+", (text or "").lower()):
+        if w.endswith("oes"):
+            w = w[:-2]
+        elif w.endswith("s") and not w.endswith("ss") and len(w) > 3:
+            w = w[:-1]
+        out.append(w)
+    return out
+
+
+PREMIUM_WORDS = ("organic", "premium", "a2", "cold pressed", "cold-pressed", "extra virgin",
+                 "artisanal", "imported", "farm fresh", "pure", "natural", "handpicked", "single origin")
+
+
+def _quality(product):
+    """Best-quality ranking (Swiggy gives no ratings): premium words in the name first, then the
+    higher grade by price per g/ml among the product's in-stock packs."""
+    name = (product.get("displayName") or "").lower()
+    premium = sum(word in name for word in PREMIUM_WORDS)
+    per_unit = 0.0
+    for v in product.get("variations") or []:
+        size, price = _pack_size(v), _offer_price(v)
+        if v.get("isInStockAndAvailable") and size and price:
+            per_unit = max(per_unit, price / size)
+    return (premium, per_unit)
+
+
+def best_match(products, query, need, mode="value"):
+    """The product, pack and count to buy for one ingredient.
+    1. Only in-stock products whose name contains the ingredient's main (last) word ('tomato' in
+       'san marzano tomato', 'dough' in 'Sourdough Pizza Base'); for 3+ word names, else the first
+       ('mozzarella fior di latte'). None in stock: not found, never a stand-in (a search for
+       ginger must not put onions in the cart).
+    2. Of those, the ones that share the most words with the ingredient.
+    3. mode "value": of those, the pack and count that covers `need` for the least money.
+       mode "quality": the best-quality product among them, then its pack that covers `need`.
+    Returns (variation, count) or (None, 0)."""
+    q = _words(query)
+    if not q:
+        return None, 0
+    def name_of(p):
+        return " ".join(_words(p.get("displayName")))
+    in_stock = [p for p in products if p.get("inStock") and p.get("isAvail")
+                and any(v.get("isInStockAndAvailable") for v in p.get("variations") or [])]
+    stock = [p for p in in_stock if q[-1] in name_of(p)]
+    if not stock and len(q) >= 3:            # "mozzarella fior di latte": the first word is the food
+        stock = [p for p in in_stock if q[0] in name_of(p)]
+    if not stock:
+        return None, 0
+    score = {id(p): sum(w in name_of(p) for w in set(q)) for p in stock}
+    top = max(score.values())
+    best = [p for p in stock if score[id(p)] == top][:5]
+    if mode == "quality":
+        best = [max(best, key=_quality)]
+    return choose_pack([v for p in best for v in p.get("variations") or []], need)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -403,6 +481,12 @@ class Swiggy:
         self.queries = {}            # spinId -> the grocery name it was found for
         self.etas = {}               # spinId -> delivery minutes from search
         self.needs = {}              # spinId -> what the recipe needs ("300g"), shown on the line
+        self.matches = {}            # (addressId, name, need) -> (variation, count, time): skip re-searching
+        self.packs = {}              # spinId -> pack size in g/ml and its unit, for "2 x 200 g = 400 g"
+        # Searches run 2 at a time (gentle on Swiggy, which asks for reasonable volume), each
+        # worker on its own MCP session: replies on one shared session can arrive for the wrong request.
+        self.search_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="search")
+        self._local = threading.local()
         self.state_lock = threading.Lock()
 
     def _address(self, server):
@@ -414,23 +498,34 @@ class Swiggy:
         chosen = next((a for a in addresses if a["id"] == default), addresses[0])
         return chosen
 
-    def instamart_cart(self, names, needs=None):
-        """Search each name, then pick the pack and count that covers what the recipe needs
-        (needs: name -> "300g"); without a readable amount, one of the first in-stock pack."""
+    MATCH_TTL = 20 * 60              # a found product is reused for 20 minutes (prices/stock move slowly)
+
+    def _match(self, name, need, mode="value"):
+        """Search one ingredient (or reuse a recent search) and pick what to buy."""
+        key = (self.address["id"], name, need, mode)
+        cached = self.matches.get(key)
+        if cached and time.time() - cached[2] < self.MATCH_TTL:
+            return cached[0], cached[1]
+        server = getattr(self._local, "im", None)
+        if server is None:
+            server = self._local.im = MCPServer(self.auth, "im")
+        found = server.call("search_products", {"query": name, "addressId": self.address["id"]})
+        pick, count = best_match(found.get("products", []), name, need, mode)
+        if pick:
+            self.matches[key] = (pick, count, time.time())
+        return pick, count
+
+    def instamart_cart(self, names, needs=None, mode="value"):
+        """Search each name (2 at a time, recent searches reused), pick the best-matching product and
+        the pack and count that covers what the recipe needs, then set the cart in one update."""
         needs = needs or {}
         with self.state_lock:
             self.address = self._address(self.im)
             not_found, items = [], []
             skipped = names[MAX_ITEMS:]
-            for name in names[:MAX_ITEMS]:
-                found = self.im.call("search_products", {"query": name, "addressId": self.address["id"]})
-                pick, count = None, 0
-                for product in found.get("products", []):
-                    if not (product.get("inStock") and product.get("isAvail")):
-                        continue
-                    pick, count = choose_pack(product.get("variations", []), needs.get(name))
-                    if pick:
-                        break
+            wanted = names[:MAX_ITEMS]
+            results = list(self.search_pool.map(lambda n: self._match(n, needs.get(n), mode), wanted))
+            for name, (pick, count) in zip(wanted, results):
                 if not pick:
                     not_found.append(name)
                     continue
@@ -438,6 +533,10 @@ class Swiggy:
                 self.queries[pick["spinId"]] = name
                 if needs.get(name):
                     self.needs[pick["spinId"]] = needs[name]
+                size = _pack_size(pick)
+                if size:
+                    unit = "ml" if re.search(r"\d\s*(ml|l|ltr|litre|liter)s?\b", (pick.get("quantityDescription") or "").lower()) else "g"
+                    self.packs[pick["spinId"]] = (size, unit)
                 minutes = _minutes(pick.get("sla"))
                 if minutes:
                     self.etas[pick["spinId"]] = minutes
@@ -474,6 +573,11 @@ class Swiggy:
                 "name": item.get("itemName", ""),
                 "variant": item.get("itemVariant", ""),
                 "need": self.needs.get(spin),
+                # For "Need 300g · 2 x 200 g = 400 g": the pack in g/ml and the need in the same
+                # unit (spoons and cups count 1 ml as about 1 g). Nil when either can't be read.
+                "packAmount": (self.packs.get(spin) or (None,))[0],
+                "packUnit": (self.packs.get(spin) or (None, None))[1],
+                "needAmount": _base_amount(self.needs.get(spin)),
                 "quantity": item.get("quantity", 1),
                 "maxQuantity": item.get("maxQuantity"),
                 "price": item.get("discountedFinalPrice", item.get("mrp", 0)),
@@ -685,8 +789,9 @@ class Handler(BaseHTTPRequestHandler):
                 names = list(needs)                             # de-duplicated, in order
                 if not names:
                     return self._send(400, {"error": "No items."})
-                _log(f"Instamart cart for {len(names)} item(s) [{'live' if live else 'demo'}]")
-                return self._send(200, b.swiggy.instamart_cart(names, needs) if live else b.demo.build(names, needs))
+                _log(f"Instamart cart for {len(names)} item(s), {body.get('mode') or 'value'} [{'live' if live else 'demo'}]")
+                mode = "quality" if body.get("mode") == "quality" else "value"     # "value" = lowest price
+                return self._send(200, b.swiggy.instamart_cart(names, needs, mode) if live else b.demo.build(names, needs))
             if path == "/instamart/update":
                 items = [i for i in body.get("items", []) if isinstance(i, dict)]
                 _log(f"Instamart update, {len(items)} line(s) [{'live' if live else 'demo'}]")

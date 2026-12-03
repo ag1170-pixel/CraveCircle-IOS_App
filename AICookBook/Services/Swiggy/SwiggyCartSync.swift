@@ -1,0 +1,114 @@
+//
+//  SwiggyCartSync.swift
+//  CraveCircle (AICookBook)
+//
+//  Keeps the user's Swiggy cart in step with their grocery list in the background, so the cart
+//  is already filled when they tap Order and nobody waits on a loading screen. A change to the
+//  list waits 2 seconds for things to settle (ticking off several items is one rebuild, not
+//  five), then the bridge searches and sets the cart. Opening the cart reuses that result, or
+//  joins the build still running. Nothing here places an order: checkout stays in Swiggy.
+//
+
+import Foundation
+import Observation
+
+/// How to shop: the lowest price that covers the recipe, or the best quality on offer.
+enum ShopMode: String, CaseIterable, Identifiable {
+    case value, quality
+    var id: String { rawValue }
+
+    var title: String { self == .value ? "Save money" : "Best quality" }
+    var detail: String {
+        self == .value ? "Lowest price that still covers your recipe."
+                       : "Organic and premium picks first. Price comes second."
+    }
+    var icon: String { self == .value ? "indianrupeesign.circle.fill" : "sparkles" }
+
+    static let storageKey = "swiggy_shop_mode"
+    /// The saved choice; nil until the user has picked once.
+    static var saved: ShopMode? {
+        get { UserDefaults.standard.string(forKey: storageKey).flatMap(ShopMode.init(rawValue:)) }
+        set { UserDefaults.standard.set(newValue?.rawValue, forKey: storageKey) }
+    }
+}
+
+@MainActor
+@Observable
+final class SwiggyCartSync {
+    static let shared = SwiggyCartSync()
+
+    enum Phase: Equatable { case idle, syncing, ready, failed }
+
+    /// What was last sent to Swiggy, how, and the cart Swiggy answered with.
+    private(set) var items: [SwiggyBridgeClient.WantedItem] = []
+    private(set) var mode: ShopMode = .value
+    private(set) var cart: SwiggyBridgeClient.InstamartCart?
+    private(set) var phase: Phase = .idle
+
+    @ObservationIgnored private var build: Task<SwiggyBridgeClient.InstamartCart, Error>?
+    @ObservationIgnored private var debounce: Task<Void, Never>?
+
+    private init() {}
+
+    /// The grocery list changed: rebuild the cart after a short pause. An empty list leaves the
+    /// Swiggy cart alone (the user may have shopped already).
+    func schedule(_ wanted: [SwiggyBridgeClient.WantedItem], mode: ShopMode) {
+        debounce?.cancel()
+        guard !wanted.isEmpty, !matches(wanted, mode) || phase == .failed else { return }
+        debounce = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.start(wanted, mode: mode)
+        }
+    }
+
+    /// True once the Swiggy cart holds exactly these items, shopped this way.
+    func isReady(for wanted: [SwiggyBridgeClient.WantedItem], mode: ShopMode) -> Bool {
+        phase == .ready && matches(wanted, mode) && cart != nil
+    }
+
+    func isSyncing(_ wanted: [SwiggyBridgeClient.WantedItem], mode: ShopMode) -> Bool {
+        phase == .syncing && matches(wanted, mode)
+    }
+
+    /// The cart for these items: at once if it's already built, else the build in flight,
+    /// else a new build (a recipe's "Add to Swiggy Cart", a filtered list, a new shop mode).
+    func cart(for wanted: [SwiggyBridgeClient.WantedItem], mode: ShopMode) async throws -> SwiggyBridgeClient.InstamartCart {
+        debounce?.cancel()
+        if matches(wanted, mode), let cart, phase == .ready { return cart }
+        if !matches(wanted, mode) || build == nil || phase == .failed { start(wanted, mode: mode) }
+        guard let build else { throw SwiggyBridgeClient.BridgeError.unreachable }
+        return try await build.value
+    }
+
+    /// The +/- steppers changed the cart; keep it so reopening shows the same quantities.
+    func remember(_ updated: SwiggyBridgeClient.InstamartCart) {
+        cart = updated
+    }
+
+    /// Same things to buy, the same way, whatever the order (screens sort differently).
+    private func matches(_ wanted: [SwiggyBridgeClient.WantedItem], _ wantedMode: ShopMode) -> Bool {
+        wantedMode == mode && wanted.count == items.count && Set(wanted) == Set(items)
+    }
+
+    private func start(_ wanted: [SwiggyBridgeClient.WantedItem], mode wantedMode: ShopMode) {
+        build?.cancel()
+        items = wanted
+        mode = wantedMode
+        phase = .syncing
+        let task = Task { try await SwiggyBridgeClient.instamartCart(for: wanted, mode: wantedMode) }
+        build = task
+        Task { [weak self] in
+            let result = await task.result
+            guard let self, self.matches(wanted, wantedMode) else { return }   // a newer request took over
+            switch result {
+            case .success(let built):
+                self.cart = built
+                self.phase = .ready
+            case .failure:
+                self.cart = nil
+                self.phase = .failed
+            }
+        }
+    }
+}

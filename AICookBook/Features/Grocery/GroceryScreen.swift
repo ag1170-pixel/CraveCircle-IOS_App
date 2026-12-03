@@ -37,6 +37,7 @@ struct GroceryScreen: View {
     /// Set when Finish is tapped; holds the dish (or nil for the whole list) waiting on a yes.
     @State private var finishConfirm: FinishTarget? = nil
     @State private var instamartNames: InstamartOrder? = nil   // set -> Instamart cart sheet opens
+    @State private var showShopPrep = false                    // first order: save money or best quality?
 
     private struct InstamartOrder: Identifiable {
         let id = UUID()
@@ -103,6 +104,15 @@ struct GroceryScreen: View {
             .scrollIndicators(.hidden)
             .scrollDisabled(catHeld)          // don't let the page scroll (and cancel the drag) while held
             .preference(key: TabSwipeLockKey.self, value: catHeld)   // dragging the cat never flips tabs
+            .sheet(isPresented: $showShopPrep) {
+                ShopPrepSheet { _, _ in
+                    // Give the prep sheet a moment to leave before the cart comes up.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        instamartNames = InstamartOrder(items: toBuy)
+                    }
+                }
+            }
             .sheet(item: $instamartNames) { order in
                 InstamartCartSheet(items: order.items, source: "Your list")
             }
@@ -216,7 +226,8 @@ struct GroceryScreen: View {
             : selectedDish == nil ? "Get all \(count) items in minutes" : "Get these \(count) items in minutes"
         return Button {
             Haptics.tap()
-            instamartNames = InstamartOrder(items: toBuy)
+            // First time: ask how to shop. After that, straight to the (usually ready) cart.
+            if ShopMode.saved == nil { showShopPrep = true } else { instamartNames = InstamartOrder(items: toBuy) }
         } label: {
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "bolt.fill")
@@ -229,9 +240,19 @@ struct GroceryScreen: View {
                         .font(AppFont.body(16, weight: .bold))
                         .foregroundStyle(AppTheme.textPrimary)
                         .contentTransition(.numericText())
-                    Text("We fill your cart. You just check out.")
-                        .font(AppFont.body(13))
-                        .foregroundStyle(AppTheme.textSecondary)
+                    // Filled in the background as the list changes (SwiggyCartSync).
+                    Group {
+                        if SwiggyCartSync.shared.isReady(for: toBuy, mode: ShopMode.saved ?? .value) {
+                            Label("Ready in your cart. Just check out.", systemImage: "checkmark.circle.fill")
+                        } else if SwiggyCartSync.shared.isSyncing(toBuy, mode: ShopMode.saved ?? .value) {
+                            Label("Filling your cart…", systemImage: "arrow.triangle.2.circlepath")
+                        } else {
+                            Text("We fill your cart. You just check out.")
+                        }
+                    }
+                    .font(AppFont.body(13))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .contentTransition(.opacity)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
