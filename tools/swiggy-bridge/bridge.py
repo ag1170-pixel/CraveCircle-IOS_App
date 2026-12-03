@@ -40,7 +40,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = "https://mcp.swiggy.com"
@@ -227,11 +227,17 @@ class MCPError(Exception):
     pass
 
 
-class RateLimited(MCPError):
+class TryLater(MCPError):
+    """Passing trouble (rate limit, network blip): the app should retry after `wait` seconds."""
+    def __init__(self, message, wait):
+        super().__init__(message)
+        self.wait = int(wait)
+
+
+class RateLimited(TryLater):
     """Swiggy said 429. We back off and stop calling it until the wait is over."""
     def __init__(self, wait):
-        super().__init__(f"Swiggy is busy right now. Trying again in {int(wait)} s.")
-        self.wait = int(wait)
+        super().__init__(f"Swiggy is busy right now. Trying again in {int(wait)} s.", wait)
 
 
 class _Backoff:
@@ -264,6 +270,44 @@ class _Backoff:
                 cls.step = 0
 
 
+class _Limiter:
+    """One queue for every Swiggy call, from every user and every cart. Each call books the next
+    free time slot (first come, first served), so a 26-item cart is a steady trickle rather than
+    a burst, and two people filling carts at once share the pace instead of doubling it.
+
+    The pace adapts (AIMD, as TCP does): each answered call raises it a little, a 429 halves it.
+    It settles just under whatever Swiggy allows without us having to know the number. If the
+    queue is already longer than `max_wait`, the call is refused with "try later" instead of
+    holding a request open for minutes."""
+    lock = threading.Lock()
+    rate = 1.0                      # calls per second
+    MIN_RATE, MAX_RATE, STEP = 0.2, 3.0, 0.05
+    next_slot = 0.0
+
+    @classmethod
+    def acquire(cls, max_wait=45):
+        with cls.lock:
+            now = time.time()
+            slot = max(now, cls.next_slot)
+            if slot - now > max_wait:
+                raise TryLater("Lots of carts are filling right now. Trying again shortly.", slot - now)
+            cls.next_slot = slot + 1.0 / cls.rate
+        delay = slot - time.time()
+        if delay > 0:
+            time.sleep(delay)
+
+    @classmethod
+    def answered(cls):
+        with cls.lock:
+            cls.rate = min(cls.MAX_RATE, cls.rate + cls.STEP)
+
+    @classmethod
+    def throttled(cls):
+        with cls.lock:
+            cls.rate = max(cls.MIN_RATE, cls.rate / 2)
+            cls.next_slot = time.time()        # the backoff below does the waiting now
+
+
 
 class MCPServer:
     def __init__(self, auth, path):
@@ -274,6 +318,8 @@ class MCPServer:
 
     def _post(self, payload, retry_auth=True):
         _Backoff.check()                           # still cooling down from a 429: don't call
+        _Limiter.acquire()                         # wait our turn in the shared queue
+        _Backoff.check()                           # a 429 may have landed while we queued
         token = self.auth.access_token()
         if not token:
             raise MCPError("Not signed in to Swiggy. Open http://localhost:8787/login")
@@ -283,14 +329,19 @@ class MCPServer:
         if self.session_id:
             headers["Mcp-Session-Id"] = self.session_id
         # 20 s: a stalled Swiggy call should end in "try again", not a spinner that never stops.
-        status, resp_headers, text = _http_json("POST", self.url, payload, headers, timeout=20)
+        try:
+            status, resp_headers, text = _http_json("POST", self.url, payload, headers, timeout=20)
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise TryLater(f"Couldn't reach Swiggy ({type(e).__name__}). Trying again shortly.", 60)
         if status == 401 and retry_auth and self.auth.refresh():
             return self._post(payload, retry_auth=False)
         if status == 429:
+            _Limiter.throttled()
             _Backoff.hit()                         # raises; never loop on a rate limit
         if status >= 400:
             raise MCPError(f"Swiggy MCP HTTP {status}: {text[:300]}")
         _Backoff.ok()
+        _Limiter.answered()
         sid = resp_headers.get("Mcp-Session-Id") or resp_headers.get("mcp-session-id")
         if sid:
             self.session_id = sid
@@ -519,10 +570,15 @@ class Swiggy:
         self.queries = {}            # spinId -> the grocery name it was found for
         self.etas = {}               # spinId -> delivery minutes from search
         self.needs = {}              # spinId -> what the recipe needs ("300g"), shown on the line
-        self.matches = {}            # (addressId, name, need) -> (variation, count, time): skip re-searching
+        # Search results, shared by every cart: (addressId, query) -> (products, time). Choosing a
+        # pack for a new amount or switching Save money / Best quality re-uses them: no new call.
+        self.searches = {}
+        self.inflight = {}           # (addressId, query) -> Future: one Swiggy call per search, however many ask
+        self.search_lock = threading.Lock()
+        self.address_at = 0.0        # when the address was last fetched
         self.packs = {}              # spinId -> pack size in g/ml and its unit, for "2 x 200 g = 400 g"
-        # Searches run 2 at a time (gentle on Swiggy, which asks for reasonable volume), each
-        # worker on its own MCP session: replies on one shared session can arrive for the wrong request.
+        # Two workers, each on its own MCP session (replies on one shared session can arrive for the
+        # wrong request). The pace itself is set by _Limiter, not by the worker count.
         self.search_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="search")
         self._local = threading.local()
         self.state_lock = threading.Lock()
@@ -536,29 +592,53 @@ class Swiggy:
         chosen = next((a for a in addresses if a["id"] == default), addresses[0])
         return chosen
 
-    MATCH_TTL = 20 * 60              # a found product is reused for 20 minutes (prices/stock move slowly)
+    SEARCH_TTL = 2 * 60 * 60         # search results are reused for 2 hours (the cart update is live anyway)
+    ADDRESS_TTL = 10 * 60
+
+    def _search(self, query):
+        """Swiggy's products for a query: from the shared cache, or by joining a search already in
+        flight, or (only then) by one new call."""
+        key = (self.address["id"], query.strip().lower())
+        with self.search_lock:
+            hit = self.searches.get(key)
+            if hit and time.time() - hit[1] < self.SEARCH_TTL:
+                return hit[0]
+            waiting = self.inflight.get(key)
+            if waiting is None:
+                waiting = self.inflight[key] = Future()
+                owner = True
+            else:
+                owner = False
+        if not owner:
+            return waiting.result()
+        try:
+            server = getattr(self._local, "im", None)
+            if server is None:
+                server = self._local.im = MCPServer(self.auth, "im")
+            products = server.call("search_products", {"query": query, "addressId": self.address["id"]}).get("products", [])
+            with self.search_lock:
+                self.searches[key] = (products, time.time())
+            waiting.set_result(products)
+            return products
+        except BaseException as e:
+            waiting.set_exception(e)
+            raise
+        finally:
+            with self.search_lock:
+                self.inflight.pop(key, None)
 
     def _match(self, name, need, mode="value"):
-        """Search one ingredient (or reuse a recent search) and pick what to buy."""
-        key = (self.address["id"], name, need, mode)
-        cached = self.matches.get(key)
-        if cached and time.time() - cached[2] < self.MATCH_TTL:
-            return cached[0], cached[1]
-        server = getattr(self._local, "im", None)
-        if server is None:
-            server = self._local.im = MCPServer(self.auth, "im")
-        found = server.call("search_products", {"query": name, "addressId": self.address["id"]})
-        pick, count = best_match(found.get("products", []), name, need, mode)
-        if pick:
-            self.matches[key] = (pick, count, time.time())
-        return pick, count
+        """Pick what to buy for one ingredient. The search may be cached; the choice is local."""
+        return best_match(self._search(name), name, need, mode)
 
     def instamart_cart(self, names, needs=None, mode="value"):
-        """Search each name (2 at a time, recent searches reused), pick the best-matching product and
+        """Search each name (paced by _Limiter, recent searches reused), pick the best-matching product and
         the pack and count that covers what the recipe needs, then set the cart in one update."""
         needs = needs or {}
         with self.state_lock:
-            self.address = self._address(self.im)
+            if not self.address or time.time() - self.address_at > self.ADDRESS_TTL:
+                self.address = self._address(self.im)
+                self.address_at = time.time()
             not_found, items = [], []
             skipped = names[MAX_ITEMS:]
             wanted = names[:MAX_ITEMS]
@@ -846,7 +926,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "No query."})
                 _log(f"Dineout search '{q}' [{'live' if live else 'demo'}]")
                 return self._send(200, b.swiggy.dineout_search(q, b.lat, b.lng) if live else demo_dineout(q))
-        except RateLimited as e:
+        except TryLater as e:
             return self._send(503, {"error": str(e), "retryAfter": e.wait})
         except MCPError as e:
             _log(f"Swiggy error: {e}")

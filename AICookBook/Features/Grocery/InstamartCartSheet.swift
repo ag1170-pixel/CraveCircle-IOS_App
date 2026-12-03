@@ -18,7 +18,7 @@ struct InstamartCartSheet: View {
     let items: [SwiggyBridgeClient.WantedItem]
     /// Where the items came from, for the first step: "Your list" or "This recipe".
     var source = "Your list"
-    @State private var mode: ShopMode = ShopMode.saved ?? .value
+    private let mode: ShopMode = ShopMode.saved ?? .value
 
     @Environment(\.dismiss) private var dismiss
     @State private var cart: SwiggyBridgeClient.InstamartCart?
@@ -115,36 +115,16 @@ struct InstamartCartSheet: View {
         .accessibilityLabel("\(source) is in your cart. Next, check out in Swiggy.")
     }
 
-    /// "Shopping for: Save money ▾": switch and the cart is rebuilt that way (and remembered).
-    private var modeSwitch: some View {
-        Menu {
-            Picker("How to shop", selection: Binding(get: { mode }, set: { newMode in
-                guard newMode != mode else { return }
-                mode = newMode
-                ShopMode.saved = newMode
-                Haptics.select()
-                Task { await build() }
-            })) {
-                ForEach(ShopMode.allCases) { option in
-                    Label { Text(option.title); Text(option.detail) } icon: { Image(systemName: option.icon) }
-                        .tag(option)
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: mode.icon).foregroundStyle(AppTheme.brand)
-                Text("Shopping for:").foregroundStyle(AppTheme.textSecondary)
-                Text(mode.title).foregroundStyle(AppTheme.textPrimary)
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(AppTheme.textSecondary)
-            }
-            .font(AppFont.body(13, weight: .semibold))
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(AppTheme.surface, in: Capsule())
-            .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+    /// Which way the cart was filled. Not a switch: the choice is asked once and lives in Profile.
+    private var modeLabel: some View {
+        HStack(spacing: 6) {
+            Image(systemName: mode.icon).foregroundStyle(AppTheme.brand)
+            Text(mode.title).foregroundStyle(AppTheme.textPrimary)
+            Text("· change in Profile").foregroundStyle(AppTheme.textTertiary)
         }
+        .font(AppFont.body(13, weight: .semibold))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel("Shopping for \(mode.title). Change")
+        .accessibilityElement(children: .combine)
     }
 
     private func step(_ title: String, done: Bool = false, number: Int = 0) -> some View {
@@ -221,7 +201,7 @@ struct InstamartCartSheet: View {
 
         if !cart.lines.isEmpty {
             handoffSteps
-            modeSwitch
+            modeLabel
         }
 
         if cart.lines.isEmpty {

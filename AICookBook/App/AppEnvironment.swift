@@ -2764,7 +2764,8 @@ final class AppEnvironment {
                 if !core.isEmpty, seen.contains(core) { continue }   // de-dupe within this dish
                 if !core.isEmpty { seen.insert(core) }
                 let scaledText = IngredientListFormat.scaledLine(trimmed, from: baseServings, to: targetServings)
-                groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText, checked: false, recipeName: dish))
+                groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText, checked: false,
+                                         recipeName: dish, servings: targetServings))
                 added += 1
             }
         }
@@ -2789,13 +2790,41 @@ final class AppEnvironment {
             if !core.isEmpty, seen.contains(core) { continue }   // de-dupe within this dish
             if !core.isEmpty { seen.insert(core) }
             let scaledText = IngredientListFormat.scaledLine(trimmed, from: baseServings, to: targetServings)
-            groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText, checked: false, recipeName: dish))
+            groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText, checked: false,
+                                         recipeName: dish, servings: targetServings))
             added += 1
         }
         if added > 0 {
             logInteraction(recipeId: recipe.id, eventType: "grocery")
         }
         return added
+    }
+
+    /// How many people a recipe is on the grocery list for; nil when it isn't on the list.
+    /// Rows saved before servings were stored count as the recipe's own serving size.
+    func groceryServings(for recipe: Recipe) -> Int? {
+        let rows = groceryItems.filter { $0.recipeName == recipe.title }
+        guard !rows.isEmpty else { return nil }
+        return rows.compactMap(\.servings).first ?? max(1, recipe.servings ?? 2)
+    }
+
+    /// Re-scale a recipe that's already on the list: the same rows, ticks kept, new amounts.
+    /// Adding the same recipe twice must never double it.
+    func setGroceryServings(recipe: Recipe, to servings: Int) {
+        let base = max(1, recipe.servings ?? 2)
+        var original: [String: String] = [:]                 // core name -> the recipe's own line
+        for line in recipe.ingredients.flatMap(\.items) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let core = GrocerySort.coreName(trimmed)
+            if !core.isEmpty, original[core] == nil { original[core] = trimmed }
+        }
+        groceryItems = groceryItems.map { item in
+            guard item.recipeName == recipe.title else { return item }
+            let text = original[GrocerySort.coreName(item.ingredientName)]
+                .map { IngredientListFormat.scaledLine($0, from: base, to: servings) } ?? item.ingredientName
+            return GroceryItem(id: item.id, ingredientName: text, checked: item.checked,
+                               recipeName: item.recipeName, servings: servings)
+        }
     }
 
     /// One row per hand-typed item ("Milk" added twice before this was fixed). Keeps the first;

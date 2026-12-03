@@ -36,6 +36,7 @@ struct ProfileScreen: View {
     @AppStorage("custom_api_url") private var customApiUrl = "https://import.cravecircle.cc"
     @AppStorage("kitchen_cat_enabled") private var kitchenCatEnabled = true   // the playful chef-cat on Home
     @AppStorage(IndianIngredientNames.key) private var indianNames = false   // badam, haldi, bhindi
+    @AppStorage(ShopMode.storageKey) private var shopModeRaw = ""   // save money / best quality; "" = not asked yet
     @AppStorage("last_opened_shared_screen") private var lastOpenedSharedScreen: Double = 0
 
 
@@ -74,6 +75,52 @@ struct ProfileScreen: View {
 
     private var language: AppLanguage {
         AppLanguage(rawValue: langCode) ?? LanguagePrefs.default
+    }
+
+    /// How the grocery cart is filled. Asked once, at the first order; changed only here.
+    private var groceryShoppingRow: some View {
+        let current = ShopMode(rawValue: shopModeRaw)
+        return Menu {
+            Picker("Grocery shopping", selection: $shopModeRaw) {
+                ForEach(ShopMode.allCases) { mode in
+                    Label(mode.title, systemImage: mode.icon).tag(mode.rawValue)
+                }
+            }
+        } label: {
+            HStack(spacing: AppSpacing.sm) {
+                Image(systemName: "cart.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(AppTheme.brand, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Grocery shopping")
+                        .font(AppFont.body(16, weight: .medium))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Text(current?.detail ?? "We'll ask the first time you order.")
+                        .font(AppFont.body(12))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: AppSpacing.xs)
+                Text(current?.title ?? "Not set")
+                    .font(AppFont.body(14, weight: .semibold))
+                    .foregroundStyle(AppTheme.textSecondary)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(AppTheme.textTertiary)
+            }
+            .padding(.horizontal, AppSpacing.md)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onChange(of: shopModeRaw) { _, _ in
+            Haptics.select()
+            SwiggyCartSync.shared.follow(environment.groceryItems)   // refill the cart the new way
+        }
+        .accessibilityLabel("Grocery shopping, \(current?.title ?? "not set")")
     }
 
     var body: some View {
@@ -304,6 +351,8 @@ struct ProfileScreen: View {
                 }
                 .padding(.horizontal, AppSpacing.md)
                 .padding(.vertical, 11)
+                Divider().overlay(AppTheme.separator).padding(.leading, 56)
+                groceryShoppingRow
                 Divider().overlay(AppTheme.separator).padding(.leading, 56)
                 SettingRow(icon: "bell.badge", title: "Notifications", detail: "On", tint: .orange) {
                     showNotifications = true

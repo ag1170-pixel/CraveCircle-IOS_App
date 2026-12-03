@@ -522,6 +522,7 @@ struct GroceryItem: Codable, Identifiable, Equatable {
     let ingredientName: String
     var checked: Bool
     var recipeName: String? = nil   // the dish this came from; nil = added by hand. Groups the list by dish.
+    var servings: Int? = nil        // how many people the dish was added for; nil = unknown / by hand
 }
 
 struct DirectionStep: Codable, Hashable {

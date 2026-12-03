@@ -1366,3 +1366,41 @@ final class PackFitTests: XCTestCase {
         XCTAssertNil(InstamartCartSheet.packFit(line(need: nil, pack: 400)))
     }
 }
+
+// MARK: - A recipe already on the grocery list
+
+@MainActor
+final class GroceryServingsTests: XCTestCase {
+    private let recipe = makeRecipe(id: "gs1", title: "Tzatziki Dip",
+                                    ingredients: ["200g sour cream", "2 cloves garlic"])
+
+    func testNotOnListHasNoServings() {
+        let env = AppEnvironment()
+        env.finishGrocery(dish: nil)
+        XCTAssertNil(env.groceryServings(for: recipe))
+    }
+
+    func testAddingRemembersServings() {
+        let env = AppEnvironment()
+        env.finishGrocery(dish: nil)
+        env.addSpecificIngredientsToGrocery(recipe: recipe, items: recipe.ingredients.flatMap(\.items), servings: 4)
+        XCTAssertEqual(env.groceryServings(for: recipe), 4)
+    }
+
+    func testChangingServingsRescalesInPlaceAndKeepsTicks() {
+        let env = AppEnvironment()
+        env.finishGrocery(dish: nil)
+        env.addSpecificIngredientsToGrocery(recipe: recipe, items: recipe.ingredients.flatMap(\.items), servings: 2)
+        let ticked = env.groceryItems.first { $0.ingredientName.contains("garlic") }!
+        env.toggleGroceryItemLocal(id: ticked.id)
+
+        env.setGroceryServings(recipe: recipe, to: 6)
+
+        XCTAssertEqual(env.groceryItems.count, 2, "never doubled")
+        XCTAssertEqual(env.groceryServings(for: recipe), 6)
+        XCTAssertTrue(env.groceryItems.contains { $0.ingredientName.contains("600") })
+        let garlic = env.groceryItems.first { $0.id == ticked.id }
+        XCTAssertEqual(garlic?.checked, true, "ticks survive a servings change")
+        XCTAssertTrue(garlic?.ingredientName.contains("6") == true)
+    }
+}

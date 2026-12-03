@@ -303,20 +303,7 @@ struct RecipeDetailScreen: View {
             // No cart screen here: the ingredients go on the grocery list (scaled to the people
             // chosen) and the background sync fills the Swiggy cart. Grocery -> Order shows it.
             ShopPrepSheet(servings: servings) { _, people in
-                let count = environment.addSpecificIngredientsToGrocery(
-                    recipe: recipe,
-                    items: recipe.ingredients.flatMap(\.items),
-                    servings: people ?? servings
-                )
-                SwiggyCartSync.shared.follow(environment.groceryItems)   // also when nothing new was added
-                Haptics.success()
-                groceryBannerText = count == 0
-                    ? "Already on your list. Your cart is filling."
-                    : "Added \(count) items. Your cart is filling."
-                withAnimation { showGroceryBanner = true }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                    withAnimation { showGroceryBanner = false }
-                }
+                fillSwiggyCart(people: people ?? servings)
             }
         }
         .sheet(isPresented: $showAddToGrocerySheet) {
@@ -324,11 +311,10 @@ struct RecipeDetailScreen: View {
                 recipe: recipe,
                 initialServings: servings,
                 onAdded: { count in
-                    groceryBannerText = "Added \(count) items to Grocery List!"
-                    withAnimation { showGroceryBanner = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                        withAnimation { showGroceryBanner = false }
-                    }
+                    showBanner("Added \(count) items to Grocery List!")
+                },
+                onUpdated: { people in
+                    showBanner("Updated to \(people) \(people == 1 ? "serving" : "servings") on your list")
                 }
             )
             .environment(environment)
@@ -646,6 +632,30 @@ struct RecipeDetailScreen: View {
         }
     }
 
+
+    /// No cart screen: the ingredients go on the grocery list and the background sync fills the
+    /// Swiggy cart; Grocery -> Order shows it. A recipe already on the list is never added twice.
+    private func fillSwiggyCart(people: Int) {
+        let message: String
+        if let onList = environment.groceryServings(for: recipe) {
+            message = "Already on your list (\(onList) servings). Cart is filling."
+        } else {
+            let count = environment.addSpecificIngredientsToGrocery(
+                recipe: recipe, items: recipe.ingredients.flatMap(\.items), servings: people)
+            message = "Added \(count) items. Your cart is filling."
+        }
+        SwiggyCartSync.shared.follow(environment.groceryItems)
+        Haptics.success()
+        showBanner(message)
+    }
+
+    private func showBanner(_ text: String) {
+        groceryBannerText = text
+        withAnimation { showGroceryBanner = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            withAnimation { showGroceryBanner = false }
+        }
+    }
     private func triggerHeartBurst() {
         Haptics.success()
         guard !reduceMotion else { return }
@@ -732,11 +742,15 @@ struct RecipeDetailScreen: View {
                         Label("Grocery List", systemImage: "basket")
                     }
 
-                    // Asks how many people and how to shop, then fills a Swiggy cart with this
-                    // recipe's ingredients scaled to that many people.
+                    // The first time, asks how many people and how to shop (asked once; changed in
+                    // Profile). After that it goes straight on, at the servings shown on this page.
                     Button {
                         Haptics.tap()
-                        showShopPrep = true
+                        if ShopMode.saved == nil {
+                            showShopPrep = true
+                        } else {
+                            fillSwiggyCart(people: servings)
+                        }
                     } label: {
                         Label("Add to Swiggy Cart", systemImage: "cart.badge.plus")
                     }
