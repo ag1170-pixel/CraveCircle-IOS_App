@@ -36,6 +36,12 @@ struct GroceryScreen: View {
     @State private var listHeight: CGFloat = 0
     /// Set when Finish is tapped; holds the dish (or nil for the whole list) waiting on a yes.
     @State private var finishConfirm: FinishTarget? = nil
+    @State private var instamartNames: InstamartOrder? = nil   // set -> Instamart cart sheet opens
+
+    private struct InstamartOrder: Identifiable {
+        let id = UUID()
+        let names: [String]
+    }
 
     private struct FinishTarget: Identifiable {
         let dish: String?
@@ -81,6 +87,7 @@ struct GroceryScreen: View {
                     } else {
                         sortBar
                         if groups.count > 1 { dishFilter }   // filter by recipe in BOTH modes
+                        if !toBuyNames.isEmpty { instamartButton }
                         checklist
                     }
                     addRow
@@ -96,6 +103,9 @@ struct GroceryScreen: View {
             .scrollIndicators(.hidden)
             .scrollDisabled(catHeld)          // don't let the page scroll (and cancel the drag) while held
             .preference(key: TabSwipeLockKey.self, value: catHeld)   // dragging the cat never flips tabs
+            .sheet(item: $instamartNames) { order in
+                InstamartCartSheet(names: order.names)
+            }
             .navigationTitle("Grocery")
             .navigationBarTitleDisplayMode(.inline)
             .task {
@@ -184,6 +194,48 @@ struct GroceryScreen: View {
     private var sortModeBinding: Binding<GrocerySortMode> {
         Binding(get: { sortMode },
                 set: { newMode in withAnimation(AppMotion.smooth) { sortModeRaw = newMode.rawValue } })
+    }
+
+    // MARK: Order on Instamart (Swiggy MCP prototype)
+
+    /// What's still to buy in the current view, as clean product names, merged across recipes:
+    /// "2 tbsp extra virgin olive oil" + "1 tbsp olive oil" -> one "olive oil".
+    private var toBuyNames: [String] {
+        let unchecked = shownItems.filter { !$0.checked }
+        var seen = Set<String>()
+        return GrocerySort.merged(unchecked).compactMap { row in
+            guard let name = SwiggyBridgeClient.searchTerm(for: GrocerySort.mergeKey(row.items[0].ingredientName)),
+                  seen.insert(name).inserted else { return nil }
+            return name
+        }
+    }
+
+    private var instamartButton: some View {
+        Button {
+            Haptics.tap()
+            instamartNames = InstamartOrder(names: toBuyNames)
+        } label: {
+            HStack(spacing: AppSpacing.xs) {
+                Image(systemName: "bag.fill")
+                    .font(.system(size: 15, weight: .bold))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Order on Instamart")
+                        .font(AppFont.body(16, weight: .bold))
+                    Text(toBuyNames.count == 1 ? "1 item left to buy" : "\(toBuyNames.count) items left to buy")
+                        .font(AppFont.body(12))
+                        .opacity(0.85)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+            }
+            .foregroundStyle(AppTheme.onBrand)
+            .padding(.horizontal, AppSpacing.md)
+            .padding(.vertical, AppSpacing.sm)
+            .background(AppTheme.brand, in: RoundedRectangle(cornerRadius: AppRadius.card))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityHint("Builds a Swiggy Instamart cart from the items you haven't checked off")
     }
 
     // MARK: Header + progress ring

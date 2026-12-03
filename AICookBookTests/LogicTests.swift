@@ -1287,3 +1287,24 @@ final class MealCourseThaliTests: XCTestCase {
         XCTAssertFalse(HomeScreen.isQuick(r))
     }
 }
+
+/// Grocery names become what a student would type into Instamart's search box.
+final class InstamartSearchTermTests: XCTestCase {
+    func testFillerWordsAreDropped() {
+        XCTAssertEqual(SwiggyBridgeClient.searchTerm(for: "inch ginger piece"), "ginger")
+        XCTAssertEqual(SwiggyBridgeClient.searchTerm(for: "garlic clove"), "garlic")
+        XCTAssertEqual(SwiggyBridgeClient.searchTerm(for: "salt to taste"), "salt")
+    }
+
+    func testRealProductNamesSurvive() {
+        XCTAssertEqual(SwiggyBridgeClient.searchTerm(for: "bay leaf"), "bay leaf")
+        XCTAssertEqual(SwiggyBridgeClient.searchTerm(for: "cinnamon stick"), "cinnamon stick")
+        XCTAssertEqual(SwiggyBridgeClient.searchTerm(for: "inch cinnamon stick"), "cinnamon stick")
+        XCTAssertEqual(SwiggyBridgeClient.searchTerm(for: "paneer"), "paneer")
+    }
+
+    func testWaterIsNotBought() {
+        XCTAssertNil(SwiggyBridgeClient.searchTerm(for: "water"))
+        XCTAssertNil(SwiggyBridgeClient.searchTerm(for: "warm water"))
+    }
+}
