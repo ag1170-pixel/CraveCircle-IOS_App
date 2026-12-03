@@ -48,6 +48,7 @@ struct TabSwipeLockKey: PreferenceKey {
 // MARK: - SwiftUI View Component
 struct HomeScreen: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var showingImportSheet: Bool
     @State private var showNotifications = false
     @State private var showMealPlan = false
@@ -888,17 +889,20 @@ struct HomeScreen: View {
 
     // MARK: Home feed (minimal: one featured dish, then short titled sections)
 
-    /// Suggested order (rules and answers already applied), then fresh, then anything else.
+    /// Library, the meal picks, Suggested (quick dishes tagged), the 3-course plate, then
+    /// recipes from your Circle. Diet and allergy rules hold in every section.
     private var homeFeed: some View {
         let slot = MealSlot.suggested(for: .now)
         let suggested = environment.suggestedForHealth
-        // Diet and allergy rules hold in every section, not just Suggested.
-        let fresh = Array(freshFeedRecipes.filter(fitsRules).prefix(Self.railLimit))
-        let picks = mealPicks(for: slot, suggested: suggested, fallback: fresh)
+        let circle = circleRecipes
+        let picks = mealPicks(for: slot, suggested: suggested, fallback: Array(circle.prefix(Self.railLimit)))
         let pickIds = Set(picks.map(\.id))
         let suggestedRest = suggested.filter { !pickIds.contains($0.id) }
-        let quick = quickRecipes(excluding: picks.first?.id)
-        let community = Array(communityRecipes.filter(fitsRules).prefix(4))
+        // The plate uses dishes not already shown above it.
+        let shown = pickIds.union(suggestedRest.prefix(3).map(\.id))
+        let thaliPool = environment.recipes.filter {
+            !shown.contains($0.id) && !environment.isDraft(recipeId: $0.id) && fitsRules($0)
+        }
         let library = environment.myLibraryRecipes
         return VStack(alignment: .leading, spacing: AppSpacing.xl) {
             // Your own recipes come first, once there are any (imported, saved, liked or written).
@@ -913,14 +917,9 @@ struct HomeScreen: View {
             if !suggestedRest.isEmpty {
                 suggestedList(suggestedRest)
             }
-            if !fresh.isEmpty {
-                freshRow(fresh)
-            }
-            if !quick.isEmpty {
-                quickList(quick)
-            }
-            if !community.isEmpty {
-                communityGrid(community)
+            HomeThaliSection(pool: thaliPool)
+            if !circle.isEmpty {
+                circleRow(circle)
             }
         }
     }
@@ -963,19 +962,10 @@ struct HomeScreen: View {
         !environment.healthFlags(for: r).contains(where: \.hard)
     }
 
-    /// Up to 20 minutes, allowed by the diet and allergy rules, in answer order.
-    private func quickRecipes(excluding id: String?) -> [Recipe] {
-        let pool = environment.recipes.filter { r in
-            let m = RecipeSearch.totalMinutes(r)
-            return m > 0 && m <= 20 && r.id != id && !environment.healthFlags(for: r).contains(where: \.hard)
-        }
-        return RecommendationEngine.answerOrdered(pool, goals: environment.activeGoals,
-                                                  preferredCuisines: environment.preferredCuisines,
-                                                  nutrition: { _ in nil })
-    }
+    private func metaLine(_ r: Recipe) -> String { Self.metaLine(r) }
 
     /// "20 min · Serves 2 · Indian"
-    private func metaLine(_ r: Recipe) -> String {
+    static func metaLine(_ r: Recipe) -> String {
         var parts: [String] = []
         if let t = r.totalTimeText { parts.append(t) }
         if let s = r.servings { parts.append("Serves \(s)") }
@@ -1025,6 +1015,12 @@ struct HomeScreen: View {
                         tonightsPick(recipe, context: picks, label: Self.pickLabel(for: slot))
                             .padding(.horizontal, AppSpacing.md)
                             .containerRelativeFrame(.horizontal)
+                            // The neighbouring dish sits back a touch while you swipe.
+                            .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                content
+                                    .scaleEffect(reduceMotion || phase.isIdentity ? 1 : 0.97)
+                                    .opacity(reduceMotion || phase.isIdentity ? 1 : 0.92)
+                            }
                             .id(recipe.id)
                     }
                 }
@@ -1044,7 +1040,7 @@ struct HomeScreen: View {
                             .frame(width: (pickID ?? picks.first?.id) == recipe.id ? 18 : 6, height: 6)
                     }
                 }
-                .animation(AppMotion.snappy, value: pickID)
+                .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: pickID)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Dish \((picks.firstIndex { $0.id == (pickID ?? picks.first?.id) } ?? 0) + 1) of \(picks.count). Swipe for more.")
             }
@@ -1062,10 +1058,6 @@ struct HomeScreen: View {
                     .aspectRatio(0.9, contentMode: .fit)
                     .overlay { RecipeCoverImage(recipe: recipe).scaledToFill() }
                     .clipped()
-                LinearGradient(stops: [.init(color: .clear, location: 0.35),
-                                       .init(color: .black.opacity(0.12), location: 0.55),
-                                       .init(color: .black.opacity(0.74), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(label)
                         .font(AppFont.label(12, weight: .bold))
@@ -1091,7 +1083,11 @@ struct HomeScreen: View {
                     }
                     .padding(.top, 6)
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
+                .padding(.top, 52)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { FrostedCardBackdrop() }
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -1110,7 +1106,7 @@ struct HomeScreen: View {
             sectionHeader("Suggested for you") { openList("Suggested for you", recipes) }
             VStack(spacing: 0) {
                 ForEach(Array(recipes.prefix(3).enumerated()), id: \.element.id) { index, recipe in
-                    recipeRow(recipe, rank: nil,
+                    recipeRow(recipe,
                               detail: environment.suggestionReasons[recipe.id] ?? metaLine(recipe),
                               context: recipes, last: index == min(recipes.count, 3) - 1)
                 }
@@ -1119,23 +1115,21 @@ struct HomeScreen: View {
         }
     }
 
-    /// Small photo, title (up to 2 lines), one grey line, and a chevron. `rank` numbers a ranked list.
-    private func recipeRow(_ recipe: Recipe, rank: Int?, detail: String, context: [Recipe], last: Bool) -> some View {
-        // Ranked rows are "Under 20 minutes", the others "Suggested for you"; one dish can be in both.
-        let zoomID = (rank == nil ? "sugg-" : "quick-") + recipe.id
+    /// Ready in 20 minutes or less (the old "Under 20 minutes" section is now this tag).
+    static func isQuick(_ r: Recipe) -> Bool {
+        (1...20).contains(RecipeSearch.totalMinutes(r))
+    }
+
+    /// Small photo, title (up to 2 lines), one grey line with a Quick tag, and a chevron.
+    private func recipeRow(_ recipe: Recipe, detail: String, context: [Recipe], last: Bool) -> some View {
+        let zoomID = "sugg-" + recipe.id
+        let quick = Self.isQuick(recipe)
         return Button {
             Haptics.tap()
             environment.zoomNext(from: zoomID)
             environment.selectRecipe(recipe, in: context)
         } label: {
             HStack(spacing: 12) {
-                if let rank {
-                    Text("\(rank)")
-                        .font(AppFont.body(17, weight: .bold))
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .monospacedDigit()
-                        .frame(width: 18)
-                }
                 Color.clear
                     .frame(width: 64, height: 64)
                     .overlay { RecipeCoverImage(recipe: recipe).scaledToFill() }
@@ -1148,10 +1142,22 @@ struct HomeScreen: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(detail)
-                        .font(AppFont.body(13))
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        if quick {
+                            HStack(spacing: 3) {
+                                Image(systemName: "bolt.fill").font(.system(size: 9, weight: .bold))
+                                Text("Quick").font(AppFont.label(11, weight: .bold))
+                            }
+                            .foregroundStyle(AppTheme.accentInk)
+                            .padding(.horizontal, 7)
+                            .frame(height: 20)
+                            .background(AppTheme.accentSoft, in: Capsule())
+                        }
+                        Text(detail)
+                            .font(AppFont.body(13))
+                            .foregroundStyle(AppTheme.textSecondary)
+                            .lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
@@ -1162,27 +1168,29 @@ struct HomeScreen: View {
             .overlay(alignment: .bottom) {
                 if !last {
                     Rectangle().fill(AppTheme.separator).frame(height: 1)
-                        .padding(.leading, rank == nil ? 76 : 106)
+                        .padding(.leading, 76)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rank.map { "\($0). \(recipe.title), \(detail)" } ?? "\(recipe.title), \(detail)")
+        .accessibilityLabel(quick ? "\(recipe.title), quick, \(detail)" : "\(recipe.title), \(detail)")
         .accessibilityAddTraits(.isButton)
     }
 
-    // MARK: Fresh in your Circle (photo cards)
+    // MARK: From your Circle (photo cards)
 
-    private func freshRow(_ recipes: [Recipe]) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            sectionHeader("Fresh in your Circle") { openList("Fresh in your Circle", freshFeedRecipes.filter(fitsRules)) }
+    /// "Fresh in your Circle" and "From the community" in one rail.
+    private func circleRow(_ recipes: [Recipe]) -> some View {
+        let shown = Array(recipes.prefix(Self.railLimit))
+        return VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            sectionHeader("From your Circle") { showCommunity = true }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: AppSpacing.md) {
-                    ForEach(recipes) { recipe in
-                        FreshCard(recipe: recipe, zoomID: "fresh-\(recipe.id)") { environment.selectRecipe(recipe, in: recipes) }
-                            .reportsCardFrame(id: "fresh-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
+                    ForEach(shown) { recipe in
+                        FreshCard(recipe: recipe, zoomID: "circle-\(recipe.id)") { environment.selectRecipe(recipe, in: recipes) }
+                            .reportsCardFrame(id: "circle-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
                     }
                 }
                 .padding(.horizontal, AppSpacing.md)
@@ -1194,57 +1202,16 @@ struct HomeScreen: View {
         }
     }
 
-    // MARK: Under 20 minutes (ranked)
-
-    private func quickList(_ recipes: [Recipe]) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            sectionHeader("Under 20 minutes") { openList("Under 20 minutes", recipes) }
-            VStack(spacing: 0) {
-                ForEach(Array(recipes.prefix(3).enumerated()), id: \.element.id) { index, recipe in
-                    recipeRow(recipe, rank: index + 1, detail: metaLine(recipe), context: recipes,
-                              last: index == min(recipes.count, 3) - 1)
-                }
-            }
-            .padding(.horizontal, AppSpacing.md)
-        }
-    }
-
-    // MARK: From the community (2 × 2)
-
-    private func communityGrid(_ recipes: [Recipe]) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            sectionHeader("From the community") { showCommunity = true }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: AppSpacing.md, alignment: .top),
-                                GridItem(.flexible(), spacing: AppSpacing.md, alignment: .top)], spacing: AppSpacing.md) {
-                ForEach(recipes) { recipe in
-                    SuggestedGridCard(recipe: recipe, zoomID: "comm-\(recipe.id)") { environment.selectRecipe(recipe, in: recipes) }
-                        .reportsCardFrame(id: "comm-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
-                }
-            }
-            .padding(.horizontal, AppSpacing.md)
-            Button {
-                Haptics.tap(); showCommunity = true
-            } label: {
-                Text("See all recipes")
-                    .font(AppFont.body(15, weight: .bold))
-                    .foregroundStyle(AppTheme.textPrimary)
-                    .padding(.horizontal, 22)
-                    .frame(height: 44)
-                    .background(AppTheme.accentSoft, in: Capsule())
-            }
-            .buttonStyle(PressableStyle())
-            .frame(maxWidth: .infinity)
-            .padding(.top, AppSpacing.xs)
-        }
-    }
-
     // MARK: Lists behind the sections
 
-    /// Other people's recipes. Your own (written or imported) live in Your Library.
-    private var communityRecipes: [Recipe] {
-        environment.recipes.filter {
-            !environment.isDraft(recipeId: $0.id) && !environment.isOwner(of: $0) && !$0.isImportedFromSocial
-        }
+    /// Other people's recipes, allowed by your rules: people you follow first, then everyone
+    /// else, each in the mixed "fresh" order. Your own (written or imported) live in Your Library.
+    private var circleRecipes: [Recipe] {
+        let others = freshFeedRecipes.filter { !environment.isDraft(recipeId: $0.id) && fitsRules($0) }
+        let followed = others.filter { environment.isFollowing(creatorHandle: $0.ownerUsername ?? "") }
+        guard !followed.isEmpty else { return others }
+        let followedIds = Set(followed.map(\.id))
+        return followed + others.filter { !followedIds.contains($0.id) }
     }
 
     // MARK: Your Library

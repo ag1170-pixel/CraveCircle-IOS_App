@@ -1169,3 +1169,70 @@ final class MealSlotWordTests: XCTestCase {
         XCTAssertEqual(HomeScreen.heading(for: .breakfast, hour: 8), "Breakfast ideas")
     }
 }
+
+final class MealCourseThaliTests: XCTestCase {
+    private func recipe(_ id: String, _ title: String, description: String? = nil) -> Recipe {
+        var r = Recipe(id: id, ownerId: "t", title: title, servings: 2, ingredients: [], directions: [])
+        r.description = description
+        return r
+    }
+
+    func testClassifiesStarterMainAndDessert() {
+        XCTAssertEqual(MealCourse.classify(recipe("1", "Crispy Delhi Street Samosa Chaat")), .starter)
+        XCTAssertEqual(MealCourse.classify(recipe("2", "Royal Chicken Tikka Masala")), .main)
+        XCTAssertEqual(MealCourse.classify(recipe("3", "Royal Cardamom Rose Gulab Jamun")), .dessert)
+        // Whole words only: "piece" must not trigger "pie"
+        XCTAssertEqual(MealCourse.classify(recipe("4", "Ginger Piece Curry")), .main)
+    }
+
+    func testDosaIsAMainNotADessert() {
+        let dosa = recipe("5", "Crispy Masala Dosa", description: "A thin, golden rice-and-lentil crepe with potato filling.")
+        XCTAssertEqual(MealCourse.classify(dosa), .main)
+        XCTAssertNotEqual(MealCourse.classify(recipe("6", "Fluffy Buttermilk Pancakes")), .dessert)
+    }
+
+    func testPickThaliReturnsThreeDistinctCourseMatchedDishes() {
+        let pool = [recipe("s1", "Crispy Vegetable Gyoza"), recipe("s2", "French Onion Soup"),
+                    recipe("m1", "Authentic Butter Chicken"), recipe("m2", "Creamy Dal Makhani"),
+                    recipe("d1", "Molten Dark Chocolate Lava Cakes"), recipe("d2", "Espresso Tiramisu")]
+        guard let first = MealCourse.pickThali(from: pool) else { return XCTFail("no plate") }
+        XCTAssertEqual(MealCourse.classify(first.starter), .starter)
+        XCTAssertEqual(MealCourse.classify(first.main), .main)
+        XCTAssertEqual(MealCourse.classify(first.dessert), .dessert)
+        XCTAssertEqual(first.ids.count, 3)
+
+        let second = MealCourse.pickThali(from: pool, avoiding: (first.starter.id, first.main.id, first.dessert.id))
+        XCTAssertNotEqual(second?.starter.id, first.starter.id)
+        XCTAssertNotEqual(second?.main.id, first.main.id)
+        XCTAssertNotEqual(second?.dessert.id, first.dessert.id)
+    }
+
+    func testNoPlateWithoutARealDessert() {
+        let pool = [recipe("1", "Samosa Chaat"), recipe("2", "Dal Makhani"), recipe("3", "Paneer Butter Masala")]
+        XCTAssertFalse(MealCourse.canPlate(pool))
+        XCTAssertNil(MealCourse.pickThali(from: pool))
+    }
+
+    func testPickThaliRequiresAtLeastThreeRecipes() {
+        XCTAssertNil(MealCourse.pickThali(from: [recipe("1", "Samosa Chaat"), recipe("2", "Dal Makhani")]))
+    }
+
+    func testSwapKeepsTheCourse() {
+        let pool = [recipe("s1", "Samosa Chaat"), recipe("m1", "Dal Makhani"),
+                    recipe("d1", "Gulab Jamun"), recipe("d2", "Rice Kheer")]
+        guard let plate = MealCourse.pickThali(from: pool) else { return XCTFail("no plate") }
+        let swapped = MealCourse.pickReplacement(for: .dessert, in: pool, current: plate)
+        XCTAssertNotNil(swapped)
+        XCTAssertEqual(swapped.map { MealCourse.classify($0) }, .dessert)
+        XCTAssertNil(MealCourse.pickReplacement(for: .starter, in: pool, current: plate))
+    }
+
+    func testQuickTagIsTwentyMinutesOrLess() {
+        var r = recipe("q", "Egg Bhurji")
+        XCTAssertFalse(HomeScreen.isQuick(r))          // no time given: no tag
+        r.cookTime = "15 min"
+        XCTAssertTrue(HomeScreen.isQuick(r))
+        r.cookTime = "45 min"
+        XCTAssertFalse(HomeScreen.isQuick(r))
+    }
+}
