@@ -31,6 +31,10 @@
 	<string>752209970913-4lptajjg9djnasfhs5qhjg060bhe4s9l.apps.googleusercontent.com</string>
 	<key>GIDServerClientID</key>
 	<string>752209970913-64mcc8ueqap9bn8mtv67a1jbeu8ftas2.apps.googleusercontent.com</string>
+	<key>SwiggyBridgeURL</key>
+	<string>$(SWIGGY_BRIDGE_URL)</string>
+	<key>SwiggyBridgeKey</key>
+	<string>$(SWIGGY_BRIDGE_KEY)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Backend is now public HTTPS (db/import.cravecircle.cc via Cloudflare). No cleartext

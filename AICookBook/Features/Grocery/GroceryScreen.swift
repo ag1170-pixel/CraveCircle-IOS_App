@@ -40,7 +40,7 @@ struct GroceryScreen: View {
 
     private struct InstamartOrder: Identifiable {
         let id = UUID()
-        let names: [String]
+        let items: [SwiggyBridgeClient.WantedItem]
     }
 
     private struct FinishTarget: Identifiable {
@@ -87,7 +87,7 @@ struct GroceryScreen: View {
                     } else {
                         sortBar
                         if groups.count > 1 { dishFilter }   // filter by recipe in BOTH modes
-                        if !toBuyNames.isEmpty { instamartButton }
+                        if !toBuyNames.isEmpty { orderCard }
                         checklist
                     }
                     addRow
@@ -104,7 +104,7 @@ struct GroceryScreen: View {
             .scrollDisabled(catHeld)          // don't let the page scroll (and cancel the drag) while held
             .preference(key: TabSwipeLockKey.self, value: catHeld)   // dragging the cat never flips tabs
             .sheet(item: $instamartNames) { order in
-                InstamartCartSheet(names: order.names)
+                InstamartCartSheet(items: order.items)
             }
             .navigationTitle("Grocery")
             .navigationBarTitleDisplayMode(.inline)
@@ -140,6 +140,7 @@ struct GroceryScreen: View {
             }
             .pickerStyle(.menu)
             .tint(AppTheme.textSecondary)
+            .fixedSize()                    // keep "By Recipe" on one line beside Order + Finish
             .accessibilityLabel("Sort list")
             Spacer(minLength: 8)
             Button {
@@ -196,46 +197,80 @@ struct GroceryScreen: View {
                 set: { newMode in withAnimation(AppMotion.smooth) { sortModeRaw = newMode.rawValue } })
     }
 
-    // MARK: Order on Instamart (Swiggy MCP prototype)
+    // MARK: Order (Instamart cart via Swiggy MCP prototype)
 
-    /// What's still to buy in the current view, as clean product names, merged across recipes:
-    /// "2 tbsp extra virgin olive oil" + "1 tbsp olive oil" -> one "olive oil".
-    private var toBuyNames: [String] {
+    /// What's still to buy in the current view, as clean product names with the amount the
+    /// recipes need, merged across recipes: "2 tbsp olive oil" + "1 tbsp olive oil" -> one
+    /// "olive oil", needing "3 tbsp".
+    private var toBuy: [SwiggyBridgeClient.WantedItem] {
         let unchecked = shownItems.filter { !$0.checked }
         var seen = Set<String>()
         return GrocerySort.merged(unchecked).compactMap { row in
             guard let name = SwiggyBridgeClient.searchTerm(for: GrocerySort.mergeKey(row.items[0].ingredientName)),
                   seen.insert(name).inserted else { return nil }
-            return name
+            let need = GrocerySort.combinedAmount(row.items.map { IngredientListFormat.displayParts($0.ingredientName).amount })
+            return SwiggyBridgeClient.WantedItem(name: name, need: need.isEmpty ? nil : need)
         }
     }
 
-    private var instamartButton: some View {
-        Button {
+    private var toBuyNames: [String] { toBuy.map(\.name) }
+
+    /// "Get all 25 items in minutes": the invitation to order what's left. No brand name on it;
+    /// the cart it opens says where it comes from.
+    private var orderCard: some View {
+        let count = toBuyNames.count
+        let headline = count == 1 ? "Get it in minutes"
+            : selectedDish == nil ? "Get all \(count) items in minutes" : "Get these \(count) items in minutes"
+        return Button {
             Haptics.tap()
-            instamartNames = InstamartOrder(names: toBuyNames)
+            instamartNames = InstamartOrder(items: toBuy)
         } label: {
-            HStack(spacing: AppSpacing.xs) {
-                Image(systemName: "bag.fill")
-                    .font(.system(size: 15, weight: .bold))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Order on Instamart")
+            HStack(spacing: AppSpacing.sm) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(AppTheme.brand)
+                    .frame(width: 40, height: 40)
+                    .background(AppTheme.brand.opacity(0.16), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headline)
                         .font(AppFont.body(16, weight: .bold))
-                    Text(toBuyNames.count == 1 ? "1 item left to buy" : "\(toBuyNames.count) items left to buy")
-                        .font(AppFont.body(12))
-                        .opacity(0.85)
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .contentTransition(.numericText())
+                    Text("We fill the cart. You just pay.")
+                        .font(AppFont.body(13))
+                        .foregroundStyle(AppTheme.textSecondary)
                 }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                Spacer(minLength: 4)
+                HStack(spacing: 3) {
+                    Text("Order")
+                        .font(AppFont.body(14, weight: .bold))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .heavy))
+                }
+                .foregroundStyle(AppTheme.onBrand)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(AppTheme.brand, in: Capsule())
             }
-            .foregroundStyle(AppTheme.onBrand)
-            .padding(.horizontal, AppSpacing.md)
+            .padding(.horizontal, AppSpacing.sm)
             .padding(.vertical, AppSpacing.sm)
-            .background(AppTheme.brand, in: RoundedRectangle(cornerRadius: AppRadius.card))
+            .background(
+                LinearGradient(colors: [AppTheme.brand.opacity(0.14), AppTheme.surface],
+                               startPoint: .leading, endPoint: .trailing),
+                in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+                    .stroke(AppTheme.brand.opacity(0.35), lineWidth: 1)
+            )
         }
         .buttonStyle(PressableStyle())
-        .accessibilityHint("Builds a Swiggy Instamart cart from the items you haven't checked off")
+        .animation(AppMotion.snappy, value: count)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(headline). We fill the cart, you just pay.")
+        .accessibilityHint("Opens a cart with the items you haven't checked off")
     }
 
     // MARK: Header + progress ring
@@ -321,15 +356,19 @@ struct GroceryScreen: View {
             Haptics.select()
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { tap() }
         } label: {
-            Text(title)
+            Text(title == "All" ? title : GrocerySort.shortDishName(title))
                 .font(AppFont.body(14, weight: .semibold))
                 .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 190)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(active ? AppTheme.onAccent : AppTheme.textPrimary)
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .background(active ? AppTheme.accent : AppTheme.surface, in: Capsule())
                 .overlay(Capsule().stroke(active ? Color.clear : AppTheme.hairline, lineWidth: 1))
         }
         .buttonStyle(PressableStyle())
+        .accessibilityLabel(title)
     }
 
     // MARK: Checklist (inset grouped — recipe groups or aisle groups)
@@ -378,8 +417,10 @@ struct GroceryScreen: View {
             }
         } header: {
             HStack {
-                Label(title, systemImage: icon)
-                Spacer()
+                Label(GrocerySort.shortDishName(title), systemImage: icon)
+                    .lineLimit(1)
+                    .accessibilityLabel(title)
+                Spacer(minLength: 8)
                 Text("\(items.filter { !$0.checked }.count)/\(items.count)")
             }
         }

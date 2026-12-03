@@ -12,11 +12,26 @@
 import Foundation
 
 enum SwiggyBridgeClient {
-    /// The Simulator shares the Mac's localhost. A phone build can point this at the Mac's LAN
-    /// address with `defaults`/UserDefaults key `swiggy_bridge_url`.
+    /// The homelab bridge (import.cravecircle.cc/swiggy) when this build has its key in
+    /// Config/Local.xcconfig; otherwise a bridge running on this Mac, which the Simulator reaches
+    /// at localhost. UserDefaults `swiggy_bridge_url` overrides both for testing.
     static var baseURL: URL {
-        let saved = UserDefaults.standard.string(forKey: "swiggy_bridge_url")
-        return URL(string: saved ?? "http://localhost:8787") ?? URL(string: "http://localhost:8787")!
+        if let saved = UserDefaults.standard.string(forKey: "swiggy_bridge_url"), let url = URL(string: saved) {
+            return url
+        }
+        if bridgeKey != nil, let configured = plistValue("SwiggyBridgeURL"), let url = URL(string: configured) {
+            return url
+        }
+        return URL(string: "http://localhost:8787")!
+    }
+
+    /// Sent as X-Bridge-Key. Nil when the build has no key (local bridge needs none).
+    private static var bridgeKey: String? { plistValue("SwiggyBridgeKey") }
+
+    private static func plistValue(_ key: String) -> String? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty || trimmed.hasPrefix("$(") ? nil : trimmed
     }
 
     enum BridgeError: LocalizedError {
@@ -38,18 +53,23 @@ enum SwiggyBridgeClient {
 
     struct CartLine: Codable, Hashable, Identifiable {
         let query: String
+        let spinId: String
+        let skuId: String
         let name: String
-        let variant: String?
-        let quantity: Int
+        let variant: String?            // Swiggy's pack size ("200 g"); nil in demo
+        let need: String?               // what the recipe needs ("300g"), from the grocery list
+        var quantity: Int
+        let maxQuantity: Int?
         let price: Double
         let mrp: Double
         let imageUrl: String?
-        var id: String { query + name }
+        var id: String { spinId }
     }
 
     struct InstamartCart: Codable {
         let mode: String
         let address: String
+        let eta: String?                // "12 mins", from Instamart's delivery estimate
         let lines: [CartLine]
         let notFound: [String]
         let skipped: [String]?          // past the bridge's per-cart limit; add these in Swiggy
@@ -57,6 +77,8 @@ enum SwiggyBridgeClient {
         let toPay: String?
         let warnings: [String]
         var isDemo: Bool { mode != "live" }
+        var itemTotal: Double { lines.reduce(0) { $0 + $1.price * Double($1.quantity) } }
+        var savings: Double { lines.reduce(0) { $0 + max(0, $1.mrp - $1.price) * Double($1.quantity) } }
     }
 
     struct FoodItem: Codable, Hashable, Identifiable {
@@ -111,9 +133,27 @@ enum SwiggyBridgeClient {
         return term
     }
 
-    /// Builds a real Instamart cart in the user's Swiggy account from ingredient names.
-    static func instamartCart(for names: [String]) async throws -> InstamartCart {
-        try await post("instamart/cart", body: ["items": names])
+    /// One thing to buy: the search name and how much the recipe needs ("ginger", "100g").
+    struct WantedItem: Hashable {
+        let name: String
+        let need: String?
+    }
+
+    /// Builds a real Instamart cart in the user's Swiggy account. The bridge picks the pack and
+    /// count that covers each `need` when it can read both amounts.
+    static func instamartCart(for items: [WantedItem]) async throws -> InstamartCart {
+        let body: [[String: String]] = items.map { item in
+            var entry = ["name": item.name]
+            if let need = item.need, !need.isEmpty { entry["need"] = need }
+            return entry
+        }
+        return try await post("instamart/cart", body: ["items": body])
+    }
+
+    /// The whole cart with new quantities; a line left out (or at 0) is removed.
+    static func updateCart(_ lines: [CartLine]) async throws -> InstamartCart {
+        let items: [[String: Any]] = lines.map { ["spinId": $0.spinId, "skuId": $0.skuId, "quantity": $0.quantity] }
+        return try await post("instamart/update", body: ["items": items])
     }
 
     static func food(for dish: String) async throws -> FoodResults {
@@ -130,6 +170,7 @@ enum SwiggyBridgeClient {
         var request = URLRequest(url: baseURL.appendingPathComponent(path))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let bridgeKey { request.setValue(bridgeKey, forHTTPHeaderField: "X-Bridge-Key") }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         request.timeoutInterval = 90          // a live cart searches each item in turn
         let data: Data

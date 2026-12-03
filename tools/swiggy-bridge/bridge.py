@@ -18,13 +18,21 @@ Standard library only. Usage:
 Then open http://localhost:8787/login once to sign in to Swiggy.
 
 Tokens are stored in ~/.cravecircle-swiggy/ (mode 600) and are never printed or sent to the app.
+
+Homelab: runs in ~/stacks/cravecircle-swiggy with --host 0.0.0.0 and BRIDGE_KEY set; the gateway
+forwards only the app routes (import.cravecircle.cc/swiggy/...), which then need X-Bridge-Key.
+Sign-in never goes through the gateway: ssh -L 8787:127.0.0.1:8787 homelab, then open
+http://localhost:8787/login on the Mac.
 """
 
 import argparse
 import base64
 import hashlib
+import hmac
 import json
+import math
 import os
+import re
 import secrets
 import sys
 import threading
@@ -79,6 +87,16 @@ def _http_json(method, url, body=None, headers=None, timeout=30):
             return r.status, dict(r.headers), r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, dict(e.headers or {}), e.read().decode("utf-8", "replace")
+
+
+def _minutes(sla):
+    """Swiggy SLA like {"value": "12", "unit": "MINS"} -> 12. None when unknown."""
+    try:
+        value = int(float((sla or {}).get("value")))
+    except (TypeError, ValueError):
+        return None
+    unit = str((sla or {}).get("unit", "")).lower()
+    return value * 60 if unit.startswith("h") else value
 
 
 def _log(msg):
@@ -286,6 +304,89 @@ def _first_text(result):
 
 
 # ---------------------------------------------------------------------------------------------
+# Matching what the recipe needs to the packs Instamart sells
+# ---------------------------------------------------------------------------------------------
+
+# Grams or millilitres per unit. Spoons and cups count 1 ml as about 1 g: only used to choose
+# how many packs cover a recipe, never shown as a weight.
+_UNITS = {"g": 1, "gm": 1, "gms": 1, "gram": 1, "grams": 1, "kg": 1000, "kgs": 1000,
+          "ml": 1, "l": 1000, "ltr": 1000, "litre": 1000, "litres": 1000, "liter": 1000, "liters": 1000,
+          "cup": 240, "cups": 240, "tbsp": 15, "tablespoon": 15, "tablespoons": 15,
+          "tsp": 5, "teaspoon": 5, "teaspoons": 5}
+_NUMBER = r"(\d+/\d+|\d+(?:\.\d+)?)"
+
+
+def _number(text):
+    if "/" in text:
+        top, bottom = text.split("/")
+        return float(top) / float(bottom) if float(bottom) else None
+    return float(text)
+
+
+def _base_amount(text):
+    """'300g' -> 300, '1.5 kg' -> 1500, '2 x 200 ml' -> 400, '1/2 cup' -> 120.
+    None when it isn't a weight or volume ('5', '3 cloves', '1 medium')."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    t = text.lower()
+    m = re.search(_NUMBER + r"\s*x\s*" + _NUMBER + r"\s*([a-z]+)", t)
+    if m and m.group(3) in _UNITS:
+        return _number(m.group(1)) * _number(m.group(2)) * _UNITS[m.group(3)]
+    for m in re.finditer(_NUMBER + r"\s*([a-z]+)\b", t):
+        if m.group(2) in _UNITS:
+            value = _number(m.group(1))
+            return value * _UNITS[m.group(2)] if value else None
+    return None
+
+
+_SIZE_KEYS = ("quantityDescription", "quantity", "packSize", "weight", "variantName",
+              "displayName", "itemVariant", "skuQuantity")
+
+
+def _pack_size(variation):
+    """A variation's pack size in g/ml, read from whichever text field carries it."""
+    for key in _SIZE_KEYS:
+        size = _base_amount(variation.get(key)) if isinstance(variation.get(key), str) else None
+        if size:
+            return size
+    for value in variation.values():
+        size = _base_amount(value) if isinstance(value, str) else None
+        if size:
+            return size
+    return None
+
+
+def _offer_price(variation):
+    price = variation.get("price") or {}
+    value = price.get("offerPrice") or price.get("mrp")
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def choose_pack(variations, need, cap=10):
+    """Pick the in-stock variation and count that covers `need` for the least money, with the
+    least left over on a tie. Without a readable need or pack size: the first in-stock one, x1."""
+    stock = [v for v in variations if v.get("isInStockAndAvailable")]
+    if not stock:
+        return None, 0
+    wanted = _base_amount(need)
+    options = []
+    for v in stock:
+        size = _pack_size(v)
+        if not wanted or not size:
+            continue
+        count = min(cap, max(1, math.ceil(wanted / size - 1e-9)))
+        price = _offer_price(v)
+        options.append(((price if price is not None else float("inf")) * count, size * count, v, count))
+    if not options:
+        return stock[0], 1
+    _, _, best, count = min(options, key=lambda o: (o[0], o[1]))
+    return best, count
+
+
+# ---------------------------------------------------------------------------------------------
 # The three journeys the app needs
 # ---------------------------------------------------------------------------------------------
 
@@ -295,7 +396,11 @@ class Swiggy:
         self.im = MCPServer(auth, "im")
         self.food = MCPServer(auth, "food")
         self.dineout = MCPServer(auth, "dineout")
-        self.address_id = None
+        self.address = None          # the Instamart address the current cart is for
+        self.queries = {}            # spinId -> the grocery name it was found for
+        self.etas = {}               # spinId -> delivery minutes from search
+        self.needs = {}              # spinId -> what the recipe needs ("300g"), shown on the line
+        self.state_lock = threading.Lock()
 
     def _address(self, server):
         data = server.call("get_addresses", {})
@@ -306,53 +411,86 @@ class Swiggy:
         chosen = next((a for a in addresses if a["id"] == default), addresses[0])
         return chosen
 
-    def instamart_cart(self, names):
-        address = self._address(self.im)
-        lines, not_found, cart_items = [], [], []
-        skipped = names[MAX_ITEMS:]
-        for name in names[:MAX_ITEMS]:
-            found = self.im.call("search_products", {"query": name, "addressId": address["id"]})
-            pick = None
-            for product in found.get("products", []):
-                if not (product.get("inStock") and product.get("isAvail")):
+    def instamart_cart(self, names, needs=None):
+        """Search each name, then pick the pack and count that covers what the recipe needs
+        (needs: name -> "300g"); without a readable amount, one of the first in-stock pack."""
+        needs = needs or {}
+        with self.state_lock:
+            self.address = self._address(self.im)
+            not_found, items = [], []
+            skipped = names[MAX_ITEMS:]
+            for name in names[:MAX_ITEMS]:
+                found = self.im.call("search_products", {"query": name, "addressId": self.address["id"]})
+                pick, count = None, 0
+                for product in found.get("products", []):
+                    if not (product.get("inStock") and product.get("isAvail")):
+                        continue
+                    pick, count = choose_pack(product.get("variations", []), needs.get(name))
+                    if pick:
+                        break
+                if not pick:
+                    not_found.append(name)
                     continue
-                pick = next((v for v in product.get("variations", []) if v.get("isInStockAndAvailable")), None)
-                if pick:
-                    break
-            if not pick:
-                not_found.append(name)
-                continue
-            cart_items.append({"spinId": pick["spinId"], "skuId": pick["skuId"], "quantity": 1})
-            lines.append({"query": name, "spinId": pick["spinId"]})
-        if not cart_items:
-            return {"mode": "live", "address": address.get("addressLine", ""), "lines": [],
-                    "notFound": not_found, "skipped": skipped, "bill": [], "toPay": None,
-                    "warnings": ["Nothing matched on Instamart."]}
-        cart = self.im.call("update_cart", {"items": cart_items, "selectedAddressId": address["id"]})
-        by_spin = {i["spinId"]: i for i in cart.get("items", [])}
-        out_lines = []
-        for line in lines:
-            item = by_spin.get(line["spinId"])
-            if not item:
-                not_found.append(line["query"])
-                continue
-            out_lines.append({
-                "query": line["query"],
-                "name": item.get("itemName", line["query"]),
+                items.append({"spinId": pick["spinId"], "skuId": pick["skuId"], "quantity": count})
+                self.queries[pick["spinId"]] = name
+                if needs.get(name):
+                    self.needs[pick["spinId"]] = needs[name]
+                minutes = _minutes(pick.get("sla"))
+                if minutes:
+                    self.etas[pick["spinId"]] = minutes
+            if not items:
+                return self._empty(not_found, skipped, "Nothing matched on Instamart.")
+            return self._apply(items, not_found, skipped)
+
+    def instamart_update(self, items):
+        """The +/- buttons: the whole cart with new quantities (0 removes a line)."""
+        with self.state_lock:
+            if not self.address:
+                raise MCPError("Build the cart from your grocery list first.")
+            clean = [{"spinId": i["spinId"], "skuId": i["skuId"], "quantity": int(i["quantity"])}
+                     for i in items if i.get("spinId") and i.get("skuId") and int(i.get("quantity", 0)) > 0]
+            if not clean:
+                self.im.call("clear_cart", {})
+                return self._empty([], [], "Your cart is empty.")
+            return self._apply(clean, [], [])
+
+    def _empty(self, not_found, skipped, warning):
+        return {"mode": "live", "address": (self.address or {}).get("addressLine", ""), "eta": None,
+                "lines": [], "notFound": not_found, "skipped": skipped, "bill": [], "toPay": None,
+                "warnings": [warning]}
+
+    def _apply(self, items, not_found, skipped):
+        cart = self.im.call("update_cart", {"items": items, "selectedAddressId": self.address["id"]})
+        lines = []
+        for item in cart.get("items", []):
+            spin = item.get("spinId")
+            lines.append({
+                "query": self.queries.get(spin, item.get("itemName", "")),
+                "spinId": spin,
+                "skuId": item.get("skuId"),
+                "name": item.get("itemName", ""),
                 "variant": item.get("itemVariant", ""),
+                "need": self.needs.get(spin),
                 "quantity": item.get("quantity", 1),
+                "maxQuantity": item.get("maxQuantity"),
                 "price": item.get("discountedFinalPrice", item.get("mrp", 0)),
                 "mrp": item.get("mrp", 0),
                 "imageUrl": item.get("imageUrl"),
             })
+        for gone in (cart.get("removedOutOfStockItems") or []) + (cart.get("unserviceableItems") or []):
+            not_found.append(self.queries.get(gone.get("spinId"), gone.get("itemName", "")))
+        capped = [f"{c.get('itemName', 'An item')}: up to {c.get('cappedQuantity')}"
+                  for c in cart.get("reducedQuantityItems") or []]
         warnings = [w for w in (cart.get("addressWarning"),
-                                (cart.get("cartWarning") or {}).get("message")) if w]
+                                (cart.get("cartWarning") or {}).get("message")) if w] + capped
+        etas = [self.etas[l["spinId"]] for l in lines if l["spinId"] in self.etas]
         bill = cart.get("billBreakdown") or {}
         return {
             "mode": "live",
-            "address": address.get("addressLine", ""),
-            "lines": out_lines,
-            "notFound": not_found,
+            "address": self.address.get("addressLine", ""),
+            "eta": f"{max(etas)} mins" if etas else None,
+            "lines": lines,
+            "notFound": list(dict.fromkeys(n for n in not_found if n)),
             "skipped": skipped,
             "bill": bill.get("lineItems", []),
             "toPay": (bill.get("toPay") or {}).get("value") or cart.get("cartTotalAmount"),
@@ -392,19 +530,47 @@ def _demo_price(name):
     return 25 + (h % 23) * 5                       # stable Rs 25-135 per item
 
 
-def demo_cart(names):
-    lines = []
-    for n in names[:MAX_ITEMS]:
-        p = _demo_price(n)
-        lines.append({"query": n, "name": n.title(), "variant": "1 pack", "quantity": 1,
-                      "price": p, "mrp": p + 10, "imageUrl": None})
-    total = sum(l["price"] for l in lines)
-    fee = 0 if total >= 199 else 30
-    return {"mode": "demo", "address": "Sample address (demo)", "lines": lines, "notFound": [],
-            "skipped": names[MAX_ITEMS:],
-            "bill": [{"label": "Item total", "value": f"₹{total}"},
-                     {"label": "Delivery fee", "value": "FREE" if fee == 0 else f"₹{fee}"}],
-            "toPay": f"₹{total + fee}", "warnings": ["Demo prices. Sign in to Swiggy on the bridge for a live cart."]}
+class DemoCart:
+    """Sample cart with the same shape as the live one, so the screens work without Swiggy."""
+
+    def __init__(self):
+        self.lines = {}
+        self.lock = threading.Lock()
+
+    def build(self, names, needs=None):
+        needs = needs or {}
+        with self.lock:
+            self.lines = {}
+            for n in names[:MAX_ITEMS]:
+                p = _demo_price(n)
+                spin = "demo-" + hashlib.sha1(n.encode()).hexdigest()[:10]
+                # No pack size in demo: the line shows what the recipe needs, not an invented pack.
+                self.lines[spin] = {"query": n, "spinId": spin, "skuId": spin, "name": n.title(),
+                                    "variant": None, "need": needs.get(n), "quantity": 1, "maxQuantity": 5,
+                                    "price": p, "mrp": p + 10, "imageUrl": None}
+            return self._view(skipped=names[MAX_ITEMS:])
+
+    def update(self, items):
+        with self.lock:
+            wanted = {i.get("spinId"): int(i.get("quantity", 0)) for i in items}
+            for spin in list(self.lines):
+                q = wanted.get(spin, 0)
+                if q <= 0:
+                    del self.lines[spin]
+                else:
+                    self.lines[spin]["quantity"] = min(q, 5)
+            return self._view(skipped=[])
+
+    def _view(self, skipped):
+        lines = list(self.lines.values())
+        total = sum(l["price"] * l["quantity"] for l in lines)
+        fee = 0 if total >= 199 or total == 0 else 30
+        return {"mode": "demo", "address": "Sample address (demo)", "eta": "12 mins" if lines else None,
+                "lines": lines, "notFound": [], "skipped": skipped,
+                "bill": [{"label": "Item total", "value": f"₹{total}"},
+                         {"label": "Delivery fee", "value": "FREE" if fee == 0 else f"₹{fee}"}] if lines else [],
+                "toPay": f"₹{total + fee}" if lines else None,
+                "warnings": ["Demo prices. Sign in to Swiggy on the bridge for a live cart."]}
 
 
 def demo_food(query):
@@ -452,10 +618,23 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return {}
 
+    def _authorized(self):
+        """When a key is set (homelab), every app route needs it in X-Bridge-Key."""
+        key = self.bridge.key
+        return not key or hmac.compare_digest(self.headers.get("X-Bridge-Key", ""), key)
+
+    def _proxied(self):
+        """Came through the public gateway (Caddy adds X-Forwarded-For)."""
+        return bool(self.headers.get("X-Forwarded-For"))
+
     def do_GET(self):
         b = self.bridge
         url = urllib.parse.urlparse(self.path)
+        if url.path in ("/login", "/callback") and self._proxied():
+            return self._send(404, {"error": "not found"})      # sign-in only over localhost
         if url.path == "/status":
+            if not self._authorized():
+                return self._send(401, {"error": "Missing or wrong bridge key."})
             live = not b.demo_only and b.auth.signed_in()
             return self._send(200, {"mode": "live" if live else "demo", "signedIn": b.auth.signed_in(),
                                     "loginUrl": f"http://localhost:{PORT}/login"})
@@ -487,16 +666,28 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         b = self.bridge
         path = urllib.parse.urlparse(self.path).path
+        if not self._authorized():
+            return self._send(401, {"error": "Missing or wrong bridge key."})
         body = self._body()
         live = not b.demo_only and b.auth.signed_in()
         try:
             if path == "/instamart/cart":
-                names = [n.strip() for n in body.get("items", []) if isinstance(n, str) and n.strip()]
-                names = list(dict.fromkeys(names))              # de-duplicate, keep order
+                # Items are names ("ginger") or {"name": "ginger", "need": "100g"}.
+                needs = {}
+                for entry in body.get("items", []):
+                    name, need = (entry, None) if isinstance(entry, str) else \
+                        ((entry.get("name"), entry.get("need")) if isinstance(entry, dict) else (None, None))
+                    if isinstance(name, str) and name.strip() and name.strip() not in needs:
+                        needs[name.strip()] = need.strip() if isinstance(need, str) and need.strip() else None
+                names = list(needs)                             # de-duplicated, in order
                 if not names:
                     return self._send(400, {"error": "No items."})
                 _log(f"Instamart cart for {len(names)} item(s) [{'live' if live else 'demo'}]")
-                return self._send(200, b.swiggy.instamart_cart(names) if live else demo_cart(names))
+                return self._send(200, b.swiggy.instamart_cart(names, needs) if live else b.demo.build(names, needs))
+            if path == "/instamart/update":
+                items = [i for i in body.get("items", []) if isinstance(i, dict)]
+                _log(f"Instamart update, {len(items)} line(s) [{'live' if live else 'demo'}]")
+                return self._send(200, b.swiggy.instamart_update(items) if live else b.demo.update(items))
             if path == "/food/search":
                 q = (body.get("query") or "").strip()
                 if not q:
@@ -519,23 +710,29 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Bridge:
-    def __init__(self, demo_only, lat, lng):
-        self.demo_only, self.lat, self.lng = demo_only, lat, lng
+    def __init__(self, demo_only, lat, lng, key):
+        self.demo_only, self.lat, self.lng, self.key = demo_only, lat, lng, key
         self.auth = SwiggyAuth()
         self.swiggy = Swiggy(self.auth)
+        self.demo = DemoCart()
 
 
 def main():
+    global PORT, REDIRECT_URI
     ap = argparse.ArgumentParser(description="CraveCircle <-> Swiggy MCP bridge (prototype)")
     ap.add_argument("--demo", action="store_true", help="sample data only, never call Swiggy")
     ap.add_argument("--lat", type=float, default=CAMPUS["lat"], help="Dineout search latitude")
     ap.add_argument("--lng", type=float, default=CAMPUS["lng"], help="Dineout search longitude")
+    ap.add_argument("--host", default="127.0.0.1", help="bind address (0.0.0.0 inside the homelab container)")
+    ap.add_argument("--port", type=int, default=PORT, help="port (sign-in redirect uses it too)")
     args = ap.parse_args()
-    Handler.bridge = Bridge(args.demo, args.lat, args.lng)
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    PORT, REDIRECT_URI = args.port, f"http://localhost:{args.port}/callback"
+    key = os.environ.get("BRIDGE_KEY", "").strip()
+    Handler.bridge = Bridge(args.demo, args.lat, args.lng, key)
+    server = ThreadingHTTPServer((args.host, PORT), Handler)
     mode = "DEMO ONLY" if args.demo else ("live (signed in)" if Handler.bridge.auth.signed_in() else
                                          f"demo until you sign in at http://localhost:{PORT}/login")
-    _log(f"CraveCircle Swiggy bridge on http://localhost:{PORT} - {mode}")
+    _log(f"CraveCircle Swiggy bridge on {args.host}:{PORT} - {mode}" + (" - key required" if key else ""))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

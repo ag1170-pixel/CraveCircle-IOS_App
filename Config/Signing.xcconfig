@@ -6,4 +6,10 @@
 // Default bundle id (a paid team that owns com.anassyed.* can use this as-is).
 CRAVE_BUNDLE_ID = com.anassyed.cravecircle
 
+// Swiggy MCP bridge (Food for Thought prototype) on the homelab gateway. "/$()/" keeps the
+// "//" from starting an xcconfig comment. The key is secret: set SWIGGY_BRIDGE_KEY in
+// Local.xcconfig only. Without a key the app falls back to a bridge on this Mac (localhost).
+SWIGGY_BRIDGE_URL = https:/$()/import.cravecircle.cc/swiggy
+SWIGGY_BRIDGE_KEY =
+
 #include? "Local.xcconfig"

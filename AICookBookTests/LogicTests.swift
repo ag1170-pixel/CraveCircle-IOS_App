@@ -1308,3 +1308,24 @@ final class InstamartSearchTermTests: XCTestCase {
         XCTAssertNil(SwiggyBridgeClient.searchTerm(for: "warm water"))
     }
 }
+
+final class ShortDishNameTests: XCTestCase {
+    func testMarketingWordsAreDropped() {
+        XCTAssertEqual(GrocerySort.shortDishName("Restaurant Paneer Butter Masala"), "Paneer Butter Masala")
+        XCTAssertEqual(GrocerySort.shortDishName("Restaurant Style Paneer Butter Masala"), "Paneer Butter Masala")
+        XCTAssertEqual(GrocerySort.shortDishName("Easy Homemade Dal Tadka"), "Dal Tadka")
+        XCTAssertEqual(GrocerySort.shortDishName("10-Minute Garlic Noodles"), "Garlic Noodles")
+    }
+
+    func testNotesAndSubtitlesAreDropped() {
+        XCTAssertEqual(GrocerySort.shortDishName("Chole (Punjabi Style)"), "Chole")
+        XCTAssertEqual(GrocerySort.shortDishName("Rajma | Kidney Bean Curry"), "Rajma")
+        XCTAssertEqual(GrocerySort.shortDishName("Masala Dosa - The Best Recipe"), "Masala Dosa")
+    }
+
+    func testRealNamesAreKept() {
+        XCTAssertEqual(GrocerySort.shortDishName("Toasted Sesame Noodles"), "Toasted Sesame Noodles")
+        XCTAssertEqual(GrocerySort.shortDishName("Added by you"), "Added by you")
+        XCTAssertEqual(GrocerySort.shortDishName("Easy Recipe"), "Easy Recipe")   // nothing left -> original
+    }
+}
