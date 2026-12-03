@@ -40,6 +40,7 @@ import math
 import os
 import re
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -94,11 +95,19 @@ def _http_json(method, url, body=None, headers=None, timeout=30):
         h["Content-Type"] = "application/json"
     h.update(headers or {})
     req = urllib.request.Request(url, data=data, method=method, headers=h)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, dict(r.headers), r.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        return e.code, dict(e.headers or {}), e.read().decode("utf-8", "replace")
+    # A failed name lookup ("[Errno -3] Try again": the homelab's DNS blinks now and then) means
+    # nothing reached Swiggy, so it's safe to ask again. Anything else is passed up as before.
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, dict(r.headers), r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers or {}), e.read().decode("utf-8", "replace")
+        except urllib.error.URLError as e:
+            if not isinstance(e.reason, socket.gaierror) or attempt == 2:
+                raise
+            _log(f"Couldn't look up {urllib.parse.urlparse(url).hostname} ({e.reason}); trying again.")
+            time.sleep(1 + attempt)
 
 
 def _minutes(sla):
