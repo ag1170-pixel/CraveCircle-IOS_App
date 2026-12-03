@@ -1011,10 +1011,25 @@ final class AppEnvironment {
 
     private(set) var recipeSwipeContext: [Recipe]?
 
+    /// The photo the open recipe page expanded from, so going back shrinks into it. Observed:
+    /// the recipe page reads it when it is pushed; it changes together with `selectedRecipe`.
+    private(set) var recipeZoomSourceID: String?
+    @ObservationIgnored private var pendingZoomSource: String?
+
+    /// Call right before `selectRecipe` from a tap on a photo marked `.recipeZoomSource(id)`.
+    func zoomNext(from id: String?) {
+        pendingZoomSource = id
+    }
+
     func selectRecipe(_ recipe: Recipe, in context: [Recipe]? = nil) {
+        // The card the tap came from (RecipeZoom.swift), used once. Only a fresh open takes it;
+        // swiping between recipes inside the page keeps the card the page opened from.
+        let zoom = pendingZoomSource
+        pendingZoomSource = nil
         // For guests this records the recipe id in the view budget. Returns false (and raises
         // the paywall) once they've opened `guestViewLimit` distinct recipes.
         guard canViewRecipe(recipe.id) else { return }
+        if selectedRecipe == nil { recipeZoomSourceID = zoom }
         recipeSwipeContext = context
         var openedRecipe = recipe
         if let cached = nutritionCache[recipe.id],

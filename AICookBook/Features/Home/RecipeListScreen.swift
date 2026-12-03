@@ -39,7 +39,7 @@ struct RecipeListScreen: View {
                                     GridItem(.flexible(), spacing: AppSpacing.md, alignment: .top)],
                           spacing: AppSpacing.md) {
                     ForEach(shown) { recipe in
-                        SuggestedGridCard(recipe: recipe) {
+                        SuggestedGridCard(recipe: recipe, zoomID: "list-\(recipe.id)") {
                             environment.selectRecipe(recipe, in: shown)
                         }
                     }

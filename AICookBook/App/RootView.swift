@@ -367,6 +367,8 @@ struct MainTabView: View {
     // A plain object, not view state: rail frames change on every scrolled frame, and storing
     // them as @State redrew this view (and rebuilt Home's whole feed) each time.
     @State private var swipe = TabSwipeStore()
+    /// Recipe photos on Home and Discover expand into the recipe page from here (RecipeZoom.swift).
+    @Namespace private var recipeZoom
 
     /// The ONE gate for the Add-a-recipe sheet. Every opener (+ button, Home empty state, import
     /// progress "reopen", onboarding) writes through this binding, so a guest gets the sign-in
@@ -519,6 +521,7 @@ struct MainTabView: View {
             // On the TabView itself, so pages pushed on top (a recipe, Your Library, See all)
             // keep their own swipes and the system back swipe.
             .simultaneousGesture(tabSwipe)
+            .environment(\.recipeZoomNamespace, recipeZoom)
             .navigationTitle(tab == .profile ? "Profile" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -535,6 +538,7 @@ struct MainTabView: View {
                 )
                 .environment(environment)
                 .toolbarBackground(.hidden, for: .navigationBar)
+                .recipeZoomDestination(from: environment.recipeZoomSourceID, in: recipeZoom)
                 .sheet(isPresented: Bindable(environment).showGuestPaywall) { guestWall }
                 .sheet(item: importFeedbackTarget(whileRecipeOpen: true)) { importFeedbackSheet($0) }
             }

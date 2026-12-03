@@ -27,7 +27,7 @@ struct CommunityRecipesScreen: View {
                 GridItem(.flexible(), spacing: AppSpacing.md, alignment: .top)
             ], spacing: AppSpacing.md) {
                 ForEach(visible) { recipe in
-                    SuggestedGridCard(recipe: recipe) {
+                    SuggestedGridCard(recipe: recipe, zoomID: "commall-\(recipe.id)") {
                         environment.selectRecipe(recipe, in: visible)
                     }
                     .onAppear {

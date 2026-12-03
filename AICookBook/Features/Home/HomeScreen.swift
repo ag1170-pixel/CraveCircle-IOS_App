@@ -421,7 +421,7 @@ struct HomeScreen: View {
                     GridItem(.flexible(), spacing: AppSpacing.md)
                 ], spacing: AppSpacing.md) {
                     ForEach(ideas) { recipe in
-                        LibraryCard(recipe: recipe) {
+                        LibraryCard(recipe: recipe, zoomID: "idea-\(recipe.id)") {
                             searchFocused = false
                             environment.selectRecipe(recipe, in: ideas)
                         }
@@ -767,7 +767,7 @@ struct HomeScreen: View {
                 .padding(.horizontal, AppSpacing.md)
                 LazyVGrid(columns: columns, spacing: AppSpacing.md) {
                     ForEach(recipes) { recipe in
-                        LibraryCard(recipe: recipe, reservesTitleLines: recipes.count > 1) {
+                        LibraryCard(recipe: recipe, reservesTitleLines: recipes.count > 1, zoomID: "res-\(recipe.id)") {
                             environment.selectRecipe(recipe, in: recipes)
                         }
                         .reportsCardFrame(id: "res-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
@@ -1054,6 +1054,7 @@ struct HomeScreen: View {
     private func tonightsPick(_ recipe: Recipe, context: [Recipe], label: String) -> some View {
         Button {
             Haptics.tap()
+            environment.zoomNext(from: "pick-\(recipe.id)")
             environment.selectRecipe(recipe, in: context)
         } label: {
             ZStack(alignment: .bottomLeading) {
@@ -1094,6 +1095,7 @@ struct HomeScreen: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .recipeZoomSource("pick-\(recipe.id)", cornerRadius: 22)
         }
         .buttonStyle(PressableStyle())
         // Not a perch for the kitchen cat: she would sit on top of the featured photo.
@@ -1119,8 +1121,11 @@ struct HomeScreen: View {
 
     /// Small photo, title (up to 2 lines), one grey line, and a chevron. `rank` numbers a ranked list.
     private func recipeRow(_ recipe: Recipe, rank: Int?, detail: String, context: [Recipe], last: Bool) -> some View {
-        Button {
+        // Ranked rows are "Under 20 minutes", the others "Suggested for you"; one dish can be in both.
+        let zoomID = (rank == nil ? "sugg-" : "quick-") + recipe.id
+        return Button {
             Haptics.tap()
+            environment.zoomNext(from: zoomID)
             environment.selectRecipe(recipe, in: context)
         } label: {
             HStack(spacing: 12) {
@@ -1135,6 +1140,7 @@ struct HomeScreen: View {
                     .frame(width: 64, height: 64)
                     .overlay { RecipeCoverImage(recipe: recipe).scaledToFill() }
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .recipeZoomSource(zoomID, cornerRadius: 14)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(recipe.title)
                         .font(AppFont.body(16, weight: .semibold))
@@ -1175,7 +1181,7 @@ struct HomeScreen: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: AppSpacing.md) {
                     ForEach(recipes) { recipe in
-                        FreshCard(recipe: recipe) { environment.selectRecipe(recipe, in: recipes) }
+                        FreshCard(recipe: recipe, zoomID: "fresh-\(recipe.id)") { environment.selectRecipe(recipe, in: recipes) }
                             .reportsCardFrame(id: "fresh-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
                     }
                 }
@@ -1211,7 +1217,7 @@ struct HomeScreen: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: AppSpacing.md, alignment: .top),
                                 GridItem(.flexible(), spacing: AppSpacing.md, alignment: .top)], spacing: AppSpacing.md) {
                 ForEach(recipes) { recipe in
-                    SuggestedGridCard(recipe: recipe) { environment.selectRecipe(recipe, in: recipes) }
+                    SuggestedGridCard(recipe: recipe, zoomID: "comm-\(recipe.id)") { environment.selectRecipe(recipe, in: recipes) }
                         .reportsCardFrame(id: "comm-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
                 }
             }
@@ -1270,7 +1276,7 @@ struct HomeScreen: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: AppSpacing.md) {
                     ForEach(Array(mine.prefix(Self.railLimit))) { recipe in
-                        FreshCard(recipe: recipe) { environment.selectRecipe(recipe, in: mine) }
+                        FreshCard(recipe: recipe, zoomID: "lib-\(recipe.id)") { environment.selectRecipe(recipe, in: mine) }
                             .reportsCardFrame(id: "lib-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
                     }
                 }
@@ -1454,6 +1460,8 @@ struct CardLikeOverlay: View {
 // MARK: - SwiftUI View Component
 struct FreshCard: View {
     let recipe: Recipe
+    /// Where the recipe page expands from (RecipeZoom.swift). Nil: the normal slide.
+    var zoomID: String? = nil
     let onTap: () -> Void
     @Environment(AppEnvironment.self) private var environment
     @ScaledMetric(relativeTo: .body) private var titleSlotHeight: CGFloat = 40
@@ -1470,6 +1478,7 @@ struct FreshCard: View {
                 }
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous))
+                .recipeZoomSource(zoomID)
                 .overlay(alignment: .topTrailing) {
                     if recipe.visibility == .followers {
                         Image(systemName: "lock.fill")
@@ -1496,7 +1505,7 @@ struct FreshCard: View {
             max(112, (width - AppSpacing.md * 3) / 2 - 24)
         }
         .contentShape(Rectangle())
-        .onTapGesture { Haptics.tap(); onTap() }
+        .onTapGesture { Haptics.tap(); environment.zoomNext(from: zoomID); onTap() }
         .contextMenu {
             let saved = environment.isSaved(recipeId: recipe.id)
             Button {
@@ -1507,6 +1516,7 @@ struct FreshCard: View {
             }
             Button {
                 Haptics.tap()
+                environment.zoomNext(from: zoomID)
                 environment.selectRecipe(recipe)
             } label: {
                 Label("View Details", systemImage: "eye")
@@ -1529,6 +1539,8 @@ struct LibraryCard: View {
     let recipe: Recipe
     /// Reserve two title lines so cards in a row line up. Off when the card stands alone.
     var reservesTitleLines = true
+    /// Where the recipe page expands from (RecipeZoom.swift). Nil: the normal slide.
+    var zoomID: String? = nil
     let onTap: () -> Void
     @Environment(AppEnvironment.self) private var environment
     @ScaledMetric(relativeTo: .body) private var titleSlotHeight: CGFloat = 40
@@ -1549,6 +1561,7 @@ struct LibraryCard: View {
                 }
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous))
+                .recipeZoomSource(zoomID)
                 .overlay(alignment: .bottomLeading) {
                     Circle()
                         .fill(AppTheme.accentSoft)
@@ -1582,7 +1595,7 @@ struct LibraryCard: View {
             MetaLine(recipe: recipe)
         }
         .contentShape(Rectangle())
-        .onTapGesture { Haptics.tap(); onTap() }
+        .onTapGesture { Haptics.tap(); environment.zoomNext(from: zoomID); onTap() }
         .contextMenu {
             let saved = environment.isSaved(recipeId: recipe.id)
             Button {
@@ -1593,6 +1606,7 @@ struct LibraryCard: View {
             }
             Button {
                 Haptics.tap()
+                environment.zoomNext(from: zoomID)
                 environment.selectRecipe(recipe)
             } label: {
                 Label("View Recipe", systemImage: "fork.knife")
@@ -1615,6 +1629,8 @@ struct LibraryCard: View {
 /// its LazyVGrid cell. Reason chip renders underneath when present.
 struct SuggestedGridCard: View {
     let recipe: Recipe
+    /// Where the recipe page expands from (RecipeZoom.swift). Nil: the normal slide.
+    var zoomID: String? = nil
     let onTap: () -> Void
     @Environment(AppEnvironment.self) private var environment
     @ScaledMetric(relativeTo: .body) private var titleSlotHeight: CGFloat = 40
@@ -1634,6 +1650,7 @@ struct SuggestedGridCard: View {
                 }
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous))
+                .recipeZoomSource(zoomID)
                 .overlay(alignment: .topTrailing) {
                     if recipe.visibility == .followers {
                         Image(systemName: "lock.fill")
@@ -1670,7 +1687,7 @@ struct SuggestedGridCard: View {
         // Keep the card at its own height so a taller neighbour can't stretch or squeeze it.
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
-        .onTapGesture { Haptics.tap(); onTap() }
+        .onTapGesture { Haptics.tap(); environment.zoomNext(from: zoomID); onTap() }
     }
 }
 

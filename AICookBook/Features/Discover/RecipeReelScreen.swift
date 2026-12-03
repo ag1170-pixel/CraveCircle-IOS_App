@@ -355,6 +355,8 @@ private struct ReelCell: View {
             }
         }
         .frame(width: size.width, height: cellHeight)
+        // The dish photo grows into the recipe page, and shrinks back into the reel on return.
+        .recipeZoomSource("reel-\(recipe.id)", cornerRadius: 0)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
             pendingOpen?.cancel()
@@ -363,7 +365,10 @@ private struct ReelCell: View {
         }
         .onTapGesture(count: 1) {
             pendingOpen?.cancel()
-            let open = DispatchWorkItem { environment.selectRecipe(recipe) }
+            let open = DispatchWorkItem {
+                environment.zoomNext(from: "reel-\(recipe.id)")
+                environment.selectRecipe(recipe)
+            }
             pendingOpen = open
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: open)
         }
