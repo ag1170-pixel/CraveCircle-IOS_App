@@ -52,7 +52,7 @@ enum RecipeMemo {
 
     static let mealSlots = Table<Set<MealSlot>>()
     static let cuisineIds = Table<[String]>()
-    static let courses = Table<MealCourse>()
+    static let courses = Table<MealCourse?>()
 
     /// Work the answers out in the background as soon as recipes arrive, so the first Home draw
     /// finds them ready instead of computing all of them on the main thread. Recipes already

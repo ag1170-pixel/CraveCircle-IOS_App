@@ -24,54 +24,51 @@ struct HomeThaliSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var plateMetric: CGFloat = 256
 
-    @State private var selection: MealCourse.ThaliSelection?
+    /// The plate after Randomize or Swap. Nil until then: the plate of the day shows.
+    @State private var chosen: MealCourse.ThaliSelection?
     @State private var shuffleCount = 0
 
     /// Indian dishes when they cover all three courses, else the whole pool.
     private var plate: (dishes: [Recipe], isIndian: Bool) {
         let indian = pool.filter { r in
             let ids = RecommendationEngine.cuisineIds(for: r)
-            return ids.contains("indian") || ids.contains("streetfood")
+            return ids.contains("indian") || ids.contains("streetfood") || MealCourse.isIndianSweet(r)
         }
         return MealCourse.canPlate(indian) ? (indian, true) : (pool, false)
     }
 
+    /// What's on the plate: your shuffle while its dishes are still allowed and not shown above,
+    /// otherwise today's plate. Worked out in the body, so the section never waits on an
+    /// onAppear (an empty section never appears, which left Home without it).
+    private func current(in dishes: [Recipe]) -> MealCourse.ThaliSelection? {
+        if let chosen, chosen.ids.isSubset(of: Set(dishes.map(\.id))) { return chosen }
+        return MealCourse.plateOfTheDay(from: dishes)
+    }
+
     var body: some View {
         let plate = plate
-        Group {
-            if let selection {
-                content(selection, dishes: plate.dishes, isIndian: plate.isIndian)
-            }
+        if let thali = current(in: plate.dishes) {
+            content(thali, dishes: plate.dishes, isIndian: plate.isIndian)
         }
-        .onAppear { sync(with: plate.dishes) }
-        .onChange(of: plate.dishes.map(\.id)) { _, _ in sync(with: plate.dishes) }
     }
 
     // MARK: Choosing dishes
 
-    /// Keep the current plate while its dishes are still allowed; otherwise lay a new one.
-    private func sync(with dishes: [Recipe]) {
-        let valid = Set(dishes.map(\.id))
-        if let current = selection, current.ids.isSubset(of: valid) { return }
-        selection = MealCourse.pickThali(from: dishes)
-    }
-
-    private func randomize(from dishes: [Recipe]) {
-        let current = (selection?.starter.id, selection?.main.id, selection?.dessert.id)
-        guard let next = MealCourse.pickThali(from: dishes, avoiding: current) else { return }
+    private func randomize(_ thali: MealCourse.ThaliSelection, from dishes: [Recipe]) {
+        guard let next = MealCourse.pickThali(from: dishes, avoiding: (thali.starter.id, thali.main.id, thali.dessert.id))
+        else { return }
         Haptics.select()
         if !reduceMotion { shuffleCount += 1 }   // the icon bounces only with motion on
         withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84)) {
-            selection = next
+            chosen = next
         }
     }
 
-    private func swap(_ course: MealCourse, in dishes: [Recipe]) {
-        guard let current = selection,
-              let replacement = MealCourse.pickReplacement(for: course, in: dishes, current: current) else { return }
+    private func swap(_ course: MealCourse, on thali: MealCourse.ThaliSelection, in dishes: [Recipe]) {
+        guard let replacement = MealCourse.pickReplacement(for: course, in: dishes, current: thali) else { return }
         Haptics.select()
         withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84)) {
-            selection = current.replacing(course, with: replacement)
+            chosen = thali.replacing(course, with: replacement)
         }
     }
 
@@ -100,7 +97,7 @@ struct HomeThaliSection: View {
                 }
                 Spacer(minLength: 8)
                 Button {
-                    randomize(from: dishes)
+                    randomize(thali, from: dishes)
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "shuffle")
@@ -243,7 +240,7 @@ struct HomeThaliSection: View {
             }
             if canSwap {
                 Button {
-                    swap(course, in: dishes)
+                    swap(course, on: thali, in: dishes)
                 } label: {
                     Label("Swap \(course.title)", systemImage: "shuffle")
                 }
@@ -255,7 +252,7 @@ struct HomeThaliSection: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityActions {
             if canSwap {
-                Button("Swap \(course.title)") { swap(course, in: dishes) }
+                Button("Swap \(course.title)") { swap(course, on: thali, in: dishes) }
             }
         }
     }

@@ -1213,6 +1213,17 @@ final class MealCourseThaliTests: XCTestCase {
         XCTAssertNil(MealCourse.pickThali(from: pool))
     }
 
+    func testTitleDecidesBeforeDescription() {
+        let chaat = recipe("c", "Crispy Delhi Street Samosa Chaat", description: "Topped with spicy chole masala.")
+        XCTAssertEqual(MealCourse.classify(chaat), .starter)
+    }
+
+    func testUnknownDishesStayOffThePlate() {
+        XCTAssertNil(MealCourse.classify(recipe("x", "Fresh Fire-Roasted Restaurant Salsa")))
+        XCTAssertTrue(MealCourse.isIndianSweet(recipe("g", "Royal Cardamom Rose Gulab Jamun")))
+        XCTAssertFalse(MealCourse.isIndianSweet(recipe("t", "Espresso Tiramisu")))
+    }
+
     func testPickThaliRequiresAtLeastThreeRecipes() {
         XCTAssertNil(MealCourse.pickThali(from: [recipe("1", "Samosa Chaat"), recipe("2", "Dal Makhani")]))
     }
@@ -1223,8 +1234,18 @@ final class MealCourseThaliTests: XCTestCase {
         guard let plate = MealCourse.pickThali(from: pool) else { return XCTFail("no plate") }
         let swapped = MealCourse.pickReplacement(for: .dessert, in: pool, current: plate)
         XCTAssertNotNil(swapped)
-        XCTAssertEqual(swapped.map { MealCourse.classify($0) }, .dessert)
+        XCTAssertEqual(swapped.flatMap { MealCourse.classify($0) }, .dessert)
         XCTAssertNil(MealCourse.pickReplacement(for: .starter, in: pool, current: plate))
+    }
+
+    func testPlateOfTheDayIsStableAndCourseMatched() {
+        let pool = [recipe("s1", "Samosa Chaat"), recipe("s2", "Onion Pakora"),
+                    recipe("m1", "Dal Makhani"), recipe("m2", "Chicken Biryani"),
+                    recipe("d1", "Gulab Jamun"), recipe("d2", "Rice Kheer")]
+        let a = MealCourse.plateOfTheDay(from: pool)
+        XCTAssertNotNil(a)
+        XCTAssertEqual(a, MealCourse.plateOfTheDay(from: pool.reversed()))   // same plate on every redraw
+        XCTAssertEqual(a.flatMap { MealCourse.classify($0.dessert) }, .dessert)
     }
 
     func testQuickTagIsTwentyMinutesOrLess() {
