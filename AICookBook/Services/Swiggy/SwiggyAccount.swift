@@ -53,6 +53,14 @@ final class SwiggyAccount {
     /// Throws `CancellationError` if they close the sheet.
     func connect(with session: WebAuthenticationSession) async throws {
         let loginURL = try await SwiggyBridgeClient.connectURL()
+        // Swiggy returns to http://localhost:8787 (until it whitelists our public callback). On a
+        // phone that's the phone itself: listen there while the sheet is open.
+        #if targetEnvironment(simulator)
+        let loopback: SwiggyLoopbackCallback? = nil
+        #else
+        let loopback = SwiggyLoopbackCallback(bridgeBase: SwiggyBridgeClient.baseURL)
+        #endif
+        defer { loopback?.stop() }
         let returned = try await session.authenticate(
             using: loginURL,
             callback: .customScheme("cravecircle"),
