@@ -449,6 +449,11 @@ class MCPServer:
         if status == 401 and retry_auth and self.auth.refresh():
             return self._post(payload, retry_auth=False)
         if status == 429:
+            # What Swiggy said, to tell a real rate limit from an account-level block.
+            # Never log auth or cookie headers.
+            seen = {k: v for k, v in (resp_headers or {}).items()
+                    if k.lower() not in ("set-cookie", "cookie", "authorization")}
+            _log(f"429 from Swiggy ({payload.get('method')}): {' '.join(text.split())[:300]!r} headers={seen}")
             CallLog.for_user(self.auth.user_key).limited()
             _Limiter.throttled()
             self.auth.backoff.hit()                # raises; never loop on a rate limit
