@@ -777,6 +777,7 @@ final class AppEnvironment {
         hydrated = false          // don't let clearing state overwrite the previous user's files
         importTask?.cancel()
         tokenStore.clearSession()
+        Task { await SwiggyAccount.shared.forgetDevice() }   // the next person connects their own Swiggy
         clearPersonalState()
         currentUser = nil
         importState = .idle

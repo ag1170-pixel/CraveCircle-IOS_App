@@ -23,6 +23,7 @@ struct InstamartCartSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var cart: SwiggyBridgeClient.InstamartCart?
     @State private var errorText: String?
+    @State private var showSwiggyConnect = false
     @State private var updateError: String?
     @State private var loading = true
     @State private var updatingLine: String?        // spinId whose stepper is waiting on Swiggy
@@ -67,6 +68,7 @@ struct InstamartCartSheet: View {
             }
         }
         .task { await build() }
+        .swiggyConnectSheet(isPresented: $showSwiggyConnect) { Task { await build() } }
     }
 
     // MARK: Header
@@ -178,9 +180,15 @@ struct InstamartCartSheet: View {
                 .font(AppFont.body(15))
                 .foregroundStyle(AppTheme.textPrimary)
                 .multilineTextAlignment(.center)
-            Button("Try again") { Task { await build() } }
-                .font(AppFont.body(15, weight: .bold))
-                .padding(.top, AppSpacing.xs)
+            if SwiggyAccount.shared.isConnected {
+                Button("Try again") { Task { await build() } }
+                    .font(AppFont.body(15, weight: .bold))
+                    .padding(.top, AppSpacing.xs)
+            } else {
+                Button("Connect Swiggy") { showSwiggyConnect = true }
+                    .font(AppFont.body(15, weight: .bold))
+                    .padding(.top, AppSpacing.xs)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.top, AppSpacing.xxl)

@@ -37,6 +37,8 @@ struct ProfileScreen: View {
     @AppStorage("kitchen_cat_enabled") private var kitchenCatEnabled = true   // the playful chef-cat on Home
     @AppStorage(IndianIngredientNames.key) private var indianNames = false   // badam, haldi, bhindi
     @AppStorage(ShopMode.storageKey) private var shopModeRaw = ""   // save money / best quality; "" = not asked yet
+    @State private var showSwiggyConnect = false
+    @State private var confirmSwiggyDisconnect = false
     @AppStorage("last_opened_shared_screen") private var lastOpenedSharedScreen: Double = 0
 
 
@@ -75,6 +77,24 @@ struct ProfileScreen: View {
 
     private var language: AppLanguage {
         AppLanguage(rawValue: langCode) ?? LanguagePrefs.default
+    }
+
+    /// The person's own Swiggy account, which their cart is filled in. Connect or disconnect.
+    private var swiggyAccountRow: some View {
+        let connected = SwiggyAccount.shared.isConnected
+        return SettingRow(icon: "bag.fill", title: "Swiggy account",
+                          detail: connected ? "Connected" : "Not connected", tint: Color(hex: "FC8019")) {
+            if connected { confirmSwiggyDisconnect = true } else { showSwiggyConnect = true }
+        }
+        .swiggyConnectSheet(isPresented: $showSwiggyConnect) {}
+        .confirmationDialog("Disconnect your Swiggy account?", isPresented: $confirmSwiggyDisconnect,
+                            titleVisibility: .visible) {
+            Button("Disconnect", role: .destructive) {
+                Task { await SwiggyAccount.shared.disconnect() }
+            }
+        } message: {
+            Text("We'll stop filling your Swiggy cart. Your list stays. Connect again any time.")
+        }
     }
 
     /// How the grocery cart is filled. Asked once, at the first order; changed only here.
@@ -353,6 +373,8 @@ struct ProfileScreen: View {
                 .padding(.vertical, 11)
                 Divider().overlay(AppTheme.separator).padding(.leading, 56)
                 groceryShoppingRow
+                Divider().overlay(AppTheme.separator).padding(.leading, 56)
+                swiggyAccountRow
                 Divider().overlay(AppTheme.separator).padding(.leading, 56)
                 SettingRow(icon: "bell.badge", title: "Notifications", detail: "On", tint: .orange) {
                     showNotifications = true

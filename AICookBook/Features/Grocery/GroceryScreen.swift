@@ -38,6 +38,7 @@ struct GroceryScreen: View {
     @State private var finishConfirm: FinishTarget? = nil
     @State private var instamartNames: InstamartOrder? = nil   // set -> Instamart cart sheet opens
     @State private var showShopPrep = false                    // first order: save money or best quality?
+    @State private var showSwiggyConnect = false               // first order: sign in to your own Swiggy
 
     private struct InstamartOrder: Identifiable {
         let id = UUID()
@@ -113,6 +114,7 @@ struct GroceryScreen: View {
                     }
                 }
             }
+            .swiggyConnectSheet(isPresented: $showSwiggyConnect) { startOrder() }
             .sheet(item: $instamartNames) { order in
                 InstamartCartSheet(items: order.items, source: "Your list")
             }
@@ -220,14 +222,25 @@ struct GroceryScreen: View {
 
     /// "Get all 25 items in minutes": the invitation to order what's left. No brand name on it;
     /// the cart it opens says where it comes from.
+    /// First time: connect your own Swiggy account, then say how to shop (asked once).
+    /// After that, straight to the (usually ready) cart.
+    private func startOrder() {
+        if !SwiggyAccount.shared.isConnected {
+            showSwiggyConnect = true
+        } else if ShopMode.saved == nil {
+            showShopPrep = true
+        } else {
+            instamartNames = InstamartOrder(items: toBuy)
+        }
+    }
+
     private var orderCard: some View {
         let count = toBuyNames.count
         let headline = count == 1 ? "Get it in minutes"
             : selectedDish == nil ? "Get all \(count) items in minutes" : "Get these \(count) items in minutes"
         return Button {
             Haptics.tap()
-            // First time: ask how to shop. After that, straight to the (usually ready) cart.
-            if ShopMode.saved == nil { showShopPrep = true } else { instamartNames = InstamartOrder(items: toBuy) }
+            startOrder()
         } label: {
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "bolt.fill")
@@ -246,6 +259,8 @@ struct GroceryScreen: View {
                             Label("Ready in your cart. Just check out.", systemImage: "checkmark.circle.fill")
                         } else if SwiggyCartSync.shared.isSyncing(toBuy, mode: ShopMode.saved ?? .value) {
                             Label("Filling your cart…", systemImage: "arrow.triangle.2.circlepath")
+                        } else if !SwiggyAccount.shared.isConnected {
+                            Text("Sign in once. We fill your cart.")
                         } else {
                             Text("We fill your cart. You just check out.")
                         }

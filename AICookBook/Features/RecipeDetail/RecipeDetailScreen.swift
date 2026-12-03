@@ -67,6 +67,7 @@ struct RecipeDetailScreen: View {
     @State private var showScaleRecipeSheet = false
     @State private var showAddToGrocerySheet = false
     @State private var groceryBannerText = ""
+    @State private var showSwiggyConnect = false                     // first time: sign in to your own Swiggy
     @State private var showShopPrep = false                          // how many people + how to shop
     @State private var viewStartTime: Date? = nil
     @State private var galleryIndex = 0
@@ -299,6 +300,7 @@ struct RecipeDetailScreen: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .swiggyConnectSheet(isPresented: $showSwiggyConnect) { startSwiggyOrder() }
         .sheet(isPresented: $showShopPrep) {
             // No cart screen here: the ingredients go on the grocery list (scaled to the people
             // chosen) and the background sync fills the Swiggy cart. Grocery -> Order shows it.
@@ -635,6 +637,14 @@ struct RecipeDetailScreen: View {
 
     /// No cart screen: the ingredients go on the grocery list and the background sync fills the
     /// Swiggy cart; Grocery -> Order shows it. A recipe already on the list is never added twice.
+    private func startSwiggyOrder() {
+        if ShopMode.saved == nil {
+            showShopPrep = true
+        } else {
+            fillSwiggyCart(people: servings)
+        }
+    }
+
     private func fillSwiggyCart(people: Int) {
         let message: String
         if let onList = environment.groceryServings(for: recipe) {
@@ -742,14 +752,15 @@ struct RecipeDetailScreen: View {
                         Label("Grocery List", systemImage: "basket")
                     }
 
-                    // The first time, asks how many people and how to shop (asked once; changed in
-                    // Profile). After that it goes straight on, at the servings shown on this page.
+                    // The first time: connect your own Swiggy account, then how many people and how
+                    // to shop (asked once; changed in Profile). After that it goes straight on, at
+                    // the servings shown on this page.
                     Button {
                         Haptics.tap()
-                        if ShopMode.saved == nil {
-                            showShopPrep = true
+                        if SwiggyAccount.shared.isConnected {
+                            startSwiggyOrder()
                         } else {
-                            fillSwiggyCart(people: servings)
+                            showSwiggyConnect = true
                         }
                     } label: {
                         Label("Add to Swiggy Cart", systemImage: "cart.badge.plus")

@@ -89,6 +89,13 @@ struct RootView: View {
             guard environment.appState == .signedIn else { return }
             SwiggyCartSync.shared.follow(items)
         }
+        // Signed in to Swiggy (or out): start filling, or stop. Checked again at launch.
+        .onChange(of: SwiggyAccount.shared.isConnected) { _, connected in
+            if connected { SwiggyCartSync.shared.follow(environment.groceryItems) }
+        }
+        .task(id: environment.appState == .signedIn) {
+            if environment.appState == .signedIn { await SwiggyAccount.shared.refresh() }
+        }
         .task {
             if environment.appState == .loading {
                 let started = PerformanceDiagnostics.start()

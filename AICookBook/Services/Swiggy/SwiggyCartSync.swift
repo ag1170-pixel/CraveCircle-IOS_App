@@ -58,7 +58,8 @@ final class SwiggyCartSync {
     /// Swiggy cart alone (the user may have shopped already).
     func schedule(_ wanted: [SwiggyBridgeClient.WantedItem], mode: ShopMode) {
         debounce?.cancel()
-        guard !wanted.isEmpty, !matches(wanted, mode) || phase == .failed else { return }
+        // Only into the person's own Swiggy account, once they've signed in to it.
+        guard SwiggyAccount.shared.isConnected, !wanted.isEmpty, !matches(wanted, mode) || phase == .failed else { return }
         attempts = 0
         debounce = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
@@ -95,6 +96,18 @@ final class SwiggyCartSync {
         }
         guard let build else { throw SwiggyBridgeClient.BridgeError.unreachable }
         return try await build.value
+    }
+
+    /// Disconnected (or signed out): forget the cart we built for that account.
+    func reset() {
+        debounce?.cancel()
+        retry?.cancel()
+        build?.cancel()
+        build = nil
+        items = []
+        cart = nil
+        phase = .idle
+        attempts = 0
     }
 
     /// The +/- steppers changed the cart; keep it so reopening shows the same quantities.

@@ -2,9 +2,8 @@
 """
 CraveCircle <-> Swiggy MCP bridge (prototype for Swiggy Food for Thought 2.0).
 
-Runs on the Mac next to the iOS Simulator. The app sends its grocery list here; the bridge
-signs in to the user's own Swiggy account (OAuth 2.1 + PKCE, phone + OTP typed by the user in
-the browser) and calls Swiggy's MCP servers:
+The app sends its grocery list here; the bridge calls Swiggy's MCP servers with THAT USER'S own
+Swiggy sign-in (OAuth 2.1 + PKCE; phone + OTP typed by the user on Swiggy's page):
 
     Instamart  search_products -> update_cart -> get_cart   (builds a real cart, never checks out)
     Food       search_menu                                  (order the dish nearby)
@@ -12,17 +11,24 @@ the browser) and calls Swiggy's MCP servers:
 
 Checkout and payment always stay in the Swiggy app with the user. Nothing here places an order.
 
+Every user signs in with their own Swiggy account:
+    1. The app keeps a random device secret and sends it as X-Swiggy-User. The bridge only
+       stores sha256 of it, as the name of that user's token file.
+    2. POST /connect returns a Swiggy sign-in URL. The app opens it in a web sign-in sheet.
+    3. Swiggy sends the user to <public-url>/callback; the bridge swaps the code for tokens,
+       saves them for that user, and redirects to cravecircle://swiggy/connected.
+    4. Cart, food and dineout calls then run with that user's tokens. No sign-in: 401
+       {"code": "swiggy_not_connected"} and the app asks the user to connect.
+
 Standard library only. Usage:
-    python3 tools/swiggy-bridge/bridge.py            # live when signed in, demo otherwise
+    python3 tools/swiggy-bridge/bridge.py            # local: sign-in returns to localhost
     python3 tools/swiggy-bridge/bridge.py --demo     # sample data only, no network calls
-Then open http://localhost:8787/login once to sign in to Swiggy.
-
-Tokens are stored in ~/.cravecircle-swiggy/ (mode 600) and are never printed or sent to the app.
-
-Homelab: runs in ~/stacks/cravecircle-swiggy with --host 0.0.0.0 and BRIDGE_KEY set; the gateway
-forwards only the app routes (import.cravecircle.cc/swiggy/...), which then need X-Bridge-Key.
-Sign-in never goes through the gateway: ssh -L 8787:127.0.0.1:8787 homelab, then open
-http://localhost:8787/login on the Mac.
+Homelab: ~/stacks/cravecircle-swiggy runs it with --host 0.0.0.0 --public-url
+https://import.cravecircle.cc/swiggy and BRIDGE_KEY set. Swiggy only lets whitelisted clients use
+a public callback; until CraveCircle is whitelisted (Swiggy Builders Club) add
+--signin-via-localhost, which works from a Simulator on a Mac running
+`ssh -L 8787:127.0.0.1:8787 homelab`. Tokens live in <state>/users/ (mode 600)
+and are never printed or sent to the app.
 """
 
 import argparse
@@ -45,10 +51,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = "https://mcp.swiggy.com"
 PORT = 8787
-REDIRECT_URI = f"http://localhost:{PORT}/callback"
+REDIRECT_URI = f"http://localhost:{PORT}/callback"     # <public-url>/callback; set in main()
 STATE_DIR = os.path.expanduser("~/.cravecircle-swiggy")
-TOKENS_FILE = os.path.join(STATE_DIR, "tokens.json")
+USERS_DIR = os.path.join(STATE_DIR, "users")           # one token file per user, named by key hash
 CLIENT_FILE = os.path.join(STATE_DIR, "client.json")
+APP_RETURN = "cravecircle://swiggy/connected"          # where the sign-in sheet hands back to the app
 MAX_ITEMS = 30                       # keep tool calls modest (Swiggy asks for reasonable volume)
 UA = "CraveCircle-Prototype-Bridge/0.1"
 
@@ -61,7 +68,7 @@ CAMPUS = {"lat": 12.8231, "lng": 80.0442}
 # ---------------------------------------------------------------------------------------------
 
 def _save_private(path, data):
-    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     with open(path, "w") as f:
         json.dump(data, f)
     os.chmod(path, 0o600)
@@ -108,10 +115,14 @@ def _log(msg):
 # OAuth 2.1 + PKCE with Dynamic Client Registration
 # ---------------------------------------------------------------------------------------------
 
-class SwiggyAuth:
+class SwiggyOAuth:
+    """What every user shares: Swiggy's OAuth endpoints, our one registered client, and sign-ins
+    in progress (state -> PKCE verifier and whose sign-in it is)."""
+    LOGIN_TTL = 15 * 60
+
     def __init__(self):
         self.meta = None
-        self.pending = {}            # state -> code_verifier
+        self.pending = {}            # state -> (code_verifier, user_key, expires_at)
         self.lock = threading.Lock()
 
     def metadata(self):
@@ -131,7 +142,7 @@ class SwiggyAuth:
         if client and client.get("redirect_uri") == REDIRECT_URI and client.get("client_id"):
             return client["client_id"]
         body = {
-            "client_name": "CraveCircle prototype (Food for Thought 2.0)",
+            "client_name": "CraveCircle",
             "redirect_uris": [REDIRECT_URI],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
@@ -145,12 +156,14 @@ class SwiggyAuth:
         _save_private(CLIENT_FILE, {"client_id": cid, "redirect_uri": REDIRECT_URI})
         return cid
 
-    def login_url(self):
+    def login_url(self, user_key):
         verifier = secrets.token_urlsafe(64)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-        state = secrets.token_urlsafe(16)
+        state = secrets.token_urlsafe(24)
+        now = time.time()
         with self.lock:
-            self.pending[state] = verifier
+            self.pending = {k: v for k, v in self.pending.items() if v[2] > now}   # drop stale ones
+            self.pending[state] = (verifier, user_key, now + self.LOGIN_TTL)
         q = urllib.parse.urlencode({
             "response_type": "code",
             "client_id": self.client_id(),
@@ -163,60 +176,81 @@ class SwiggyAuth:
         return f"{self.metadata()['authorization_endpoint']}?{q}"
 
     def finish_login(self, code, state):
+        """Swap the code for tokens and save them for whoever started this sign-in."""
         with self.lock:
-            verifier = self.pending.pop(state, None)
-        if not verifier:
-            raise RuntimeError("Login expired or state mismatch. Open /login again.")
+            verifier, user_key, expires = self.pending.pop(state, (None, None, 0))
+        if not verifier or expires < time.time():
+            raise RuntimeError("Sign-in expired. Start again from the app.")
         body = {"grant_type": "authorization_code", "code": code,
                 "code_verifier": verifier, "redirect_uri": REDIRECT_URI,
                 "client_id": self.client_id()}
         status, _, text = _http_json("POST", self.metadata()["token_endpoint"], body)
         if status != 200:
-            raise RuntimeError(f"Token exchange failed (HTTP {status}): {text[:300]}")
-        self._store(json.loads(text))
+            raise RuntimeError(f"Token exchange failed (HTTP {status}): {text[:200]}")
+        tok = json.loads(text)
+        tok["client_id"] = self.client_id()          # refresh must use the client that signed in
+        SwiggyAuth(self, user_key).store(tok)
+        return user_key
 
-    def _store(self, tok):
+
+def user_key_for(secret):
+    """The app's device secret -> the name we file that user's tokens under. Only the hash is
+    kept, so the token files on disk can't be used to call the bridge as that user."""
+    if not isinstance(secret, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", secret):
+        return None
+    return hashlib.sha256(secret.encode()).hexdigest()[:40]
+
+
+class SwiggyAuth:
+    """One user's Swiggy tokens: read, refreshed when close to expiry, or forgotten."""
+
+    def __init__(self, oauth, user_key):
+        self.oauth, self.user_key = oauth, user_key
+        self.path = os.path.join(USERS_DIR, f"{user_key}.json")
+        self.refresh_lock = threading.Lock()
+        self.backoff = Backoff()
+
+    def store(self, tok):
         tok["obtained_at"] = int(time.time())
-        _save_private(TOKENS_FILE, tok)
+        _save_private(self.path, tok)
 
     def access_token(self):
-        tok = _load(TOKENS_FILE)
+        tok = _load(self.path)
         if not tok:
             return None
         if time.time() > tok.get("obtained_at", 0) + tok.get("expires_in", 0) - 300:
             return self.refresh()
         return tok.get("access_token")
 
-    _refresh_lock = threading.Lock()
-
     def refresh(self):
         # One refresh at a time: searches run in parallel, and a refresh token works only once.
         # A second caller finds the token another thread just refreshed and uses it.
-        with SwiggyAuth._refresh_lock:
-            tok = _load(TOKENS_FILE)
+        with self.refresh_lock:
+            tok = _load(self.path)
             if tok and time.time() - tok.get("obtained_at", 0) < 60:
                 return tok.get("access_token")
-            return self._refresh_locked(tok)
-
-    def _refresh_locked(self, tok):
-        if not tok or not tok.get("refresh_token"):
-            return None
-        body = {"grant_type": "refresh_token", "refresh_token": tok["refresh_token"],
-                "client_id": self.client_id()}
-        status, _, text = _http_json("POST", self.metadata()["token_endpoint"], body)
-        if status != 200:
-            _log(f"Token refresh failed (HTTP {status}); sign in again at /login")
-            try:
-                os.remove(TOKENS_FILE)
-            except OSError:
-                pass
-            return None
-        new = json.loads(text)
-        self._store(new)
-        return new.get("access_token")
+            if not tok or not tok.get("refresh_token"):
+                return None
+            body = {"grant_type": "refresh_token", "refresh_token": tok["refresh_token"],
+                    "client_id": tok.get("client_id") or self.oauth.client_id()}
+            status, _, text = _http_json("POST", self.oauth.metadata()["token_endpoint"], body)
+            if status != 200:
+                _log(f"Token refresh failed (HTTP {status}) for user {self.user_key[:8]}; they must connect again")
+                self.forget()
+                return None
+            new = json.loads(text)
+            new.setdefault("client_id", tok.get("client_id"))
+            self.store(new)
+            return new.get("access_token")
 
     def signed_in(self):
-        return bool(_load(TOKENS_FILE))
+        return bool(_load(self.path))
+
+    def forget(self):
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------------------------------------
@@ -225,6 +259,12 @@ class SwiggyAuth:
 
 class MCPError(Exception):
     pass
+
+
+class NotConnected(MCPError):
+    """This user hasn't signed in to Swiggy yet (or their sign-in ran out)."""
+    def __init__(self):
+        super().__init__("Connect your Swiggy account first.")
 
 
 class TryLater(MCPError):
@@ -240,38 +280,38 @@ class RateLimited(TryLater):
         super().__init__(f"Swiggy is busy right now. Trying again in {int(wait)} s.", wait)
 
 
-class _Backoff:
-    """Shared by every Swiggy call. Swiggy sends no Retry-After, so wait 60 s after a 429, doubling
-    on repeat 429s up to 10 minutes. While waiting, calls fail at once without reaching Swiggy:
-    hammering a rate limit only keeps it in place."""
-    lock = threading.Lock()
-    until = 0.0
-    step = 0
+class Backoff:
+    """One per Swiggy account. Swiggy sends no Retry-After, so wait 60 s after a 429, doubling on
+    repeat 429s up to 10 minutes. While waiting, that account's calls fail at once without
+    reaching Swiggy (hammering a rate limit only keeps it in place). Other users carry on."""
 
-    @classmethod
-    def check(cls):
-        left = cls.until - time.time()
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.until = 0.0
+        self.step = 0
+
+    def check(self):
+        left = self.until - time.time()
         if left > 0:
             raise RateLimited(left)
 
-    @classmethod
-    def hit(cls):
-        with cls.lock:
-            wait = min(60 * (2 ** cls.step), 600)
-            cls.step += 1
-            cls.until = time.time() + wait
-        _log(f"Swiggy rate limit (429). Pausing Swiggy calls for {wait} s.")
+    def hit(self):
+        with self.lock:
+            wait = min(60 * (2 ** self.step), 600)
+            self.step += 1
+            self.until = time.time() + wait
+        _log(f"Swiggy rate limit (429). Pausing this account's calls for {wait} s.")
         raise RateLimited(wait)
 
-    @classmethod
-    def ok(cls):
-        if cls.step:
-            with cls.lock:
-                cls.step = 0
+    def ok(self):
+        if self.step:
+            with self.lock:
+                self.step = 0
 
 
 class _Limiter:
-    """One queue for every Swiggy call, from every user and every cart. Each call books the next
+    """One queue for every Swiggy call, from every user and every cart (they all leave from one
+    server address, so the pace is shared even though each user has their own account). Each call books the next
     free time slot (first come, first served), so a 26-item cart is a steady trickle rather than
     a burst, and two people filling carts at once share the pace instead of doubling it.
 
@@ -317,12 +357,12 @@ class MCPServer:
         self.lock = threading.Lock()
 
     def _post(self, payload, retry_auth=True):
-        _Backoff.check()                           # still cooling down from a 429: don't call
+        self.auth.backoff.check()                  # this account is cooling down from a 429
         _Limiter.acquire()                         # wait our turn in the shared queue
-        _Backoff.check()                           # a 429 may have landed while we queued
+        self.auth.backoff.check()                  # a 429 may have landed while we queued
         token = self.auth.access_token()
         if not token:
-            raise MCPError("Not signed in to Swiggy. Open http://localhost:8787/login")
+            raise NotConnected()
         headers = {"Authorization": f"Bearer {token}",
                    "Accept": "application/json, text/event-stream",
                    "MCP-Protocol-Version": "2025-06-18"}
@@ -337,10 +377,10 @@ class MCPServer:
             return self._post(payload, retry_auth=False)
         if status == 429:
             _Limiter.throttled()
-            _Backoff.hit()                         # raises; never loop on a rate limit
+            self.auth.backoff.hit()                # raises; never loop on a rate limit
         if status >= 400:
             raise MCPError(f"Swiggy MCP HTTP {status}: {text[:300]}")
-        _Backoff.ok()
+        self.auth.backoff.ok()
         _Limiter.answered()
         sid = resp_headers.get("Mcp-Session-Id") or resp_headers.get("mcp-session-id")
         if sid:
@@ -561,6 +601,15 @@ def best_match(products, query, need, mode="value"):
 # ---------------------------------------------------------------------------------------------
 
 class Swiggy:
+    """One user's Swiggy: their tokens, MCP sessions, address and cart notes. The search cache is
+    shared by everyone (class level): (addressId, query) -> (products, time). Choosing a pack for
+    a new amount or switching Save money / Best quality re-uses it, and a search already in
+    flight is joined (one Swiggy call however many ask). Keyed by address because stock and
+    prices depend on the store that delivers there."""
+    searches = {}
+    inflight = {}
+    search_lock = threading.Lock()
+
     def __init__(self, auth):
         self.auth = auth
         self.im = MCPServer(auth, "im")
@@ -570,11 +619,6 @@ class Swiggy:
         self.queries = {}            # spinId -> the grocery name it was found for
         self.etas = {}               # spinId -> delivery minutes from search
         self.needs = {}              # spinId -> what the recipe needs ("300g"), shown on the line
-        # Search results, shared by every cart: (addressId, query) -> (products, time). Choosing a
-        # pack for a new amount or switching Save money / Best quality re-uses them: no new call.
-        self.searches = {}
-        self.inflight = {}           # (addressId, query) -> Future: one Swiggy call per search, however many ask
-        self.search_lock = threading.Lock()
         self.address_at = 0.0        # when the address was last fetched
         self.packs = {}              # spinId -> pack size in g/ml and its unit, for "2 x 200 g = 400 g"
         # Two workers, each on its own MCP session (replies on one shared session can arrive for the
@@ -848,44 +892,42 @@ class Handler(BaseHTTPRequestHandler):
         key = self.bridge.key
         return not key or hmac.compare_digest(self.headers.get("X-Bridge-Key", ""), key)
 
-    def _proxied(self):
-        """Came through the public gateway (Caddy adds X-Forwarded-For)."""
-        return bool(self.headers.get("X-Forwarded-For"))
+    def _user(self):
+        """Who is asking: the hash of the app's device secret (X-Swiggy-User), or None."""
+        return user_key_for(self.headers.get("X-Swiggy-User", ""))
+
+    def _back_to_app(self, error=None):
+        """End the sign-in sheet: the app's web sign-in session closes on this redirect."""
+        target = APP_RETURN + (f"?error={urllib.parse.quote(error)}" if error else "")
+        self.send_response(302)
+        self.send_header("Location", target)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_GET(self):
         b = self.bridge
         url = urllib.parse.urlparse(self.path)
-        if url.path in ("/login", "/callback") and self._proxied():
-            return self._send(404, {"error": "not found"})      # sign-in only over localhost
         if url.path == "/status":
             if not self._authorized():
                 return self._send(401, {"error": "Missing or wrong bridge key."})
-            live = not b.demo_only and b.auth.signed_in()
-            return self._send(200, {"mode": "live" if live else "demo", "signedIn": b.auth.signed_in(),
-                                    "loginUrl": f"http://localhost:{PORT}/login"})
-        if url.path == "/login":
-            if b.demo_only:
-                return self._html(400, "Bridge is running with --demo. Restart without it to sign in.")
-            try:
-                target = b.auth.login_url()
-            except Exception as e:                 # registration can fail if Swiggy rejects the client
-                _log(f"Login could not start: {e}")
-                return self._html(502, f"Could not start Swiggy sign-in: {e}")
-            self.send_response(302)
-            self.send_header("Location", target)
-            self.end_headers()
-            return
+            user = self._user()
+            connected = bool(user) and SwiggyAuth(b.oauth, user).signed_in()
+            return self._send(200, {"mode": "demo" if b.demo_only else "live", "connected": connected})
         if url.path == "/callback":
+            # Public on purpose (Swiggy's redirect can't carry our key). Only a `state` this bridge
+            # handed out in the last 15 minutes is accepted, once.
             q = urllib.parse.parse_qs(url.query)
             if "error" in q:
-                return self._html(400, f"Swiggy sign-in was cancelled: {q['error'][0]}")
+                return self._back_to_app("cancelled")
             try:
-                b.auth.finish_login(q.get("code", [""])[0], q.get("state", [""])[0])
+                user = b.oauth.finish_login(q.get("code", [""])[0], q.get("state", [""])[0])
             except Exception as e:
-                _log(f"Login failed: {e}")
-                return self._html(400, f"Sign-in failed: {e}")
-            _log("Signed in to Swiggy.")
-            return self._html(200, "<h2>Signed in to Swiggy.</h2><p>You can close this tab and go back to CraveCircle.</p>")
+                _log(f"Sign-in failed: {e}")
+                return self._back_to_app("failed")
+            with b.users_lock:
+                b.users.pop(user, None)                  # fresh sessions with the new tokens
+            _log(f"User {user[:8]} connected their Swiggy account.")
+            return self._back_to_app()
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -894,7 +936,26 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return self._send(401, {"error": "Missing or wrong bridge key."})
         body = self._body()
-        live = not b.demo_only and b.auth.signed_in()
+        user = self._user()
+        if path == "/connect":
+            if b.demo_only:
+                return self._send(400, {"error": "The bridge is in demo mode."})
+            if not user:
+                return self._send(400, {"error": "Missing X-Swiggy-User."})
+            try:
+                return self._send(200, {"loginUrl": b.oauth.login_url(user)})
+            except Exception as e:
+                _log(f"Sign-in could not start: {e}")
+                return self._send(502, {"error": "Couldn't start Swiggy sign-in. Try again."})
+        if path == "/disconnect":
+            if user:
+                b.disconnect(user)
+                _log(f"User {user[:8]} disconnected their Swiggy account.")
+            return self._send(200, {"connected": False})
+        live = not b.demo_only
+        if live and not (user and SwiggyAuth(b.oauth, user).signed_in()):
+            return self._send(401, {"error": "Connect your Swiggy account first.", "code": "swiggy_not_connected"})
+        sw = b.swiggy_for(user) if live else None
         try:
             if path == "/instamart/cart":
                 # Items are names ("ginger") or {"name": "ginger", "need": "100g"}.
@@ -907,25 +968,28 @@ class Handler(BaseHTTPRequestHandler):
                 names = list(needs)                             # de-duplicated, in order
                 if not names:
                     return self._send(400, {"error": "No items."})
-                _log(f"Instamart cart for {len(names)} item(s), {body.get('mode') or 'value'} [{'live' if live else 'demo'}]")
+                _log(f"Instamart cart for {len(names)} item(s), {body.get('mode') or 'value'}, user {user[:8] if user else '-'} [{'live' if live else 'demo'}]")
                 mode = "quality" if body.get("mode") == "quality" else "value"     # "value" = lowest price
-                return self._send(200, b.swiggy.instamart_cart(names, needs, mode) if live else b.demo.build(names, needs))
+                return self._send(200, sw.instamart_cart(names, needs, mode) if live else b.demo.build(names, needs))
             if path == "/instamart/update":
                 items = [i for i in body.get("items", []) if isinstance(i, dict)]
                 _log(f"Instamart update, {len(items)} line(s) [{'live' if live else 'demo'}]")
-                return self._send(200, b.swiggy.instamart_update(items) if live else b.demo.update(items))
+                return self._send(200, sw.instamart_update(items) if live else b.demo.update(items))
             if path == "/food/search":
                 q = (body.get("query") or "").strip()
                 if not q:
                     return self._send(400, {"error": "No query."})
                 _log(f"Food search '{q}' [{'live' if live else 'demo'}]")
-                return self._send(200, b.swiggy.food_search(q) if live else demo_food(q))
+                return self._send(200, sw.food_search(q) if live else demo_food(q))
             if path == "/dineout/search":
                 q = (body.get("query") or "").strip()
                 if not q:
                     return self._send(400, {"error": "No query."})
                 _log(f"Dineout search '{q}' [{'live' if live else 'demo'}]")
-                return self._send(200, b.swiggy.dineout_search(q, b.lat, b.lng) if live else demo_dineout(q))
+                return self._send(200, sw.dineout_search(q, b.lat, b.lng) if live else demo_dineout(q))
+        except NotConnected:
+            b.disconnect(user)                           # sign-in ran out and couldn't refresh
+            return self._send(401, {"error": "Connect your Swiggy account again.", "code": "swiggy_not_connected"})
         except TryLater as e:
             return self._send(503, {"error": str(e), "retryAfter": e.wait})
         except MCPError as e:
@@ -940,9 +1004,22 @@ class Handler(BaseHTTPRequestHandler):
 class Bridge:
     def __init__(self, demo_only, lat, lng, key):
         self.demo_only, self.lat, self.lng, self.key = demo_only, lat, lng, key
-        self.auth = SwiggyAuth()
-        self.swiggy = Swiggy(self.auth)
+        self.oauth = SwiggyOAuth()
+        self.users = {}              # user_key -> Swiggy (sessions, address, cart notes)
+        self.users_lock = threading.Lock()
         self.demo = DemoCart()
+
+    def swiggy_for(self, user_key):
+        with self.users_lock:
+            sw = self.users.get(user_key)
+            if sw is None:
+                sw = self.users[user_key] = Swiggy(SwiggyAuth(self.oauth, user_key))
+            return sw
+
+    def disconnect(self, user_key):
+        SwiggyAuth(self.oauth, user_key).forget()
+        with self.users_lock:
+            self.users.pop(user_key, None)
 
 
 def main():
@@ -953,13 +1030,22 @@ def main():
     ap.add_argument("--lng", type=float, default=CAMPUS["lng"], help="Dineout search longitude")
     ap.add_argument("--host", default="127.0.0.1", help="bind address (0.0.0.0 inside the homelab container)")
     ap.add_argument("--port", type=int, default=PORT, help="port (sign-in redirect uses it too)")
+    ap.add_argument("--signin-via-localhost", action="store_true",
+                    help="send users back to http://localhost:<port>/callback after Swiggy sign-in. "
+                         "Swiggy allows that for any client; the public callback needs Swiggy to "
+                         "whitelist us first (Swiggy Builders Club). Works where localhost reaches "
+                         "this bridge: on this machine, or a Simulator on a Mac with an SSH tunnel.")
+    ap.add_argument("--public-url", default=None,
+                    help="where users reach this bridge, e.g. https://import.cravecircle.cc/swiggy "
+                         "(Swiggy sends them back to <public-url>/callback)")
     args = ap.parse_args()
-    PORT, REDIRECT_URI = args.port, f"http://localhost:{args.port}/callback"
+    PORT = args.port
+    base_url = f"http://localhost:{PORT}" if args.signin_via_localhost or not args.public_url else args.public_url
+    REDIRECT_URI = base_url.rstrip("/") + "/callback"
     key = os.environ.get("BRIDGE_KEY", "").strip()
     Handler.bridge = Bridge(args.demo, args.lat, args.lng, key)
     server = ThreadingHTTPServer((args.host, PORT), Handler)
-    mode = "DEMO ONLY" if args.demo else ("live (signed in)" if Handler.bridge.auth.signed_in() else
-                                         f"demo until you sign in at http://localhost:{PORT}/login")
+    mode = "DEMO ONLY" if args.demo else f"live, each user signs in (returns to {REDIRECT_URI})"
     _log(f"CraveCircle Swiggy bridge on {args.host}:{PORT} - {mode}" + (" - key required" if key else ""))
     try:
         server.serve_forever()
