@@ -18,9 +18,17 @@ struct InstamartCartSheet: View {
     let items: [SwiggyBridgeClient.WantedItem]
     /// Where the items came from, for the first step: "Your list" or "This recipe".
     var source = "Your list"
+    /// What's to buy right now, read again after "Add more items" puts something on the list.
+    var currentItems: (() -> [SwiggyBridgeClient.WantedItem])? = nil
     private let mode: ShopMode = ShopMode.saved ?? .value
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppEnvironment.self) private var environment
+    @State private var wanted: [SwiggyBridgeClient.WantedItem]?   // nil: still `items`
+    @State private var addingMore = false
+    @State private var newItem = ""
+    @State private var addedName: String?           // shown while the cart takes the new item
+    @FocusState private var addFieldFocused: Bool
     @State private var cart: SwiggyBridgeClient.InstamartCart?
     @State private var errorText: String?
     @State private var showSwiggyConnect = false
@@ -68,6 +76,17 @@ struct InstamartCartSheet: View {
             }
         }
         .task { await build() }
+        // Swiggy was busy and the background sync tried again on its own: show that cart.
+        .onChange(of: SwiggyCartSync.shared.phase) { _, phase in
+            let sync = SwiggyCartSync.shared
+            guard phase == .ready, sync.isReady(for: toBuy, mode: mode), let ready = sync.cart else { return }
+            withAnimation(AppMotion.smooth) {
+                cart = ready
+                errorText = nil
+                updateError = nil
+                loading = false
+            }
+        }
         .swiggyConnectSheet(isPresented: $showSwiggyConnect) { Task { await build() } }
     }
 
@@ -161,8 +180,8 @@ struct InstamartCartSheet: View {
             Text("Filling your cart…")
                 .font(AppFont.body(15, weight: .semibold))
                 .foregroundStyle(AppTheme.textPrimary)
-            Text(items.count == 1 ? "Finding it in stock near you, so you don't have to search."
-                                  : "Finding all \(items.count) ingredients in stock near you, so you don't have to search.")
+            Text(toBuy.count == 1 ? "Finding it in stock near you, so you don't have to search."
+                                  : "Finding all \(toBuy.count) ingredients in stock near you, so you don't have to search.")
                 .font(AppFont.body(13))
                 .foregroundStyle(AppTheme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -280,7 +299,61 @@ struct InstamartCartSheet: View {
                 lineRow(line, in: cart)
             }
 
-            Button { dismiss() } label: {
+            addMoreRow
+        }
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke(AppTheme.hairline, lineWidth: 1))
+    }
+
+    /// "Forgot something? Add more items" opens a field right here: what you type goes on your
+    /// grocery list and into this cart, without leaving the sheet.
+    @ViewBuilder
+    private var addMoreRow: some View {
+        if addingMore {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                HStack(spacing: AppSpacing.xs) {
+                    TextField("Add an item, like milk", text: $newItem)
+                        .font(AppFont.body(15))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($addFieldFocused)
+                        .onSubmit(addMore)
+                        .padding(.horizontal, AppSpacing.md)
+                        .frame(height: 44)
+                        .background(AppTheme.background, in: Capsule())
+                        .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+                    Button(action: addMore) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(AppTheme.onBrand)
+                            .frame(width: 44, height: 44)
+                            .background(AppTheme.brand, in: Circle())
+                    }
+                    .buttonStyle(PressableStyle())
+                    .disabled(newItem.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityLabel("Add to list and cart")
+                }
+                if let addedName {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text("Adding \(addedName) to your cart…")
+                    }
+                    .font(AppFont.body(12, weight: .semibold))
+                    .foregroundStyle(AppTheme.textSecondary)
+                } else {
+                    Text("It goes on your grocery list too.")
+                        .font(AppFont.body(12))
+                        .foregroundStyle(AppTheme.textTertiary)
+                }
+            }
+            .padding(AppSpacing.md)
+            .transition(.opacity)
+        } else {
+            Button {
+                withAnimation(AppMotion.snappy) { addingMore = true }
+                addFieldFocused = true
+            } label: {
                 (Text("Forgot something? ").foregroundStyle(AppTheme.textSecondary)
                     + Text("Add more items").foregroundStyle(AppTheme.textPrimary).bold())
                     .font(AppFont.body(14))
@@ -288,10 +361,29 @@ struct InstamartCartSheet: View {
                     .padding(.vertical, AppSpacing.md)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Goes back to your grocery list")
+            .accessibilityHint("Type an item to add it to your list and this cart")
         }
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card))
-        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke(AppTheme.hairline, lineWidth: 1))
+    }
+
+    private var toBuy: [SwiggyBridgeClient.WantedItem] { wanted ?? items }
+
+    private func addMore() {
+        let name = newItem.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        Haptics.tap()
+        environment.addCustomGroceryItem(name: name)
+        newItem = ""
+        // Same items the list now shows to buy; a dish-filtered cart keeps its dish and adds this.
+        var next = currentItems?() ?? toBuy
+        for extra in GrocerySort.cartItems([name]) where !next.contains(where: { $0.name == extra.name }) {
+            next.append(extra)
+        }
+        wanted = next
+        addedName = name
+        Task {
+            await build()
+            addedName = nil
+        }
     }
 
     private func lineRow(_ line: SwiggyBridgeClient.CartLine, in cart: SwiggyBridgeClient.InstamartCart) -> some View {
@@ -501,23 +593,24 @@ struct InstamartCartSheet: View {
     private func build() async {
         errorText = nil
         let sync = SwiggyCartSync.shared
-        if sync.isReady(for: items, mode: mode), let ready = sync.cart {
+        if sync.isReady(for: toBuy, mode: mode), let ready = sync.cart {
             cart = ready
             loading = false
             return
         }
-        loading = true
+        loading = cart == nil          // adding one more item keeps the cart on screen
         // A newer build (the list changed while we waited) cancels the one we joined: join again.
         for _ in 0..<3 {
             do {
-                cart = try await sync.cart(for: items, mode: mode)
+                cart = try await sync.cart(for: toBuy, mode: mode)
                 Haptics.success()
                 break
             } catch is CancellationError {
                 if Task.isCancelled { break }        // the sheet itself went away
                 continue
             } catch {
-                errorText = error.localizedDescription
+                // With a cart already on screen (adding one more item), keep it and say so below.
+                if cart == nil { errorText = error.localizedDescription } else { updateError = error.localizedDescription }
                 break
             }
         }

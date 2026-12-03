@@ -116,7 +116,7 @@ struct GroceryScreen: View {
             }
             .swiggyConnectSheet(isPresented: $showSwiggyConnect) { startOrder() }
             .sheet(item: $instamartNames) { order in
-                InstamartCartSheet(items: order.items, source: "Your list")
+                InstamartCartSheet(items: order.items, source: "Your list", currentItems: { toBuy })
             }
             .navigationTitle("Grocery")
             .navigationBarTitleDisplayMode(.inline)

@@ -49,12 +49,16 @@ import urllib.request
 from concurrent.futures import Future, ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import matcher  # noqa: E402  (next to this file)
+
 BASE = "https://mcp.swiggy.com"
 PORT = 8787
 REDIRECT_URI = f"http://localhost:{PORT}/callback"     # <public-url>/callback; set in main()
 STATE_DIR = os.path.expanduser("~/.cravecircle-swiggy")
 USERS_DIR = os.path.join(STATE_DIR, "users")           # one token file per user, named by key hash
 CLIENT_FILE = os.path.join(STATE_DIR, "client.json")
+SEARCH_FILE = os.path.join(STATE_DIR, "search-cache.json")
 APP_RETURN = "cravecircle://swiggy/connected"          # where the sign-in sheet hands back to the app
 MAX_ITEMS = 30                       # keep tool calls modest (Swiggy asks for reasonable volume)
 UA = "CraveCircle-Prototype-Bridge/0.1"
@@ -320,8 +324,11 @@ class _Limiter:
     queue is already longer than `max_wait`, the call is refused with "try later" instead of
     holding a request open for minutes."""
     lock = threading.Lock()
-    rate = 1.0                      # calls per second
-    MIN_RATE, MAX_RATE, STEP = 0.2, 3.0, 0.05
+    # Gentle on purpose: Swiggy's limit looks like a budget over a few minutes, not a per-second
+    # cap (two cold 26-item carts three minutes apart got a 429). Searches are cached, so only new
+    # items cost a call; the cart fills in the background, so a slower pace costs nobody a wait.
+    rate = 0.5                      # calls per second
+    MIN_RATE, MAX_RATE, STEP = 0.1, 1.0, 0.02
     next_slot = 0.0
 
     @classmethod
@@ -372,6 +379,7 @@ class MCPServer:
         try:
             status, resp_headers, text = _http_json("POST", self.url, payload, headers, timeout=20)
         except (urllib.error.URLError, TimeoutError, OSError) as e:
+            _log(f"Couldn't reach Swiggy: {type(e).__name__}: {getattr(e, 'reason', e)}")
             raise TryLater(f"Couldn't reach Swiggy ({type(e).__name__}). Trying again shortly.", 60)
         if status == 401 and retry_auth and self.auth.refresh():
             return self._post(payload, retry_auth=False)
@@ -537,18 +545,6 @@ def choose_pack(variations, need, cap=10):
     return best, count
 
 
-def _words(text):
-    """Lower-case words with a plural 's' dropped: 'Canned Tomatoes' -> ['canned', 'tomato']."""
-    out = []
-    for w in re.findall(r"[a-z]+", (text or "").lower()):
-        if w.endswith("oes"):
-            w = w[:-2]
-        elif w.endswith("s") and not w.endswith("ss") and len(w) > 3:
-            w = w[:-1]
-        out.append(w)
-    return out
-
-
 PREMIUM_WORDS = ("organic", "premium", "a2", "cold pressed", "cold-pressed", "extra virgin",
                  "artisanal", "imported", "farm fresh", "pure", "natural", "handpicked", "single origin")
 
@@ -567,30 +563,17 @@ def _quality(product):
 
 
 def best_match(products, query, need, mode="value"):
-    """The product, pack and count to buy for one ingredient.
-    1. Only in-stock products whose name contains the ingredient's main (last) word ('tomato' in
-       'san marzano tomato', 'dough' in 'Sourdough Pizza Base'); for 3+ word names, else the first
-       ('mozzarella fior di latte'). None in stock: not found, never a stand-in (a search for
-       ginger must not put onions in the cart).
-    2. Of those, the ones that share the most words with the ingredient.
-    3. mode "value": of those, the pack and count that covers `need` for the least money.
-       mode "quality": the best-quality product among them, then its pack that covers `need`.
+    """The product, pack and count to buy for one ingredient: the same food or nothing (see
+    matcher.py: every food word of the ingredient on the product, no other food on it, nothing
+    non-veg for a veg ingredient). Of the closest names, mode "value" takes the pack and count
+    that covers `need` for the least money; "quality" the best-quality product, then its pack.
     Returns (variation, count) or (None, 0)."""
-    q = _words(query)
-    if not q:
+    ing = query if isinstance(query, matcher.Ingredient) else matcher.Ingredient(query)
+    found = matcher.candidates(products, ing)
+    if not found:
         return None, 0
-    def name_of(p):
-        return " ".join(_words(p.get("displayName")))
-    in_stock = [p for p in products if p.get("inStock") and p.get("isAvail")
-                and any(v.get("isInStockAndAvailable") for v in p.get("variations") or [])]
-    stock = [p for p in in_stock if q[-1] in name_of(p)]
-    if not stock and len(q) >= 3:            # "mozzarella fior di latte": the first word is the food
-        stock = [p for p in in_stock if q[0] in name_of(p)]
-    if not stock:
-        return None, 0
-    score = {id(p): sum(w in name_of(p) for w in set(q)) for p in stock}
-    top = max(score.values())
-    best = [p for p in stock if score[id(p)] == top][:5]
+    top = found[0][0]
+    best = [p for score, p in found if score >= top - 1e-9][:5]
     if mode == "quality":
         best = [max(best, key=_quality)]
     return choose_pack([v for p in best for v in p.get("variations") or []], need)
@@ -662,6 +645,7 @@ class Swiggy:
             products = server.call("search_products", {"query": query, "addressId": self.address["id"]}).get("products", [])
             with self.search_lock:
                 self.searches[key] = (products, time.time())
+                self._save_searches()
             waiting.set_result(products)
             return products
         except BaseException as e:
@@ -671,9 +655,32 @@ class Swiggy:
             with self.search_lock:
                 self.inflight.pop(key, None)
 
+    @classmethod
+    def load_searches(cls):
+        """Recent searches survive a restart (a restart shouldn't cost a burst of Swiggy calls)."""
+        saved = _load(SEARCH_FILE) or {}
+        now = time.time()
+        for key, (products, at) in saved.items():
+            if now - at < cls.SEARCH_TTL and "|" in key:
+                address, query = key.split("|", 1)
+                cls.searches[(address, query)] = (products, at)
+
+    @classmethod
+    def _save_searches(cls):
+        """Called with search_lock held. Product listings only: no tokens, no user."""
+        now = time.time()
+        fresh = {f"{a}|{q}": v for (a, q), v in cls.searches.items() if now - v[1] < cls.SEARCH_TTL}
+        try:
+            _save_private(SEARCH_FILE, fresh)
+        except OSError as e:
+            _log(f"Couldn't save the search cache: {e}")
+
     def _match(self, name, need, mode="value"):
         """Pick what to buy for one ingredient. The search may be cached; the choice is local."""
-        return best_match(self._search(name), name, need, mode)
+        ing = matcher.Ingredient(name)
+        if not ing.food:                 # the cart is food only: not even searched
+            return None, 0
+        return best_match(self._search(ing.search), ing, need, mode)
 
     def instamart_cart(self, names, needs=None, mode="value"):
         """Search each name (paced by _Limiter, recent searches reused), pick the best-matching product and
@@ -991,6 +998,7 @@ class Handler(BaseHTTPRequestHandler):
             b.disconnect(user)                           # sign-in ran out and couldn't refresh
             return self._send(401, {"error": "Connect your Swiggy account again.", "code": "swiggy_not_connected"})
         except TryLater as e:
+            _log(f"Asked the app to try again in {e.wait:.0f} s: {e}")
             return self._send(503, {"error": str(e), "retryAfter": e.wait})
         except MCPError as e:
             _log(f"Swiggy error: {e}")
@@ -1043,6 +1051,7 @@ def main():
     base_url = f"http://localhost:{PORT}" if args.signin_via_localhost or not args.public_url else args.public_url
     REDIRECT_URI = base_url.rstrip("/") + "/callback"
     key = os.environ.get("BRIDGE_KEY", "").strip()
+    Swiggy.load_searches()
     Handler.bridge = Bridge(args.demo, args.lat, args.lng, key)
     server = ThreadingHTTPServer((args.host, PORT), Handler)
     mode = "DEMO ONLY" if args.demo else f"live, each user signs in (returns to {REDIRECT_URI})"
