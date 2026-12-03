@@ -768,13 +768,6 @@ struct RecipeDetailScreen: View {
 
                     Button {
                         Haptics.tap()
-                        showShareSheet = true
-                    } label: {
-                        Label("Share with Circle", systemImage: "paperplane")
-                    }
-
-                    Button {
-                        Haptics.tap()
                         showReportSheet = true
                     } label: {
                         Label("Report Issue", systemImage: "exclamationmark.triangle")
