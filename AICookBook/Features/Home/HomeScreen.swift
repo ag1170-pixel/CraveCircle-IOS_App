@@ -1489,7 +1489,7 @@ struct FreshCard: View {
                             .padding(8)
                     }
                 }
-                .overlay { CardLikeOverlay(recipeId: recipe.id, onSingleTap: onTap) }
+                .overlay { CardLikeOverlay(recipeId: recipe.id, onSingleTap: { environment.zoomNext(from: zoomID); onTap() }) }
                 .reportsCardFrame(id: "sugg-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
             Text(recipe.title)
                 .font(AppFont.body(15, weight: .bold))
@@ -1584,7 +1584,7 @@ struct LibraryCard: View {
                             .padding(8)
                     }
                 }
-                .overlay { CardLikeOverlay(recipeId: recipe.id, onSingleTap: onTap) }
+                .overlay { CardLikeOverlay(recipeId: recipe.id, onSingleTap: { environment.zoomNext(from: zoomID); onTap() }) }
                 .reportsCardFrame(id: "sugg-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
             Text(recipe.title)
                 .font(AppFont.body(15, weight: .bold))
@@ -1661,7 +1661,7 @@ struct SuggestedGridCard: View {
                             .padding(8)
                     }
                 }
-                .overlay { CardLikeOverlay(recipeId: recipe.id, onSingleTap: onTap) }
+                .overlay { CardLikeOverlay(recipeId: recipe.id, onSingleTap: { environment.zoomNext(from: zoomID); onTap() }) }
                 .reportsCardFrame(id: "sugg-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
             Text(recipe.title)
                 .font(AppFont.body(15, weight: .bold))
