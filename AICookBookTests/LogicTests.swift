@@ -52,6 +52,28 @@ final class IngredientScalerTests: XCTestCase {
         // 240ml doubled → 480ml
         XCTAssertTrue(IngredientScaler.scale(text: "240ml milk", from: 2, to: 4).contains("480"))
     }
+
+    func testWholeThingsStayWhole() {
+        // You can't buy 6 1/4 tomatoes.
+        XCTAssertEqual(IngredientScaler.scale(text: "5", from: 4, to: 5), "6")
+        XCTAssertEqual(IngredientScaler.scale(text: "18 whole cashews", from: 4, to: 5), "23 whole cashews")
+        XCTAssertEqual(IngredientScaler.scale(text: "1 onion", from: 4, to: 1), "1 onion")
+    }
+
+    func testMeasuredAmountsKeepFractions() {
+        XCTAssertEqual(IngredientScaler.scale(text: "1 tbsp oil", from: 4, to: 5), "1 1/4 tbsp oil")
+        XCTAssertEqual(IngredientScaler.scale(text: "2 cups", from: 4, to: 5), "2 1/2 cups")
+    }
+
+    func testSizeIsNotAnAmount() {
+        XCTAssertEqual(IngredientScaler.scale(text: "1-inch piece ginger", from: 4, to: 5), "1-inch piece ginger")
+        XCTAssertEqual(IngredientScaler.scale(text: "2 inch cinnamon", from: 2, to: 6), "2 inch cinnamon")
+    }
+
+    func testGroceryLineScalesTheAmountSide() {
+        XCTAssertEqual(IngredientListFormat.scaledLine("Ripe plum tomatoes — 5", from: 4, to: 5),
+                       "Ripe plum tomatoes — 6")
+    }
 }
 
 // MARK: - Direction output hygiene
