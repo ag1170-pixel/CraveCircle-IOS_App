@@ -322,7 +322,7 @@ struct RecipeDetailScreen: View {
             }
             Button("Back", role: .cancel) {}
         } message: {
-            Text("This removes it from your library. Other people’s recipes can’t be deleted.")
+            Text("This removes the recipe you imported from your library. You can't undo this.")
         }
         .onAppear {
             viewStartTime = Date()

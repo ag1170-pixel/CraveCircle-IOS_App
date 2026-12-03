@@ -203,7 +203,6 @@ def build_document():
         run.bold = True
         run.font.color.rgb = RGBColor(255, 255, 255)
     entries = [
-        ("Camera", "Optional hands-free cooking gesture frames are processed on device. CraveCircle does not record or transmit a camera video stream."),
         ("Microphone and speech", "Optional voice controls and supported on-device transcription are processed on device. CraveCircle does not create a voice recording library."),
         ("Photo library", "Used only for cooking media or a recipe photo you choose. A chosen recipe cover stays with that recipe; a processing-only video is not saved as a library item."),
     ]

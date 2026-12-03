@@ -1218,8 +1218,38 @@ final class MealCourseThaliTests: XCTestCase {
         XCTAssertEqual(MealCourse.classify(chaat), .starter)
     }
 
+    func testEveryCourseIsRightForALunchOrDinnerPlate() {
+        let expected: [(String, MealCourse?)] = [
+            ("Traditional Rasam", nil),                         // goes with rice, not a starter
+            ("Golden Brioche French Toast", nil),               // breakfast
+            ("Sourdough Avocado Toast with Poached Eggs", nil),
+            ("Baked Ham and Cheddar Omelet Roll", nil),
+            ("Fluffy Golden Buttermilk Pancakes", nil),
+            ("Roasted Red Pepper and Feta Hummus", nil),        // a dip, not a course
+            ("Classic Fresh Chunky Guacamole", nil),
+            ("Homestyle Golden Chicken Pot Pie", .main),        // savoury pie
+            ("Almost Apple Pie", .dessert),
+            ("Creamy Sour Cream Chicken Enchiladas", .main),
+            ("Creamy Chicken and Gnocchi Soup", .starter),
+            ("Savory Beef Udon Noodle Bowl", .main),
+            ("Spicy Paneer Tikka Wrap", .main),
+            ("Dhaba Style Palak Paneer", .main),
+            ("Creamy Fettuccine Alfredo", .main),
+            ("Royal Chicken Tikka Masala", .main),
+            ("Crispy Lace-Skirt Vegetable Gyoza", .starter),
+            ("Classic Creamy Garlic Caesar Salad", .starter),
+            ("Sweet Crepes with Fresh Strawberry Cream", .dessert),
+        ]
+        for (title, course) in expected {
+            XCTAssertEqual(MealCourse.classify(title: title, description: nil), course, title)
+        }
+        // A side by name stays off even when its description sounds like a soup.
+        XCTAssertNil(MealCourse.classify(title: "Traditional Rasam", description: "Tangy tamarind soup"))
+    }
+
     func testUnknownDishesStayOffThePlate() {
         XCTAssertNil(MealCourse.classify(recipe("x", "Fresh Fire-Roasted Restaurant Salsa")))
+        XCTAssertNil(MealCourse.classify(recipe("w", "Mystery Plate")))
         XCTAssertTrue(MealCourse.isIndianSweet(recipe("g", "Royal Cardamom Rose Gulab Jamun")))
         XCTAssertFalse(MealCourse.isIndianSweet(recipe("t", "Espresso Tiramisu")))
     }

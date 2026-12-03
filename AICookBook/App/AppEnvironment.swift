@@ -1302,10 +1302,12 @@ final class AppEnvironment {
         return recipe.ownerId == id
     }
 
-    /// Delete your own library reel. An admin can delete any recipe.
+    /// "Delete from Library" is only for a recipe you imported yourself (a reel from Instagram,
+    /// TikTok, YouTube or Facebook, a food-blog page, or another on-phone import). Published,
+    /// community and CraveCircle recipes can't be deleted from the app, not even by an admin:
+    /// you can only unsave or unlike them.
     func canDelete(_ recipe: Recipe) -> Bool {
-        if currentUser?.role == .admin { return true }
-        return isOwner(of: recipe)
+        isOwner(of: recipe) && recipe.staysOnThisPhone
     }
 
     /// Admin OR creator can publish. Prior build hard-coded this to admin only, so friends who

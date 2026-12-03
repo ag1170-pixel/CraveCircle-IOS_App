@@ -42,14 +42,29 @@ enum MealCourse: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    // Sweet breakfasts (pancake, waffle, crepe) are left out on purpose: "crepe" describes dosa.
+    /// Never on the plate: breakfast dishes, and sides or dips that aren't a course of their
+    /// own (rasam and sambar go with rice; salsa and hummus go with something else).
+    static let offPlateKeywords: [String] = [
+        "pancake", "waffle", "french toast", "avocado toast", "omelet", "omelette", "frittata",
+        "granola", "porridge", "oatmeal", "overnight oats", "smoothie", "acai", "açaí", "muffin",
+        "rasam", "sambar", "raita", "chutney", "pickle", "achar", "salsa", "dip", "hummus",
+        "guacamole", "tzatziki", "sauce", "dressing"
+    ]
+
     static let dessertKeywords: [String] = [
         "dessert", "cake", "cookie", "brownie", "tiramisu", "gulab jamun", "jamun",
         "kheer", "halwa", "rasmalai", "rasgulla", "jalebi", "ladoo", "laddu", "barfi",
         "payasam", "pudding", "mousse", "tart", "pie", "cheesecake", "gelato",
         "ice cream", "sorbet", "churro", "baklava", "truffle", "fudge", "macaron",
-        "pastry", "cupcake", "muffin", "lava cake", "acai", "souffle", "shrikhand",
-        "rabri", "sandesh", "phirni", "kulfi"
+        "pastry", "cupcake", "lava cake", "souffle", "soufflé", "shrikhand",
+        "rabri", "sandesh", "phirni", "kulfi", "snickerdoodle", "shortbread", "banana bread",
+        "sweet crepe", "crumble", "cobbler", "panna cotta", "creme brulee", "custard"
+    ]
+
+    /// A dessert word next to one of these is a savoury dish ("Chicken Pot Pie").
+    static let savouryKeywords: [String] = [
+        "chicken", "beef", "pork", "lamb", "mutton", "fish", "shrimp", "prawn", "ham", "bacon",
+        "turkey", "pot pie", "shepherd", "cottage pie", "quiche"
     ]
 
     static let mainKeywords: [String] = [
@@ -59,15 +74,20 @@ enum MealCourse: String, Codable, CaseIterable, Identifiable {
         "bibimbap", "udon", "ramen", "pho", "salmon", "steak", "roast", "stew",
         "casserole", "paella", "noodle", "fried rice", "stir fry", "pad krapow",
         "shakshuka", "bhature", "paratha", "uttapam", "chettinad", "makhani", "khichdi",
-        "thali", "sabzi"
+        "thali", "sabzi", "palak paneer", "kadai", "kadhai", "vindaloo", "nihari", "keema",
+        "enchilada", "quesadilla", "fajita", "carnitas", "teriyaki", "alfredo", "fettuccine",
+        "carbonara", "gnocchi", "macaroni", "mac and cheese", "chili", "ribs", "parmesan",
+        "parmigiana", "egg foo young", "pad thai", "pot pie", "pie", "wrap", "kathi roll", "bowl",
+        "sandwich", "meatball", "schnitzel", "kofta", "pot roast", "jambalaya", "gumbo"
     ]
 
     static let starterKeywords: [String] = [
         "starter", "appetizer", "chaat", "samosa", "pakora", "pakoda", "tikki",
-        "bhajji", "vada", "soup", "salad", "wing", "gyoza", "dumpling", "spring roll",
-        "summer roll", "roll", "skewer", "satay", "kebab", "tikka", "mezze",
-        "bruschetta", "crostini", "dip", "hummus", "guacamole", "nachos", "toast",
-        "fritter", "pani puri", "panipuri", "bhel", "momos", "dhokla", "wrap"
+        "bhajji", "bhaji", "vada", "soup", "chowder", "bisque", "salad", "wing", "gyoza",
+        "dumpling", "spring roll", "summer roll", "skewer", "satay", "kebab", "kabab", "tikka",
+        "mezze", "bruschetta", "crostini", "nachos", "fritter", "pani puri", "panipuri",
+        "golgappa", "bhel", "momos", "dhokla", "falafel", "spring rolls", "croquette",
+        "arancini", "ceviche", "tempura", "calamari", "papdi"
     ]
 
     /// Indian sweets. The cuisine check reads savoury words (masala, ghee, tandoori), so a
@@ -91,12 +111,28 @@ enum MealCourse: String, Codable, CaseIterable, Identifiable {
     /// The title decides first; the description only when the title has no course word.
     /// ("Samosa Chaat" stays a starter even if its description mentions masala.)
     static func classify(title: String, description: String?) -> MealCourse? {
-        course(wordMatcher(title: title, description: nil))
-            ?? description.flatMap { course(wordMatcher(title: $0, description: nil)) }
+        let inTitle = wordMatcher(title: title, description: nil)
+        // A breakfast or a side by its name stays off the plate, whatever the description says.
+        if offPlateKeywords.contains(where: inTitle) { return nil }
+        if let c = course(inTitle) { return c }
+        guard let description else { return nil }
+        let inDescription = wordMatcher(title: description, description: nil)
+        if offPlateKeywords.contains(where: inDescription) && !mainKeywords.contains(where: inDescription) {
+            return nil
+        }
+        return course(inDescription)
     }
 
+    /// Soups and salads are starters even with a main word in them ("Chicken and Gnocchi Soup"),
+    /// unless they're a meal in a bowl (ramen, pho, laksa).
+    static let soupOrSalad: [String] = ["soup", "chowder", "bisque", "salad"]
+    static let mealSoups: [String] = ["ramen", "pho", "laksa"]
+
+    /// Dessert words win unless the dish is savoury; then soups and salads; then main words
+    /// ("Chicken Tikka Masala" is a main, not a tikka starter); then starter words.
     private static func course(_ has: (String) -> Bool) -> MealCourse? {
-        if dessertKeywords.contains(where: has) { return .dessert }
+        if dessertKeywords.contains(where: has) && !savouryKeywords.contains(where: has) { return .dessert }
+        if soupOrSalad.contains(where: has) && !mealSoups.contains(where: has) { return .starter }
         if mainKeywords.contains(where: has) { return .main }
         if starterKeywords.contains(where: has) { return .starter }
         return nil
