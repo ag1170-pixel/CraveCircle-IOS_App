@@ -104,7 +104,7 @@ struct GroceryScreen: View {
             .scrollDisabled(catHeld)          // don't let the page scroll (and cancel the drag) while held
             .preference(key: TabSwipeLockKey.self, value: catHeld)   // dragging the cat never flips tabs
             .sheet(item: $instamartNames) { order in
-                InstamartCartSheet(items: order.items)
+                InstamartCartSheet(items: order.items, source: "Your list")
             }
             .navigationTitle("Grocery")
             .navigationBarTitleDisplayMode(.inline)
@@ -203,14 +203,7 @@ struct GroceryScreen: View {
     /// recipes need, merged across recipes: "2 tbsp olive oil" + "1 tbsp olive oil" -> one
     /// "olive oil", needing "3 tbsp".
     private var toBuy: [SwiggyBridgeClient.WantedItem] {
-        let unchecked = shownItems.filter { !$0.checked }
-        var seen = Set<String>()
-        return GrocerySort.merged(unchecked).compactMap { row in
-            guard let name = SwiggyBridgeClient.searchTerm(for: GrocerySort.mergeKey(row.items[0].ingredientName)),
-                  seen.insert(name).inserted else { return nil }
-            let need = GrocerySort.combinedAmount(row.items.map { IngredientListFormat.displayParts($0.ingredientName).amount })
-            return SwiggyBridgeClient.WantedItem(name: name, need: need.isEmpty ? nil : need)
-        }
+        GrocerySort.cartItems(shownItems.filter { !$0.checked }.map(\.ingredientName))
     }
 
     private var toBuyNames: [String] { toBuy.map(\.name) }
@@ -236,7 +229,7 @@ struct GroceryScreen: View {
                         .font(AppFont.body(16, weight: .bold))
                         .foregroundStyle(AppTheme.textPrimary)
                         .contentTransition(.numericText())
-                    Text("We fill the cart. You just pay.")
+                    Text("We fill your cart. You just check out.")
                         .font(AppFont.body(13))
                         .foregroundStyle(AppTheme.textSecondary)
                 }
@@ -269,7 +262,7 @@ struct GroceryScreen: View {
         .buttonStyle(PressableStyle())
         .animation(AppMotion.snappy, value: count)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(headline). We fill the cart, you just pay.")
+        .accessibilityLabel("\(headline). We fill your cart, you just check out.")
         .accessibilityHint("Opens a cart with the items you haven't checked off")
     }
 

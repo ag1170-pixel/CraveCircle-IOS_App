@@ -324,7 +324,7 @@ def _number(text):
 
 
 def _base_amount(text):
-    """'300g' -> 300, '1.5 kg' -> 1500, '2 x 200 ml' -> 400, '1/2 cup' -> 120.
+    """'300g' -> 300, '1.5 kg' -> 1500, '2 x 200 ml' -> 400, '200 g x 2' -> 400, '1/2 cup' -> 120.
     None when it isn't a weight or volume ('5', '3 cloves', '1 medium')."""
     if not isinstance(text, str) or not text.strip():
         return None
@@ -332,6 +332,9 @@ def _base_amount(text):
     m = re.search(_NUMBER + r"\s*x\s*" + _NUMBER + r"\s*([a-z]+)", t)
     if m and m.group(3) in _UNITS:
         return _number(m.group(1)) * _number(m.group(2)) * _UNITS[m.group(3)]
+    m = re.search(_NUMBER + r"\s*([a-z]+)\s*x\s*" + _NUMBER + r"\b", t)      # Instamart: "200 g x 2"
+    if m and m.group(2) in _UNITS:
+        return _number(m.group(1)) * _UNITS[m.group(2)] * _number(m.group(3))
     for m in re.finditer(_NUMBER + r"\s*([a-z]+)\b", t):
         if m.group(2) in _UNITS:
             value = _number(m.group(1))

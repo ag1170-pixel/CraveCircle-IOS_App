@@ -5,7 +5,8 @@
 //  "Order on Instamart": turns the unchecked grocery list into a real Swiggy Instamart cart via
 //  the Swiggy MCP bridge (search_products -> update_cart -> get_cart). Laid out like Swiggy's
 //  own cart: address, savings, delivery time, items with -/+ steppers, bill details, and
-//  "Pay on Swiggy", which plays the edge glow and opens the same cart in the Swiggy app.
+//  "Open Swiggy cart", which plays the edge glow and opens that cart in the Swiggy app, where
+//  the user checks out and pays. CraveCircle fills the cart; it never takes the payment.
 //  Only what Swiggy MCP returns is shown: no invented coupons, tips or fees.
 //
 
@@ -15,6 +16,8 @@ struct InstamartCartSheet: View {
     /// Clean product names to search (e.g. "olive oil", not "2 tbsp extra virgin olive oil"),
     /// each with how much the recipe needs.
     let items: [SwiggyBridgeClient.WantedItem]
+    /// Where the items came from, for the first step: "Your list" or "This recipe".
+    var source = "Your list"
 
     @Environment(\.dismiss) private var dismiss
     @State private var cart: SwiggyBridgeClient.InstamartCart?
@@ -71,7 +74,7 @@ struct InstamartCartSheet: View {
         VStack(spacing: 1) {
             HStack(spacing: 5) {            // not a Label: toolbars show a Label as its icon only
                 Image(systemName: "house.fill").font(.system(size: 12, weight: .bold))
-                Text("Your basket")
+                Text("Your cart")
             }
             .font(AppFont.body(14, weight: .bold))
             .foregroundStyle(AppTheme.textPrimary)
@@ -96,18 +99,19 @@ struct InstamartCartSheet: View {
             .background(Self.savingsGreen.opacity(0.14))
     }
 
-    /// The whole idea in one row: your list became a basket; Swiggy already has it; you pay there.
+    /// The whole idea in one row: your list went into your Swiggy cart; you check out in Swiggy.
+    /// CraveCircle never takes the payment.
     private var handoffSteps: some View {
         HStack(spacing: 6) {
-            step("Your list", done: true)
+            step(source, done: true)
             stepJoin
-            step("Basket filled", done: true)
+            step("Added to cart", done: true)
             stepJoin
-            step("Pay on Swiggy", number: 3)
+            step("Check out in Swiggy", number: 3)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Your list is done. Basket filled. Next, pay on Swiggy.")
+        .accessibilityLabel("\(source) is in your cart. Next, check out in Swiggy.")
     }
 
     private func step(_ title: String, done: Bool = false, number: Int = 0) -> some View {
@@ -139,7 +143,7 @@ struct InstamartCartSheet: View {
     private var loadingState: some View {
         VStack(spacing: AppSpacing.sm) {
             ProgressView()
-            Text("Filling your basket…")
+            Text("Filling your cart…")
                 .font(AppFont.body(15, weight: .semibold))
                 .foregroundStyle(AppTheme.textPrimary)
             Text(items.count == 1 ? "Finding it in stock near you, so you don't have to search."
@@ -413,6 +417,10 @@ struct InstamartCartSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             payRow(cart, viewBill: viewBill)
+            Text("You check out and pay in Swiggy. CraveCircle never sees your payment.")
+                .font(AppFont.body(11))
+                .foregroundStyle(AppTheme.textTertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, AppSpacing.md)
         .padding(.top, AppSpacing.sm)
@@ -434,7 +442,7 @@ struct InstamartCartSheet: View {
                 Task { await proceedToPay() }
             } label: {
                 HStack(spacing: 6) {
-                    Text("Pay on Swiggy")
+                    Text("Open Swiggy cart")
                     Image(systemName: "arrow.up.right")
                         .font(.system(size: 13, weight: .heavy))
                 }
@@ -447,7 +455,7 @@ struct InstamartCartSheet: View {
             .buttonStyle(PressableStyle())
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { payButtonFrame = $0 }
             .disabled(handingOff || updatingLine != nil)
-            .accessibilityHint("Opens Swiggy with every item already in your cart, ready to pay")
+            .accessibilityHint("Opens your Swiggy cart. You check out and pay in Swiggy.")
         }
     }
 

@@ -67,6 +67,7 @@ struct RecipeDetailScreen: View {
     @State private var showCustomizationMenu = false
     @State private var showScaleRecipeSheet = false
     @State private var showAddToGrocerySheet = false
+    @State private var swiggyCartItems: SwiggyCartRequest? = nil   // set -> Swiggy cart sheet opens
     @State private var viewStartTime: Date? = nil
     @State private var galleryIndex = 0
     @State private var galleryFrame: CGRect = .zero   // hero gallery's rect (in "detail" space)
@@ -297,6 +298,9 @@ struct RecipeDetailScreen: View {
             ScaleRecipeSheet(recipe: recipe, servings: $servings)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $swiggyCartItems) { request in
+            InstamartCartSheet(items: request.items, source: "This recipe")
         }
         .sheet(isPresented: $showAddToGrocerySheet) {
             AddToGrocerySheet(
@@ -709,6 +713,17 @@ struct RecipeDetailScreen: View {
                         environment.requestTabSwitch(.groceries)
                     } label: {
                         Label("Grocery List", systemImage: "basket")
+                    }
+
+                    // Straight to a Swiggy cart with this recipe's ingredients, at the servings shown.
+                    Button {
+                        Haptics.tap()
+                        let base = recipe.servings ?? 2
+                        let lines = recipe.ingredients.flatMap(\.items)
+                            .map { IngredientListFormat.scaledLine($0, from: base, to: servings) }
+                        swiggyCartItems = SwiggyCartRequest(items: GrocerySort.cartItems(lines))
+                    } label: {
+                        Label("Add to Swiggy Cart", systemImage: "cart.badge.plus")
                     }
 
                     Button {
@@ -1614,4 +1629,10 @@ struct RecipeDetailPager: View {
 #Preview {
     RecipeDetailScreen(recipe: Recipe.placeholderRecipes[0])
         .environment(AppEnvironment())
+}
+
+/// The ingredients a recipe's "Add to Swiggy Cart" sends to the cart sheet.
+struct SwiggyCartRequest: Identifiable {
+    let id = UUID()
+    let items: [SwiggyBridgeClient.WantedItem]
 }

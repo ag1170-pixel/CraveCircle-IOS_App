@@ -95,6 +95,23 @@ enum GrocerySort {
         item.recipeName ?? handAddedLabel
     }
 
+    /// Ingredient lines ("2 tbsp olive oil", "1 tbsp olive oil", "1-inch adrak piece") as things to
+    /// put in a Swiggy cart: one clean search name each, with the amount the recipes need added up.
+    /// Used by the grocery list and by a recipe's "Add to Swiggy cart", so both build the same cart.
+    static func cartItems(_ lines: [String]) -> [SwiggyBridgeClient.WantedItem] {
+        var order: [String] = []
+        var amounts: [String: [String]] = [:]
+        for line in lines {
+            guard let name = SwiggyBridgeClient.searchTerm(for: mergeKey(line)) else { continue }
+            if amounts[name] == nil { order.append(name) }
+            amounts[name, default: []].append(IngredientListFormat.displayParts(line).amount)
+        }
+        return order.map { name in
+            let need = combinedAmount(amounts[name] ?? [])
+            return SwiggyBridgeClient.WantedItem(name: name, need: need.isEmpty ? nil : need)
+        }
+    }
+
     /// A dish title short enough for a chip or a list header: "Restaurant Style Paneer Butter
     /// Masala (Easy)" -> "Paneer Butter Masala". Drops marketing words, bracketed notes and
     /// "| subtitle" tails; keeps the original if nothing would be left. Display only: the full

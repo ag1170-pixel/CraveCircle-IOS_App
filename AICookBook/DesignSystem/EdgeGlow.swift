@@ -3,7 +3,7 @@
 //  CraveCircle (AICookBook)
 //
 //  A neon glow that runs around the edge of the screen, like the iOS 18 Siri glow. Played when
-//  the user hands a cart to Swiggy ("Pay on Swiggy"). It sits in its own see-through window
+//  the user hands a cart to Swiggy ("Open Swiggy cart"). It sits in its own see-through window
 //  above everything (sheets included), so it hugs the real screen corners and never takes a tap.
 //  Given the tapped button's frame, the button glows first, then the ring grows to the edges.
 //  With Reduce Motion on, it does not grow or spin: it only fades in and out at the edges.
