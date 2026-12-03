@@ -921,6 +921,11 @@ struct HomeScreen: View {
             if !circle.isEmpty {
                 circleRow(circle)
             }
+            // The next dishes after the Circle row, so nothing shows twice.
+            let community = Array(circle.dropFirst(Self.railLimit).prefix(4))
+            if community.count >= 2 {
+                communityGrid(community)
+            }
         }
     }
 
@@ -1181,11 +1186,11 @@ struct HomeScreen: View {
 
     // MARK: From your Circle (photo cards)
 
-    /// "Fresh in your Circle" and "From the community" in one rail.
+    /// Other people's recipes, people you follow first.
     private func circleRow(_ recipes: [Recipe]) -> some View {
         let shown = Array(recipes.prefix(Self.railLimit))
         return VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            sectionHeader("From your Circle") { showCommunity = true }
+            sectionHeader("From your Circle") { openList("From your Circle", recipes) }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: AppSpacing.md) {
                     ForEach(shown) { recipe in
@@ -1199,6 +1204,35 @@ struct HomeScreen: View {
             .background(GeometryReader { geo in
                 Color.clear.preference(key: HorizontalScrollFrameKey.self, value: [geo.frame(in: .global)])
             })
+        }
+    }
+
+    // MARK: From the community (2 × 2)
+
+    private func communityGrid(_ recipes: [Recipe]) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            sectionHeader("From the community") { showCommunity = true }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: AppSpacing.md, alignment: .top),
+                                GridItem(.flexible(), spacing: AppSpacing.md, alignment: .top)], spacing: AppSpacing.md) {
+                ForEach(recipes) { recipe in
+                    SuggestedGridCard(recipe: recipe, zoomID: "comm-\(recipe.id)") { environment.selectRecipe(recipe, in: recipes) }
+                        .reportsCardFrame(id: "comm-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
+                }
+            }
+            .padding(.horizontal, AppSpacing.md)
+            Button {
+                Haptics.tap(); showCommunity = true
+            } label: {
+                Text("See all recipes")
+                    .font(AppFont.body(15, weight: .bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .padding(.horizontal, 22)
+                    .frame(height: 44)
+                    .background(AppTheme.accentSoft, in: Capsule())
+            }
+            .buttonStyle(PressableStyle())
+            .frame(maxWidth: .infinity)
+            .padding(.top, AppSpacing.xs)
         }
     }
 
