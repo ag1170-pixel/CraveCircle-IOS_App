@@ -89,7 +89,6 @@ struct GroceryScreen: View {
                     } else {
                         sortBar
                         if groups.count > 1 { dishFilter }   // filter by recipe in BOTH modes
-                        if !servingsTargets.isEmpty { servingsCard }
                         if !toBuyNames.isEmpty { orderCard }
                         checklist
                     }
@@ -239,16 +238,21 @@ struct GroceryScreen: View {
         let count = toBuyNames.count
         let headline = count == 1 ? "Get it in minutes"
             : selectedDish == nil ? "Get all \(count) items in minutes" : "Get these \(count) items in minutes"
-        return Button {
-            Haptics.tap()
-            startOrder()
-        } label: {
-            HStack(spacing: AppSpacing.sm) {
+        return HStack(spacing: AppSpacing.sm) {
+            if servingsTargets.isEmpty {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(AppTheme.brand)
                     .frame(width: 40, height: 40)
                     .background(AppTheme.brand.opacity(0.16), in: Circle())
+            } else {
+                servingsMenu
+            }
+            Button {
+                Haptics.tap()
+                startOrder()
+            } label: {
+            HStack(spacing: AppSpacing.sm) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(headline)
                         .font(AppFont.body(16, weight: .bold))
@@ -284,23 +288,25 @@ struct GroceryScreen: View {
                 .padding(.vertical, 9)
                 .background(AppTheme.brand, in: Capsule())
             }
-            .padding(.horizontal, AppSpacing.sm)
-            .padding(.vertical, AppSpacing.sm)
-            .background(
-                LinearGradient(colors: [AppTheme.brand.opacity(0.14), AppTheme.surface],
-                               startPoint: .leading, endPoint: .trailing),
-                in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
-                    .stroke(AppTheme.brand.opacity(0.35), lineWidth: 1)
-            )
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(headline). We fill your cart, you just check out.")
+            .accessibilityHint("Opens a cart with the items you haven't checked off")
         }
-        .buttonStyle(PressableStyle())
+        .padding(.horizontal, AppSpacing.sm)
+        .padding(.vertical, AppSpacing.sm)
+        .background(
+            LinearGradient(colors: [AppTheme.brand.opacity(0.14), AppTheme.surface],
+                           startPoint: .leading, endPoint: .trailing),
+            in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+                .stroke(AppTheme.brand.opacity(0.35), lineWidth: 1)
+        )
         .animation(AppMotion.snappy, value: count)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(headline). We fill your cart, you just check out.")
-        .accessibilityHint("Opens a cart with the items you haven't checked off")
     }
 
     // MARK: Header + progress ring
@@ -452,10 +458,6 @@ struct GroceryScreen: View {
                     .accessibilityLabel(title)
                 Spacer(minLength: 8)
                 Text("\(items.filter { !$0.checked }.count)/\(items.count)")
-                // With every dish showing, each one can be cooked for a different number of people.
-                if selectedDish == nil, servingsTargets.count > 1, let recipe = recipe(named: title) {
-                    headerStepper(recipe)
-                }
             }
         }
     }
@@ -484,18 +486,8 @@ struct GroceryScreen: View {
         return counts.count == 1 ? counts.first : nil
     }
 
-    /// Where + and - start from when the dishes differ: the count most of them use.
-    private var baseServings: Int {
-        if let shared = sharedServings { return shared }
-        let counts = servingsTargets.map(servings(of:))
-        let tally = Dictionary(counts.map { ($0, 1) }, uniquingKeysWith: +)
-        return tally.max { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }?.key ?? 2
-    }
-
-    private static let servingsRange = 1...30
-
     private func setServings(_ count: Int, for recipes: [Recipe]) {
-        let clamped = min(max(count, Self.servingsRange.lowerBound), Self.servingsRange.upperBound)
+        let clamped = max(1, count)
         Haptics.select()
         withAnimation(AppMotion.snappy) {
             for recipe in recipes where servings(of: recipe) != clamped {
@@ -504,97 +496,40 @@ struct GroceryScreen: View {
         }
     }
 
-    private var servingsCard: some View {
+    /// Cooking-for menu: sits where the order card's icon was, so it costs no extra space.
+    /// Focus a dish chip to set just that dish; on All it sets every dish.
+    private var servingsMenu: some View {
         let targets = servingsTargets
         let shared = sharedServings
-        let base = baseServings
-        let title: String = {
-            guard let shared else { return "Different for each dish" }
-            return shared == 1 ? "1 person" : "\(shared) people"
-        }()
-        let note = shared == nil ? "+ or - sets every dish the same." : "Amounts and cart follow."
-        return HStack(spacing: AppSpacing.sm) {
-            Image(systemName: "person.2.fill")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(AppTheme.accentInk)
-                .frame(width: 40, height: 40)
-                .background(AppTheme.accentSoft, in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Cooking for")
-                    .font(AppFont.body(13))
-                    .foregroundStyle(AppTheme.textSecondary)
-                Text(title)
-                    .font(AppFont.body(16, weight: .bold))
-                    .foregroundStyle(AppTheme.textPrimary)
+        let options = Array(1...12) + (shared.map { $0 > 12 ? [$0] : [] } ?? [])
+        let scope = targets.count == 1 ? GrocerySort.shortDishName(targets[0].title) : "every dish"
+        return Menu {
+            Section(targets.count == 1 ? "Cooking \(scope) for" : "Cooking every dish for") {
+            Picker("Cooking for", selection: Binding(
+                get: { shared ?? 0 },
+                set: { setServings($0, for: targets) })) {
+                ForEach(options, id: \.self) { n in
+                    Text(n == 1 ? "1 person" : "\(n) people").tag(n)
+                }
+            }
+            .pickerStyle(.inline)
+            }
+        } label: {
+            VStack(spacing: 0) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text(shared.map(String.init) ?? "Mix")
+                    .font(AppFont.body(shared == nil ? 11 : 15, weight: .bold))
+                    .monospacedDigit()
                     .contentTransition(.numericText(value: Double(shared ?? 0)))
-                Text(note)
-                    .font(AppFont.body(12))
-                    .foregroundStyle(AppTheme.textTertiary)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.85)
-            Spacer(minLength: 4)
-            HStack(spacing: 8) {
-                stepButton("minus", enabled: base > Self.servingsRange.lowerBound,
-                           label: "One fewer person") {
-                    setServings(base - 1, for: targets)
-                }
-                stepButton("plus", enabled: base < Self.servingsRange.upperBound,
-                           label: "One more person") {
-                    setServings(base + 1, for: targets)
-                }
-            }
+            .foregroundStyle(AppTheme.brand)
+            .frame(width: 40, height: 40)
+            .background(AppTheme.brand.opacity(0.16), in: Circle())
         }
-        .padding(AppSpacing.sm)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
-                .stroke(AppTheme.hairline, lineWidth: 1)
-        )
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Cooking for \(title)")
-    }
-
-    private func stepButton(_ symbol: String, enabled: Bool, label: String,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(enabled ? AppTheme.accentInk : AppTheme.textTertiary)
-                .frame(width: 36, height: 36)
-                .background(AppTheme.accentSoft, in: Circle())
-        }
-        .buttonStyle(PressableStyle())
-        .disabled(!enabled)
-        .accessibilityLabel(label)
-    }
-
-    /// Small "- 4 +" next to a dish's name, for a different count per dish.
-    private func headerStepper(_ recipe: Recipe) -> some View {
-        let count = servings(of: recipe)
-        return HStack(spacing: 2) {
-            Button { setServings(count - 1, for: [recipe]) } label: {
-                Image(systemName: "minus").frame(width: 26, height: 26).contentShape(Rectangle())
-            }
-            .disabled(count <= Self.servingsRange.lowerBound)
-            .accessibilityLabel("One fewer person for \(recipe.title)")
-            Label("\(count)", systemImage: "person.fill")
-                .labelStyle(.titleAndIcon)
-                .monospacedDigit()
-                .contentTransition(.numericText(value: Double(count)))
-                .accessibilityLabel("\(recipe.title) serves \(count)")
-            Button { setServings(count + 1, for: [recipe]) } label: {
-                Image(systemName: "plus").frame(width: 26, height: 26).contentShape(Rectangle())
-            }
-            .disabled(count >= Self.servingsRange.upperBound)
-            .accessibilityLabel("One more person for \(recipe.title)")
-        }
-        .font(.system(size: 12, weight: .bold))
-        .foregroundStyle(AppTheme.accentInk)
-        .buttonStyle(.borderless)
-        .padding(.horizontal, 4)
-        .background(AppTheme.accentSoft, in: Capsule())
-        .textCase(nil)
+        .menuOrder(.fixed)
+        .accessibilityLabel(shared.map { "Cooking for \($0), \(scope)" } ?? "Cooking for, different per dish")
+        .accessibilityHint("Changes amounts and your cart")
     }
 
     private func groceryRow(_ item: GroceryItem, showRecipe: Bool) -> some View {
