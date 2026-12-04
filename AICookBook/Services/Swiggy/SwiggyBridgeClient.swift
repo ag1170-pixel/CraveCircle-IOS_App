@@ -188,14 +188,18 @@ enum SwiggyBridgeClient {
     struct WantedItem: Hashable {
         let name: String
         let need: String?
+        /// How many people the dish is for, when its recipe gives no amount for this food. The
+        /// bridge turns it into a typical amount, so more people means more packs.
+        var people: Int? = nil
     }
 
     /// Builds a real Instamart cart in the user's Swiggy account. The bridge picks the pack and
     /// count that covers each `need` when it can read both amounts.
     static func instamartCart(for items: [WantedItem], mode: ShopMode = .value) async throws -> InstamartCart {
-        let body: [[String: String]] = items.map { item in
-            var entry = ["name": item.name]
+        let body: [[String: Any]] = items.map { item in
+            var entry: [String: Any] = ["name": item.name]
             if let need = item.need, !need.isEmpty { entry["need"] = need }
+            if let people = item.people, people > 0 { entry["people"] = people }
             return entry
         }
         return try await post("instamart/cart", body: ["items": body, "mode": mode.rawValue])

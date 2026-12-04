@@ -51,6 +51,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import amounts  # noqa: E402  (next to this file)
 import matcher  # noqa: E402  (next to this file)
 
 BASE = "https://mcp.swiggy.com"
@@ -595,17 +596,46 @@ def _merge_same_food(names, needs):
 
 def _add_amounts(amounts):
     """'1/4 cup' + '1 cup' -> '300 g' (spoons and cups count 1 ml as about 1 g). Amounts that
-    aren't weights or volumes are kept side by side ('2 + 3 cloves')."""
+    aren't weights or volumes are kept side by side ('2 + 3 cloves'). An estimate in the sum
+    keeps the word "about"."""
     if len(amounts) == 1:
         return amounts[0]
     values = [_base_amount(a) for a in amounts]
     if all(values):
-        return f"{round(sum(values))} g"
+        about = "about " if any(a.lower().startswith("about") for a in amounts) else ""
+        return f"{about}{round(sum(values))} g"
     seen = []
     for a in amounts:
         if a.lower() not in (s.lower() for s in seen):
             seen.append(a)
     return " + ".join(seen)
+
+
+def estimate_need(name, need, people=None):
+    """What one food needs, as text the pack chooser can read, so the cart grows with the people:
+    - a weight or volume ("300g", "1 cup") stays as the recipe wrote it;
+    - a count becomes grams ("4 tomatoes" -> "about 400 g", "3 cloves" garlic -> "about 15 g");
+    - a dish with no amount for it ("tomato", for 6 people) gets a typical amount per person
+      ("about 360 g"), for everyday foods only (see amounts.py).
+    Anything else comes back unchanged, and the cart takes one pack, as before."""
+    total, estimated = 0.0, False
+    if need:
+        for part in need.split(" + "):
+            grams = _base_amount(part)
+            if grams is None:
+                grams = amounts.count_grams(name, part, _number)
+                if grams is None:
+                    return need
+                estimated = True
+            total += grams
+    if people:
+        per = amounts.per_person_grams(name)
+        if per:
+            total += per * people
+            estimated = True
+    if not total or not estimated:
+        return need
+    return f"about {round(total)} g"
 
 
 def _base_amount(text):
@@ -653,16 +683,25 @@ def _offer_price(variation):
         return None
 
 
-def choose_pack(variations, need, cap=10):
+def choose_pack(variations, need, cap=10, piece=None):
     """Pick the in-stock variation and count that covers `need` for the least money, with the
-    least left over on a tie. Without a readable need or pack size: the first in-stock one, x1."""
+    least left over on a tie. A pack sold by count ("6 pcs") counts as pieces x `piece` grams.
+    Without a readable need or pack size: the smallest in-stock pack, x1."""
     stock = [v for v in variations if v.get("isInStockAndAvailable")]
     if not stock:
         return None, 0
     wanted = _base_amount(need)
+
+    def size_of(v):
+        size = _pack_size(v)
+        if size is None and piece:
+            pieces = amounts.pack_pieces(v)
+            size = pieces * piece if pieces else None
+        return size
+
     options = []
     for v in stock:
-        size = _pack_size(v)
+        size = size_of(v)
         if not wanted or not size:
             continue
         count = min(cap, max(1, math.ceil(wanted / size - 1e-9)))
@@ -707,7 +746,8 @@ def best_match(products, query, need, mode="value"):
     best = [p for score, p in found if score >= top - 1e-9][:5]
     if mode == "quality":
         best = [max(best, key=_quality)]
-    return choose_pack([v for p in best for v in p.get("variations") or []], need)
+    return choose_pack([v for p in best for v in p.get("variations") or []], need,
+                       piece=amounts.piece_grams(ing.search))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -825,10 +865,13 @@ class Swiggy:
             return None, 0
         return best_match(self._search(ing.search), ing, need, mode)
 
-    def instamart_cart(self, names, needs=None, mode="value"):
+    def instamart_cart(self, names, needs=None, mode="value", people=None):
         """Search each name (paced by _Limiter, recent searches reused), pick the best-matching product and
-        the pack and count that covers what the recipe needs, then set the cart in one update."""
-        names, needs = _merge_same_food(names, needs or {})
+        the pack and count that covers what the recipe needs, then set the cart in one update.
+        `people`: for a food the recipe gives no amount for, how many people it is cooked for."""
+        needs, people = needs or {}, people or {}
+        estimated = {n: estimate_need(n, needs.get(n), people.get(n)) for n in names}
+        names, needs = _merge_same_food(names, {n: v for n, v in estimated.items() if v})
         with self.state_lock:
             if not self.address or time.time() - self.address_at > self.ADDRESS_TTL:
                 self.address = self._address(self.im)
@@ -1125,19 +1168,23 @@ class Handler(BaseHTTPRequestHandler):
         calls_before = calls.total if calls else 0
         try:
             if path == "/instamart/cart":
-                # Items are names ("ginger") or {"name": "ginger", "need": "100g"}.
-                needs = {}
+                # Items are names ("ginger") or {"name": "ginger", "need": "100g", "people": 4};
+                # "people" is how many the dish is for, when the recipe gives no amount.
+                needs, people = {}, {}
                 for entry in body.get("items", []):
                     name, need = (entry, None) if isinstance(entry, str) else \
                         ((entry.get("name"), entry.get("need")) if isinstance(entry, dict) else (None, None))
                     if isinstance(name, str) and name.strip() and name.strip() not in needs:
                         needs[name.strip()] = need.strip() if isinstance(need, str) and need.strip() else None
+                        persons = entry.get("people") if isinstance(entry, dict) else None
+                        if isinstance(persons, int) and not isinstance(persons, bool) and 0 < persons <= 100:
+                            people[name.strip()] = persons
                 names = list(needs)                             # de-duplicated, in order
                 if not names:
                     return self._send(400, {"error": "No items."})
                 _log(f"Instamart cart for {len(names)} item(s), {body.get('mode') or 'value'}, user {user[:8] if user else '-'} [{'live' if live else 'demo'}]")
                 mode = "quality" if body.get("mode") == "quality" else "value"     # "value" = lowest price
-                return self._send(200, sw.instamart_cart(names, needs, mode) if live else b.demo.build(names, needs))
+                return self._send(200, sw.instamart_cart(names, needs, mode, people) if live else b.demo.build(names, needs))
             if path == "/instamart/update":
                 items = [i for i in body.get("items", []) if isinstance(i, dict)]
                 _log(f"Instamart update, {len(items)} line(s) [{'live' if live else 'demo'}]")

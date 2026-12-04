@@ -74,7 +74,7 @@ final class SwiggyCartSync {
     /// Keep the cart in step with the grocery list: everything not yet ticked off, shopped the
     /// way the user last chose.
     func follow(_ list: [GroceryItem]) {
-        schedule(GrocerySort.cartItems(list.filter { !$0.checked }.map(\.ingredientName)),
+        schedule(GrocerySort.cartItems(list.filter { !$0.checked }),
                  mode: ShopMode.saved ?? .value)
     }
 

@@ -99,16 +99,31 @@ enum GrocerySort {
     /// put in a Swiggy cart: one clean search name each, with the amount the recipes need added up.
     /// Used by the grocery list and by a recipe's "Add to Swiggy cart", so both build the same cart.
     static func cartItems(_ lines: [String]) -> [SwiggyBridgeClient.WantedItem] {
+        cartItems(lines.map { (line: $0, people: nil) })
+    }
+
+    /// Grocery rows as cart items. A dish's row with no amount ("tomato", from a reel that never
+    /// said how much) carries how many people the dish is for, so the cart still grows with them.
+    static func cartItems(_ items: [GroceryItem]) -> [SwiggyBridgeClient.WantedItem] {
+        cartItems(items.map { (line: $0.ingredientName, people: $0.recipeName == nil ? nil : $0.servings) })
+    }
+
+    static func cartItems(_ lines: [(line: String, people: Int?)]) -> [SwiggyBridgeClient.WantedItem] {
         var order: [String] = []
         var amounts: [String: [String]] = [:]
-        for line in lines {
+        var people: [String: Int] = [:]
+        for (line, persons) in lines {
             guard let name = SwiggyBridgeClient.searchTerm(for: mergeKey(line)) else { continue }
             if amounts[name] == nil { order.append(name) }
-            amounts[name, default: []].append(IngredientListFormat.displayParts(line).amount)
+            let amount = IngredientListFormat.displayParts(line).amount
+            amounts[name, default: []].append(amount)
+            if amount.trimmingCharacters(in: .whitespaces).isEmpty, let persons, persons > 0 {
+                people[name, default: 0] += persons
+            }
         }
         return order.map { name in
             let need = combinedAmount(amounts[name] ?? [])
-            return SwiggyBridgeClient.WantedItem(name: name, need: need.isEmpty ? nil : need)
+            return SwiggyBridgeClient.WantedItem(name: name, need: need.isEmpty ? nil : need, people: people[name])
         }
     }
 

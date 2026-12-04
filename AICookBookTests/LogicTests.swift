@@ -165,6 +165,21 @@ final class GrocerySortTests: XCTestCase {
         XCTAssertTrue(GrocerySort.removingFinished(items, dish: nil).isEmpty)
         XCTAssertEqual(GrocerySort.removingFinished(items, dish: GrocerySort.handAddedLabel).map(\.id), ["1", "2"])
     }
+
+    /// A reel with no amounts ("tomato") still grows the cart: the item carries the people.
+    func testNoAmountCarriesPeople() {
+        let rajma = GroceryItem(id: "1", ingredientName: "tomato", checked: false, recipeName: "Rajma", servings: 6)
+        let curry = GroceryItem(id: "2", ingredientName: "tomato", checked: false, recipeName: "Curry", servings: 2)
+        let milk = GroceryItem(id: "3", ingredientName: "Milk", checked: false)
+        let paneer = GroceryItem(id: "4", ingredientName: "400g paneer", checked: false, recipeName: "Curry", servings: 2)
+        let wanted = GrocerySort.cartItems([rajma, curry, milk, paneer])
+        let tomato = wanted.first { $0.name == "tomato" }
+        XCTAssertEqual(tomato?.people, 8)
+        XCTAssertNil(tomato?.need)
+        XCTAssertNil(wanted.first { $0.name == "milk" }?.people)      // added by hand: one pack
+        XCTAssertNil(wanted.first { $0.name == "paneer" }?.people)    // has its own amount
+        XCTAssertEqual(wanted.first { $0.name == "paneer" }?.need, "400g")
+    }
 }
 
 // MARK: - RecommendationEngine
