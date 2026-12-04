@@ -406,6 +406,19 @@ struct InstamartCartSheet: View {
             }
             .frame(width: 56, height: 56)
             .background(AppTheme.accentSoft, in: RoundedRectangle(cornerRadius: AppRadius.tile))
+            // Swiggy's own offer on this pack (MRP vs today's price), the way Instamart tags it.
+            .overlay(alignment: .topLeading) {
+                if let off = Self.percentOff(line) {
+                    Text("\(off)% OFF")
+                        .font(.system(size: 9, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .background(Self.savingsGreen, in: UnevenRoundedRectangle(
+                            topLeadingRadius: AppRadius.tile, bottomTrailingRadius: 6))
+                        .fixedSize()
+                }
+            }
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -455,10 +468,25 @@ struct InstamartCartSheet: View {
                         .font(AppFont.body(15, weight: .bold))
                         .foregroundStyle(AppTheme.textPrimary)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Self.priceLabel(line))
             }
         }
         .padding(.horizontal, AppSpacing.md)
         .padding(.vertical, 10)
+    }
+
+    /// Whole-percent discount Swiggy gives on this pack; nil when there is none (or under 1%).
+    static func percentOff(_ line: SwiggyBridgeClient.CartLine) -> Int? {
+        guard line.mrp > 0, line.mrp > line.price else { return nil }
+        let off = Int(((line.mrp - line.price) / line.mrp * 100).rounded())
+        return off >= 1 ? off : nil
+    }
+
+    private static func priceLabel(_ line: SwiggyBridgeClient.CartLine) -> String {
+        let now = rupees(line.price * Double(line.quantity))
+        guard let off = percentOff(line) else { return now }
+        return "\(now), \(off) percent off \(rupees(line.mrp * Double(line.quantity)))"
     }
 
     private func stepper(_ line: SwiggyBridgeClient.CartLine, in cart: SwiggyBridgeClient.InstamartCart) -> some View {

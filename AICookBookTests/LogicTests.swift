@@ -1426,3 +1426,25 @@ final class GroceryServingsTests: XCTestCase {
         XCTAssertTrue(garlic?.ingredientName.contains("6") == true)
     }
 }
+
+// MARK: - Swiggy offers on cart lines
+
+final class CartOfferTests: XCTestCase {
+    private func line(mrp: Double, price: Double) -> SwiggyBridgeClient.CartLine {
+        SwiggyBridgeClient.CartLine(query: "banana", spinId: "s", skuId: "k", name: "Poovan Banana",
+                                    variant: "500 g", need: nil, packAmount: nil, packUnit: nil,
+                                    needAmount: nil, quantity: 1, maxQuantity: nil, price: price,
+                                    mrp: mrp, imageUrl: nil)
+    }
+
+    func testPercentOffMatchesSwiggy() {
+        XCTAssertEqual(InstamartCartSheet.percentOff(line(mrp: 63, price: 46)), 27)   // Swiggy shows 27% OFF
+        XCTAssertEqual(InstamartCartSheet.percentOff(line(mrp: 218, price: 120)), 45)
+    }
+
+    func testNoBadgeWithoutAnOffer() {
+        XCTAssertNil(InstamartCartSheet.percentOff(line(mrp: 27, price: 27)))
+        XCTAssertNil(InstamartCartSheet.percentOff(line(mrp: 0, price: 0)))
+        XCTAssertNil(InstamartCartSheet.percentOff(line(mrp: 1000, price: 996)))       // under 1%
+    }
+}
