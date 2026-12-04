@@ -221,7 +221,7 @@ class SwiggyAuth:
         self.oauth, self.user_key = oauth, user_key
         self.path = os.path.join(USERS_DIR, f"{user_key}.json")
         self.refresh_lock = threading.Lock()
-        self.backoff = Backoff()
+        self.backoff = Backoff.SHARED      # one limit for every user (see Backoff)
 
     def store(self, tok):
         tok["obtained_at"] = int(time.time())
@@ -349,9 +349,12 @@ class CallLog:
 
 
 class Backoff:
-    """One per Swiggy account. Swiggy sends no Retry-After, so wait 60 s after a 429, doubling on
-    repeat 429s up to 10 minutes. While waiting, that account's calls fail at once without
-    reaching Swiggy (hammering a rate limit only keeps it in place). Other users carry on."""
+    """Shared by every user. Until Swiggy whitelists CraveCircle, every sign-in gets the same
+    shared client id ("swiggy-mcp"), and the limit follows it: a brand-new account was refused on
+    its very first call, and two accounts were refused within a second of each other. So one 429
+    pauses all users' Swiggy calls. Swiggy sends no Retry-After: wait 60 s, doubling on repeat
+    429s up to 10 minutes. While waiting, calls fail at once without reaching Swiggy (each
+    probe of a rate limit only keeps it in place) and the app says "busy, we'll retry"."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -368,13 +371,16 @@ class Backoff:
             wait = min(60 * (2 ** self.step), 600)
             self.step += 1
             self.until = time.time() + wait
-        _log(f"Swiggy rate limit (429). Pausing this account's calls for {wait} s.")
+        _log(f"Swiggy rate limit (429). Pausing Swiggy calls for every user for {wait} s.")
         raise RateLimited(wait)
 
     def ok(self):
         if self.step:
             with self.lock:
                 self.step = 0
+
+
+Backoff.SHARED = Backoff()
 
 
 class _Limiter:
