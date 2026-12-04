@@ -253,6 +253,8 @@ class SameFood(unittest.TestCase):
         ("bread", "Garlic Bread", "Modern", False),
         ("vanilla extract", "Vanilla Flavour Essence", "The Select Aisle", True),
         ("vanilla extract", "Amul Vanilla Ice Cream", "Amul", False),
+        ("Vanilla", "Milky Mist French Vanilla", "Milky Mist", False),
+        ("Vanilla", "Vanilla Flavour Essence", "The Select Aisle", True),
     ]
 
     def test_cases(self):

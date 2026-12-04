@@ -365,6 +365,7 @@ REWRITES = [
     (r"\bfresh paneer\b", "paneer"),
     (r"\bunsalted butter\b", "unsalted butter"),
     (r"^cream$", "fresh cream"),
+    (r"^vanilla$", "vanilla extract"),          # a recipe's bare "Vanilla" is the extract, never ice cream
     (r"\bvanilla (?:extract|essence)\b|\bpure vanilla\b", "vanilla extract"),
     (r"\b(?:plain |natural |thick |set )?(?:yogh?urt|curd|dahi)\b(?! cheese)", "yogurt"),
 ]
@@ -382,6 +383,8 @@ SEARCH_AS = {
 ANY_OF = {
     "refined oil": ({"sunflower", "refined", "vegetable", "rice", "canola", "groundnut", "soyabean",
                      "soybean", "safflower"}, {"oil"}),
+    # The bottle, not a vanilla-flavoured food ("French Vanilla" is ice cream).
+    "vanilla extract": ({"extract", "essence", "flavour", "flavor"}, {"vanilla"}),
 }
 
 

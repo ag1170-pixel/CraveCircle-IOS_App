@@ -549,14 +549,63 @@ _UNITS = {"g": 1, "gm": 1, "gms": 1, "gram": 1, "grams": 1, "kg": 1000, "kgs": 1
           "ml": 1, "l": 1000, "ltr": 1000, "litre": 1000, "litres": 1000, "liter": 1000, "liters": 1000,
           "cup": 240, "cups": 240, "tbsp": 15, "tablespoon": 15, "tablespoons": 15,
           "tsp": 5, "teaspoon": 5, "teaspoons": 5}
-_NUMBER = r"(\d+/\d+|\d+(?:\.\d+)?)"
+_NUMBER = r"(\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"     # "1 1/4", "1/4", "1.25"
 
 
 def _number(text):
+    text = text.strip()
+    if " " in text:                                   # mixed fraction: "1 1/4" -> 1.25
+        whole, frac = text.split(None, 1)
+        rest = _number(frac)
+        return float(whole) + rest if rest is not None else None
     if "/" in text:
         top, bottom = text.split("/")
         return float(top) / float(bottom) if float(bottom) else None
     return float(text)
+
+
+def _same_food_key(name):
+    """Lines that are the same food ("cream", "heavy cream", "fresh cream"; "1/4 cup cream
+    cheese" and "1 cup softened cream cheese") share a key, so they become one cart line."""
+    ing = matcher.Ingredient(name)
+    if not ing.food:
+        return ("as-is", name.strip().lower())
+    return (frozenset(ing.required), frozenset(ing.any_of or ()))
+
+
+def _merge_same_food(names, needs):
+    """One line per food, its amounts added up: two dishes that need cream cheese get more
+    packs of one cream cheese, never a second brand. Returns (names, needs) like the input."""
+    groups, order = {}, []
+    for name in names:
+        key = _same_food_key(name)
+        if key not in groups:
+            groups[key] = (name, [])
+            order.append(key)
+        if needs.get(name):
+            groups[key][1].append(needs[name])
+    merged_names, merged_needs = [], {}
+    for key in order:
+        name, amounts = groups[key]
+        merged_names.append(name)
+        if amounts:
+            merged_needs[name] = _add_amounts(amounts)
+    return merged_names, merged_needs
+
+
+def _add_amounts(amounts):
+    """'1/4 cup' + '1 cup' -> '300 g' (spoons and cups count 1 ml as about 1 g). Amounts that
+    aren't weights or volumes are kept side by side ('2 + 3 cloves')."""
+    if len(amounts) == 1:
+        return amounts[0]
+    values = [_base_amount(a) for a in amounts]
+    if all(values):
+        return f"{round(sum(values))} g"
+    seen = []
+    for a in amounts:
+        if a.lower() not in (s.lower() for s in seen):
+            seen.append(a)
+    return " + ".join(seen)
 
 
 def _base_amount(text):
@@ -779,7 +828,7 @@ class Swiggy:
     def instamart_cart(self, names, needs=None, mode="value"):
         """Search each name (paced by _Limiter, recent searches reused), pick the best-matching product and
         the pack and count that covers what the recipe needs, then set the cart in one update."""
-        needs = needs or {}
+        names, needs = _merge_same_food(names, needs or {})
         with self.state_lock:
             if not self.address or time.time() - self.address_at > self.ADDRESS_TTL:
                 self.address = self._address(self.im)
@@ -805,7 +854,14 @@ class Swiggy:
                     self.etas[pick["spinId"]] = minutes
             if not items:
                 return self._empty(not_found, skipped, "Nothing matched on Instamart.")
-            return self._apply(items, not_found, skipped)
+            # Two different words that still landed on the same product: one line, counts added.
+            by_product = {}
+            for item in items:
+                if item["spinId"] in by_product:
+                    by_product[item["spinId"]]["quantity"] += item["quantity"]
+                else:
+                    by_product[item["spinId"]] = item
+            return self._apply(list(by_product.values()), not_found, skipped)
 
     def instamart_update(self, items):
         """The +/- buttons: the whole cart with new quantities (0 removes a line)."""
