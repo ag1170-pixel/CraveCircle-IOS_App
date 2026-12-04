@@ -907,7 +907,7 @@ enum DirectionStepParser {
     /// `ingredients` are the recipe's ingredient lines. With them, a step that only says "the dry
     /// items" names the flour and sugar it means.
     static func shortLines(_ raw: String, ingredients: [String] = []) -> [String] {
-        let trimmed = namingIngredients(sanitized(raw), ingredients: ingredients)
+        let trimmed = namingIngredients(sanitized(IngredientListFormat.tidyText(raw)), ingredients: ingredients)
         guard !trimmed.isEmpty else { return [] }
         let sentences = splitClauses(trimmed).flatMap(splitThen)
         let steps = joinScraps(sentences.flatMap(splitSentence).map(tidyLine).filter { $0.count >= 2 })

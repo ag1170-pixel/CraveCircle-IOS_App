@@ -259,6 +259,19 @@ struct ScaleRecipeSheet: View {
                 .fill(AppTheme.hairline)
                 .frame(height: 1)
 
+            // Rows with no amount can't be scaled. Say so, so a bigger number doesn't look broken.
+            let lines = recipe.ingredients.flatMap(\.items)
+            let noAmount = IngredientListFormat.rowsWithoutAmount(lines)
+            if !lines.isEmpty && noAmount > 0 {
+                Label(noAmount == lines.count
+                      ? "This recipe gives no amounts, so servings can't change them. Use your own measure for more or fewer people."
+                      : "\(noAmount) \(noAmount == 1 ? "item has" : "items have") no amount and \(noAmount == 1 ? "stays" : "stay") as written.",
+                      systemImage: "info.circle")
+                    .font(AppFont.body(13, weight: .medium))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             let groups = recipe.ingredients
             if groups.isEmpty || groups.allSatisfy({ $0.items.isEmpty }) {
                 Text("No ingredients listed for this recipe.")
@@ -294,6 +307,10 @@ struct ScaleRecipeSheet: View {
 
                                         if selectedServings != baseServings && scaled != item {
                                             Text("Originally: \(item)")
+                                                .font(AppFont.body(12))
+                                                .foregroundStyle(AppTheme.textTertiary)
+                                        } else if selectedServings != baseServings && !IngredientListFormat.hasAmount(item) {
+                                            Text("No amount given")
                                                 .font(AppFont.body(12))
                                                 .foregroundStyle(AppTheme.textTertiary)
                                         }

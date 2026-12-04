@@ -1045,22 +1045,27 @@ struct RecipeDetailScreen: View {
 
     private var ingredientsList: some View {
         let baseServings = recipe.servings ?? 2
+        let lines = recipe.ingredients.flatMap(\.items)
+        let noAmount = IngredientListFormat.rowsWithoutAmount(lines)
+        let nothingToScale = !lines.isEmpty && noAmount == lines.count
         return VStack(alignment: .leading, spacing: AppSpacing.md) {
-            if IngredientListFormat.givesNoAmounts(recipe.ingredients.flatMap(\.items)) {
-                // A reel that never said how much: be plain about it instead of "amounts adjust".
-                Label("No amounts in this recipe. Servings set how many packs we buy.", systemImage: "info.circle")
+            // A recipe that never says how much can't be scaled: say so instead of pretending.
+            if nothingToScale {
+                Label("This recipe gives no amounts, so servings can't change them. Servings still set how many packs go in your Swiggy cart.",
+                      systemImage: "info.circle")
                     .font(AppFont.body(12, weight: .medium))
                     .foregroundStyle(AppTheme.textSecondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            } else if servings != baseServings {
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if servings != baseServings && !nothingToScale {
                 HStack(spacing: 6) {
                     Image(systemName: "person.2.fill")
                         .font(.system(size: 12, weight: .semibold))
-                    Text("Scaled to \(servings) servings — amounts and nutrition adjust together.")
+                    Text(noAmount == 0
+                         ? "Scaled to \(servings) servings — amounts and nutrition adjust together."
+                         : "Scaled to \(servings) servings. \(noAmount) \(noAmount == 1 ? "item has" : "items have") no amount and \(noAmount == 1 ? "stays" : "stay") as written.")
                         .font(AppFont.body(12, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button("Reset") {
                         Haptics.tap()
@@ -1101,16 +1106,23 @@ struct RecipeDetailScreen: View {
 
     // MARK: Directions
 
+    /// One card per step, in the recipe's own sentences, so a web recipe's 27 steps read as 27,
+    /// not 86 scraps. Cook mode still walks them one short line at a time.
     private var directionsList: some View {
-        let lines = recipeDirectionLines(recipeID: recipe.id, directions: recipe.directions,
-                                         ingredients: recipe.ingredients.flatMap(\.items))
+        let steps = recipe.directions.sorted { $0.stepIndex < $1.stepIndex }
         return VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(lines.enumerated()), id: \.element.id) { i, line in
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                 VStack(alignment: .leading, spacing: 8) {
+                    if let section = step.section, !section.isEmpty,
+                       i == 0 || steps[i - 1].section != section {
+                        Text(section).sectionLabelStyle()
+                            .padding(.top, i == 0 ? 0 : AppSpacing.sm)
+                    }
                     ChecklistRow(
-                        title: boldQuantities(IndianIngredientNames.shown(line.text), size: 17),
+                        title: boldQuantities(IndianIngredientNames.shown(IngredientListFormat.tidyText(
+                            step.text.trimmingCharacters(in: .whitespacesAndNewlines))), size: 17),
                         subtitle: nil,
-                        stepNumber: line.stepNumber,
+                        stepNumber: i + 1,
                         chips: [],
                         checked: checkedSteps.contains(i)
                     ) {

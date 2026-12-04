@@ -562,6 +562,17 @@ enum IngredientListFormat {
         return "\(flipped.name) — \(amount)"
     }
 
+    /// True when the row says how much ("2 cups rice", "Garlic — 4 cloves"). "Salt" and
+    /// "coriander to garnish" do not, so changing servings can't change them.
+    static func hasAmount(_ line: String) -> Bool {
+        !displayParts(line).amount.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// How many rows give no amount. All of them: servings can't change the list at all.
+    static func rowsWithoutAmount(_ lines: [String]) -> Int {
+        lines.filter { !hasAmount($0) }.count
+    }
+
     /// ponytail: the rightmost spaced dash whose right side starts with a quantity.
     /// A glued pair ("methi - 1 tsp and hing — 1 pinch") keeps the left item inside the name.
     /// Upgrade path: split once per dash that introduces its own quantity.
@@ -593,8 +604,29 @@ enum IngredientListFormat {
     }
 
     /// nil when the whole row is a tag dump. Otherwise the ingredient, with a trailing tag block removed.
+    /// Food sites nest brackets ("2 cups flour ((240 grams) (atta))", "1 chilli (chopped (optional))")
+    /// and drop the space after a comma ("flour,oil"). One plain bracket per note, empty brackets
+    /// gone, a space after each comma between words ("1,000" keeps its comma).
+    static func tidyText(_ text: String) -> String {
+        var out = text.replacingOccurrences(of: #",(?=\p{L})"#, with: ", ", options: .regularExpression)
+        guard out.contains("(") else { return out }
+        var previous = ""
+        while previous != out {
+            previous = out
+            out = out.replacingOccurrences(of: #"\(\s*\)"#, with: "", options: .regularExpression)
+            // "((240 grams) (atta))" -> "(240 grams) (atta)": a bracket holding only brackets.
+            out = out.replacingOccurrences(of: #"\(\s*((?:\([^()]*\)\s*)+)\)"#, with: "$1", options: .regularExpression)
+            // "(chopped (optional))" -> "(chopped, optional)"
+            out = out.replacingOccurrences(of: #"\(([^()]*?)[\s,]*\(([^()]*)\)\s*\)"#, with: "($1, $2)", options: .regularExpression)
+            out = out.replacingOccurrences(of: #"\s+\)"#, with: ")", options: .regularExpression)
+            out = out.replacingOccurrences(of: #"\(\s+"#, with: "(", options: .regularExpression)
+            out = out.replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
+        }
+        return out.trimmingCharacters(in: .whitespaces)
+    }
+
     static func cleanedItem(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = tidyText(raw.trimmingCharacters(in: .whitespacesAndNewlines))
         if trimmed.isEmpty { return raw }
         if isTagDump(trimmed) { return nil }
         let stripped = strippingTrailingTagDump(trimmed).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -679,6 +711,9 @@ struct GroceryItem: Codable, Identifiable, Equatable {
 struct DirectionStep: Codable, Hashable {
     var stepIndex: Int
     var text: String
+    /// The part of the recipe this step belongs to, as the source names it ("Preparation",
+    /// "Frying"). Nil for recipes without parts; older saved recipes decode as nil.
+    var section: String? = nil
 }
 
 

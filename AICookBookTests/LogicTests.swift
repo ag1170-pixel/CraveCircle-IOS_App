@@ -1537,3 +1537,87 @@ final class CartOfferTests: XCTestCase {
         XCTAssertNil(InstamartCartSheet.percentOff(line(mrp: 1000, price: 996)))       // under 1%
     }
 }
+
+final class RecipeAmountsAndNamesTests: XCTestCase {
+    /// "gram flour (besan)" became "besan (besan)". The echo goes; a bracket that adds something stays.
+    func testIndianNameInBracketsIsNotRepeated() {
+        XCTAssertEqual(IndianIngredientNames.apply("Make a batter of gram flour (besan) and water."),
+                       "Make a batter of besan and pani.")
+        XCTAssertEqual(IndianIngredientNames.apply("1 cup chickpea flour (Besan)"), "1 cup besan")
+        XCTAssertEqual(IndianIngredientNames.apply("besan (sifted)"), "besan (sifted)")
+    }
+
+    func testEverydayStaplesInSteps() {
+        XCTAssertEqual(IndianIngredientNames.apply("Heat oil, add salt and a pinch of sugar."),
+                       "Heat tel, add namak and a pinch of cheeni.")
+        XCTAssertEqual(IndianIngredientNames.apply("Serve with paneer butter masala and fried rice."),
+                       "Serve with paneer butter masala and fried rice.")
+        XCTAssertEqual(IndianIngredientNames.apply("2 tbsp olive oil"), "2 tbsp olive oil")
+    }
+
+    /// A recipe that never says how much: servings can't change it, and the page says so.
+    func testRowsWithoutAmount() {
+        XCTAssertEqual(IngredientListFormat.rowsWithoutAmount(["rajma", "rice", "salt"]), 3)
+        XCTAssertEqual(IngredientListFormat.rowsWithoutAmount(["1 cup rajma", "salt", "Garlic — 4 cloves"]), 1)
+        XCTAssertTrue(IngredientListFormat.hasAmount("6 to 8 garlic cloves"))
+        XCTAssertFalse(IngredientListFormat.hasAmount("coriander to garnish"))
+    }
+}
+
+final class WebRecipeStepsTests: XCTestCase {
+    private func recipe(_ instructions: String) -> Recipe? {
+        let block = """
+        {"@context":"https://schema.org","@type":"Recipe","name":"Aloo Paratha",
+         "recipeIngredient":["2 cups wheat flour","3 potatoes"],
+         "recipeInstructions":\(instructions)}
+        """
+        return WebRecipeParser.recipe(blocks: [block], pageURL: URL(string: "https://example.com/aloo")!, ownerId: "me")
+    }
+
+    func testSectionNamesTravelWithTheirSteps() {
+        let r = recipe("""
+        [{"@type":"HowToSection","name":"Preparation","itemListElement":[
+            {"@type":"HowToStep","text":"Boil the potatoes."},{"@type":"HowToStep","text":"Make the dough."}]},
+         {"@type":"HowToSection","name":"Frying","itemListElement":[
+            {"@type":"HowToStep","text":"Heat the tawa."}]}]
+        """)
+        XCTAssertEqual(r?.directions.map(\.text), ["Boil the potatoes.", "Make the dough.", "Heat the tawa."])
+        XCTAssertEqual(r?.directions.map(\.section), ["Preparation", "Preparation", "Frying"])
+    }
+
+    func testOneSectionOrNoneGivesNoHeadings() {
+        let one = recipe("""
+        [{"@type":"HowToSection","name":"Instructions","itemListElement":[
+            {"@type":"HowToStep","text":"Boil the potatoes."},{"@type":"HowToStep","text":"Make the dough."}]}]
+        """)
+        XCTAssertEqual(one?.directions.compactMap(\.section), [])
+        let flat = recipe(#"[{"@type":"HowToStep","text":"Boil the potatoes."}]"#)
+        XCTAssertEqual(flat?.directions.first?.section, nil)
+    }
+
+    func testOldSavedStepsDecodeWithoutSection() throws {
+        let step = try JSONDecoder().decode(DirectionStep.self, from: Data(#"{"stepIndex":1,"text":"Boil."}"#.utf8))
+        XCTAssertNil(step.section)
+    }
+}
+
+final class TidyTextTests: XCTestCase {
+    func testNestedBracketsFromFoodSites() {
+        XCTAssertEqual(IngredientListFormat.tidyText("2 cups whole wheat flour ((240 grams) (atta))"),
+                       "2 cups whole wheat flour (240 grams) (atta)")
+        XCTAssertEqual(IngredientListFormat.tidyText("1 tablespoon oil ((optional, refer notes))"),
+                       "1 tablespoon oil (optional, refer notes)")
+        XCTAssertEqual(IngredientListFormat.tidyText("1 green chilli (chopped (optional))"),
+                       "1 green chilli (chopped, optional)")
+        XCTAssertEqual(IngredientListFormat.tidyText("water (as needed for kneading (I used ¾ cup + 2 tbsps))"),
+                       "water (as needed for kneading, I used ¾ cup + 2 tbsps)")
+        XCTAssertEqual(IngredientListFormat.tidyText("2 cups atta ((240 g) )"), "2 cups atta (240 g)")
+        XCTAssertEqual(IngredientListFormat.tidyText("salt ( )"), "salt")
+    }
+
+    func testSpaceAfterCommaButNotInNumbers() {
+        XCTAssertEqual(IngredientListFormat.tidyText("Add flour,oil and salt"), "Add flour, oil and salt")
+        XCTAssertEqual(IngredientListFormat.tidyText("1,000 ml water, cold"), "1,000 ml water, cold")
+        XCTAssertEqual(IngredientListFormat.tidyText("Plain step. No brackets"), "Plain step. No brackets")
+    }
+}
