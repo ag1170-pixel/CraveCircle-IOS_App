@@ -693,7 +693,9 @@ struct RecipeDetailScreen: View {
         let token = UUID()
         bannerToken = token
         withAnimation { showGroceryBanner = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (undo == nil ? 2.5 : 4)) {
+        // A banner with Undo stays long enough to read it and reach the button (same as the
+        // "Always at home" pill on the grocery list).
+        DispatchQueue.main.asyncAfter(deadline: .now() + (undo == nil ? 2.5 : 8)) {
             guard bannerToken == token else { return }
             bannerUndo = nil
             withAnimation { showGroceryBanner = false }
