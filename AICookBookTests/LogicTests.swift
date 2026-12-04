@@ -753,6 +753,29 @@ final class DirectionLineTests: XCTestCase {
 }
 
 final class WebRecipeParserTests: XCTestCase {
+    /// A food site flattens "filling" and "chutney" into one list: garlic comes twice. One row, amounts added.
+    func testRepeatedIngredientBecomesOneRow() {
+        let group = IngredientGroup(groupName: nil, items: [
+            "4 garlic cloves", "3 potatoes", "6 cloves garlic, crushed", "1 tsp mustard seeds",
+        ])
+        XCTAssertEqual(group.items, ["10 garlic cloves", "3 potatoes", "1 tsp mustard seeds"])
+    }
+
+    func testRepeatsWithDifferentUnitsOrNoAmount() {
+        let rows = IngredientListFormat.mergingRepeats(["1 cup chopped onion", "2 tbsp onion", "salt", "1 tsp salt"])
+        XCTAssertEqual(rows, ["1 cup + 2 tbsp chopped onion", "1 tsp salt"])
+        XCTAssertEqual(IngredientListFormat.mergingRepeats(["Garlic — 4 cloves", "Garlic — 2 cloves"]), ["Garlic — 6 cloves"])
+    }
+
+    /// Different foods that share a word stay apart; so do labelled groups.
+    func testDifferentFoodsAreNotMerged() {
+        let rows = ["1 raw banana", "2 bananas", "1 tsp whole jeera", "1 tsp ground cumin", "salt to taste", "1 tsp salt", "oil for frying", "2 tbsp oil"]
+        XCTAssertEqual(IngredientListFormat.mergingRepeats(rows), rows)
+        let vada = IngredientGroup(groupName: "For the vada", items: ["4 garlic cloves"])
+        let chutney = IngredientGroup(groupName: "For the chutney", items: ["6 garlic cloves"])
+        XCTAssertEqual(vada.items + chutney.items, ["4 garlic cloves", "6 garlic cloves"])
+    }
+
     func testARecipePageBecomesADish() {
         let html = """
         <html><script type="application/ld+json">

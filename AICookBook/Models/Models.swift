@@ -343,7 +343,71 @@ enum IngredientListFormat {
         let name = groupName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let keptName = (name?.isEmpty == true || (name != nil && isTagDump(name!))) ? nil : name
         let rows = items.compactMap { cleanedItem($0) }
-        return (keptName, rows)
+        return (keptName, mergingRepeats(rows))
+    }
+
+    /// One row per ingredient in a list. Food sites flatten their sections into one list, so a
+    /// vada pav page gives "4 garlic cloves" (filling) and "6 garlic cloves" (chutney); the page
+    /// then shows "lahsun ki kali" twice. Rows that name the same food (as shown, Indian names
+    /// included, prep words ignored) become one row with the amounts added: "10 garlic cloves".
+    /// Amounts in different units are kept side by side ("1 cup + 2 tbsp"). Separate groups
+    /// ("For the chutney") are not merged: there the repeat is labelled and meant.
+    static func mergingRepeats(_ items: [String]) -> [String] {
+        var slots: [[String]] = []
+        var slotFor: [String: Int] = [:]
+        for line in items {
+            let key = foodKey(line)
+            if !key.isEmpty, let at = slotFor[key] {
+                slots[at].append(line)
+            } else {
+                if !key.isEmpty { slotFor[key] = slots.count }
+                slots.append([line])
+            }
+        }
+        return slots.map { $0.count == 1 ? $0[0] : mergedLine($0) }
+    }
+
+    /// How a food is cut or sized. It is still the same food. "Dried", "raw", "whole", "ground"
+    /// are left in: raw banana and banana, or whole and ground jeera, are different things.
+    private static let cutWords: Set<String> = [
+        "minced", "chopped", "sliced", "diced", "crushed", "grated", "finely", "roughly", "thinly",
+        "fresh", "freshly", "peeled", "cubed", "halved", "quartered", "julienned", "shredded",
+        "large", "small", "medium", "softened", "melted",
+    ]
+
+    /// The food a row names, the way the page can show it: "garlic cloves" and "cloves garlic"
+    /// are both "lahsun ki kali", "minced garlic" and "garlic" are both "lahsun". Empty for a
+    /// row with no name to match on.
+    private static func foodKey(_ line: String) -> String {
+        let name = displayParts(IndianIngredientNames.apply(line)).name
+        var words = GrocerySort.coreName(name).split(separator: " ").map(String.init)
+            .filter { !cutWords.contains($0) }
+        if var last = words.popLast() {
+            if last.hasSuffix("oes") { last.removeLast(2) }
+            else if last.hasSuffix("s"), !last.hasSuffix("ss"), last.count > 3 { last.removeLast() }
+            words.append(last)
+        }
+        return words.joined(separator: " ")
+    }
+
+    private static func mergedLine(_ lines: [String]) -> String {
+        let parts = lines.map(displayParts)
+        var amount = GrocerySort.combinedAmount(parts.map(\.amount))
+        guard !amount.isEmpty else { return lines[0] }
+        var first = parts.first { !$0.amount.isEmpty } ?? parts[0]
+        // "4 garlic cloves" + "6 cloves garlic": in English the unit sits in different places
+        // ("4" vs "6 cloves"). Read as shown they are "4 / 6 lahsun ki kali", which add up.
+        // Keep the English name of a row whose amount reads the same both ways.
+        if amount.contains(" + ") {
+            let shown = lines.map { displayParts(IndianIngredientNames.apply($0)) }
+            let added = GrocerySort.combinedAmount(shown.map(\.amount))
+            if !added.contains(" + "),
+               let row = parts.indices.first(where: { !parts[$0].amount.isEmpty && parts[$0].amount == shown[$0].amount }) {
+                amount = added
+                first = parts[row]
+            }
+        }
+        return first.nameDashAmount ? "\(first.name) — \(amount)" : "\(amount) \(first.name)"
     }
 
     /// Amount and name for one ingredient row. "Chickpeas / kabuli chana — 1¼ cups dried (250g)"
