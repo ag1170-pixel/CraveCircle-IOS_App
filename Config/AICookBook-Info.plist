@@ -41,6 +41,10 @@
 		     HTTP exceptions needed — full ATS, App-Store-clean. -->
 		<key>NSAllowsArbitraryLoads</key>
 		<false/>
+		<!-- Only .local names and the local network: a Swiggy bridge on a Mac over Wi-Fi when
+		     the homelab is off. Everything on the internet still needs HTTPS. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>CraveCircle uses the camera to capture dishes and ingredients for recipes.</string>
