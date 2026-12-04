@@ -312,7 +312,8 @@ struct InstamartCartSheet: View {
         if addingMore {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 HStack(spacing: AppSpacing.xs) {
-                    TextField("Add an item, like milk", text: $newItem)
+                    TextField("", text: $newItem)
+                        .accessibilityLabel("Add an item")
                         .font(AppFont.body(15))
                         .foregroundStyle(AppTheme.textPrimary)
                         .autocorrectionDisabled()
@@ -323,6 +324,14 @@ struct InstamartCartSheet: View {
                         .frame(height: 44)
                         .background(AppTheme.background, in: Capsule())
                         .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+                        .overlay(alignment: .leading) {
+                            if newItem.isEmpty {   // same rotating hint as the grocery list
+                                CyclingPlaceholder(prefix: "Add ", phrases: GroceryScreen.addHints,
+                                                   font: AppFont.body(15))
+                                    .padding(.leading, AppSpacing.md)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                     Button(action: addMore) {
                         Image(systemName: "plus")
                             .font(.system(size: 16, weight: .bold))

@@ -54,8 +54,10 @@ struct GroceryScreen: View {
 
     private var sortMode: GrocerySortMode { GrocerySortMode(rawValue: sortModeRaw) ?? .recipe }
 
-    // Swiggy-style rotating terms — only the quoted word cycles ("Add 'milk'").
-    static let addHints = ["milk", "eggs", "bananas", "coffee", "paneer"]
+    // Swiggy-style rotating terms — only the quoted word cycles ("Add 'milk'"). The everyday
+    // Indian quick-commerce basket, most-ordered first: dairy, bread and eggs, the onion-tomato
+    // base, fruit, atta. Shared with the cart's "Add an item" field.
+    static let addHints = ["milk", "curd", "bread", "eggs", "onions", "tomatoes", "bananas", "atta"]
 
     private var groups: [(dish: String, items: [GroceryItem])] { GrocerySort.groupedByDish(environment.groceryItems) }
     private var visibleGroups: [(dish: String, items: [GroceryItem])] {
