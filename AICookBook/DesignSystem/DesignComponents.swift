@@ -842,19 +842,35 @@ private struct ChecklistScrollProbe: UIViewRepresentable {
         var onHeight: ((CGFloat) -> Void)?
         private var last: CGFloat = 0
         private var beforeLast: CGFloat = 0
+        private weak var collection: UICollectionView?
+        private var watch: NSKeyValueObservation?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            attach()
             report()
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
+            attach()
             report()
         }
 
+        /// Watch the list's content size itself. A row only lays out when its own size changes,
+        /// so reading the height there alone misses a list that grows afterwards (a row wraps to
+        /// two lines, an item is added) and the card stays short, cutting off the last rows.
+        private func attach() {
+            guard let found = sequence(first: superview, next: { $0?.superview })
+                .compactMap({ $0 as? UICollectionView }).first, found !== collection else { return }
+            collection = found
+            watch = found.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.report() }
+            }
+        }
+
         private func report() {
-            guard let collection = sequence(first: superview, next: { $0?.superview }).compactMap({ $0 as? UICollectionView }).first else { return }
+            guard let collection else { return }
             let content = collection.collectionViewLayout.collectionViewContentSize.height
             guard content > 1, abs(content - last) > 0.5 else { return }
             // Resizing the list re-lays it out; if that flips back to the height before last,
