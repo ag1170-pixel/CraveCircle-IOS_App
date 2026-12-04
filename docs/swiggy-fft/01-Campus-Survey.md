@@ -1,5 +1,7 @@
 # Campus research — Swiggy Food for Thought 2.0
 
+> **2026-12-04:** the team is off campus until January, so the research runs remotely with SRM KTR students only. Use [[02-Remote-Research-Kit]] (the 2-minute form, WhatsApp messages, call script, friend test, analysis script). The sections below are the original plan.
+
 Goal: prove (or disprove) one insight with real students from our college:
 
 > Students save food videos all the time, but almost none of them ever become a meal. The gap is the work between "this looks good" and "it's on my plate": figuring out ingredients, buying them, or finding where to eat it.

@@ -53,3 +53,6 @@ Config/Local.xcconfig
 # Xcode crash + runloop logs that appear in AICookBookTests
 AICookBookTests/*.ips
 AICookBookTests/*.tailspin.gz
+
+# Raw survey exports and generated summaries (real responses; never committed)
+docs/swiggy-fft/research/
