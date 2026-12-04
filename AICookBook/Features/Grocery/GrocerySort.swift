@@ -338,8 +338,17 @@ enum GrocerySort {
             if w.range(of: #"^[0-9./]+[a-z]+$"#, options: .regularExpression) != nil { return true }           // 500g, 2tbsp
             return false
         }
+        func isNumber(_ t: String) -> Bool {
+            t.range(of: #"^[0-9¼½¾⅓⅔⅛⅜⅝⅞/.]+$"#, options: .regularExpression) != nil
+        }
         var i = 0
-        while i < tokens.count, isQty(tokens[i]) { i += 1 }
+        while i < tokens.count {
+            if isQty(tokens[i]) { i += 1; continue }
+            // A range written out: "6 to 8", "¼ to ½ teaspoon". "to" belongs to the amount.
+            if tokens[i].lowercased() == "to", i > 0, isNumber(tokens[i - 1]),
+               i + 1 < tokens.count, isNumber(tokens[i + 1]) { i += 1; continue }
+            break
+        }
         guard i > 0, i < tokens.count else { return ("", s) }   // all-or-nothing: never hide the name
         return (tokens[0..<i].joined(separator: " "), tokens[i...].joined(separator: " "))
     }

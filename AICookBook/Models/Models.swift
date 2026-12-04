@@ -343,7 +343,152 @@ enum IngredientListFormat {
         let name = groupName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let keptName = (name?.isEmpty == true || (name != nil && isTagDump(name!))) ? nil : name
         let rows = items.compactMap { cleanedItem($0) }
-        return (keptName, rows)
+        return (keptName, mergingRepeats(rows))
+    }
+
+    /// One row per ingredient in a list. Food sites flatten their sections into one list, so a
+    /// vada pav page gives "4 garlic cloves" (filling) and "6 garlic cloves" (chutney); the page
+    /// then shows "lahsun ki kali" twice. Rows that name the same food (as shown, Indian names
+    /// included, prep words ignored) become one row with the amounts added: "10 garlic cloves".
+    /// Amounts in different units are kept side by side ("1 cup + 2 tbsp"). Separate groups
+    /// ("For the chutney") are not merged: there the repeat is labelled and meant.
+    static func mergingRepeats(_ items: [String]) -> [String] {
+        var slots: [[String]] = []
+        var slotFor: [String: Int] = [:]
+        for line in items {
+            let key = foodKey(line)
+            if !key.isEmpty, let at = slotFor[key] {
+                slots[at].append(line)
+            } else {
+                if !key.isEmpty { slotFor[key] = slots.count }
+                slots.append([line])
+            }
+        }
+        return slots.map { $0.count == 1 ? $0[0] : mergedLine($0) }
+    }
+
+    /// How a food is cut or sized. It is still the same food. "Dried", "raw", "whole", "ground"
+    /// are left in: raw banana and banana, or whole and ground jeera, are different things.
+    private static let cutWords: Set<String> = [
+        "minced", "chopped", "sliced", "diced", "crushed", "grated", "finely", "roughly", "thinly",
+        "fresh", "freshly", "peeled", "cubed", "halved", "quartered", "julienned", "shredded",
+        "large", "small", "medium", "softened", "melted",
+    ]
+
+    /// The food a row names, the way the page can show it: "garlic cloves" and "cloves garlic"
+    /// are both "lahsun ki kali", "minced garlic" and "garlic" are both "lahsun". Empty for a
+    /// row with no name to match on.
+    private static func foodKey(_ line: String) -> String {
+        let name = displayParts(IndianIngredientNames.apply(line)).name
+        var words = GrocerySort.coreName(name).split(separator: " ").map(String.init)
+            .filter { !cutWords.contains($0) }
+        if var last = words.popLast() {
+            if last.hasSuffix("oes") { last.removeLast(2) }
+            else if last.hasSuffix("s"), !last.hasSuffix("ss"), last.count > 3 { last.removeLast() }
+            words.append(last)
+        }
+        return words.joined(separator: " ")
+    }
+
+    private static func mergedLine(_ lines: [String]) -> String {
+        let parts = lines.map(displayParts)
+        guard parts.contains(where: { !$0.amount.isEmpty }) else { return lines[0] }
+        var first = parts.first { !$0.amount.isEmpty } ?? parts[0]
+        let amount: String
+        if let added = addedAmounts(parts.map(\.amount)) {
+            amount = added
+        } else {
+            // "4 garlic cloves" + "6 cloves garlic": in English the unit sits in different places
+            // ("4" vs "6 cloves"). Read as shown they are "4 / 6 lahsun ki kali", which add up.
+            // Keep the English name of a row whose amount reads the same both ways.
+            let shown = lines.map { displayParts(IndianIngredientNames.apply($0)) }
+            if let added = addedAmounts(shown.map(\.amount)),
+               let row = parts.indices.first(where: { !parts[$0].amount.isEmpty && parts[$0].amount == shown[$0].amount }) {
+                amount = added
+                first = parts[row]
+            } else {
+                amount = GrocerySort.combinedAmount(parts.map(\.amount))   // "1 cup + 2 tbsp"
+            }
+        }
+        return first.nameDashAmount ? "\(first.name) — \(amount)" : "\(amount) \(first.name)"
+    }
+
+    /// Size words in an amount ("2 small") do not stop two amounts from adding up.
+    private static let sizeWords: Set<String> = ["small", "medium", "large", "big"]
+    private static let countableUnits: Set<String> = [
+        "cup", "teaspoon", "tablespoon", "clove", "piece", "slice", "gram", "pinch", "inch",
+    ]
+
+    /// Amounts in one unit added up, ranges included: "¼ teaspoon" + "¼ to ½ teaspoon" =
+    /// "½ to ¾ teaspoon", "2 small" + "6 to 8" = "8 to 10". nil when the units differ or an
+    /// amount can't be read.
+    static func addedAmounts(_ amounts: [String]) -> String? {
+        let given = amounts.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard given.count > 1 else { return given.first }
+        let read = given.map(readAmount)
+        guard read.allSatisfy({ $0 != nil }) else { return nil }
+        let all = read.compactMap { $0 }
+        guard all.allSatisfy({ $0.unitKey == all[0].unitKey }) else { return nil }
+        let lo = all.reduce(0) { $0 + $1.lo }
+        let hi = all.reduce(0) { $0 + $1.hi }
+        var text = hi > lo + 0.001 ? "\(fraction(lo)) to \(fraction(hi))" : fraction(lo)
+        let key = all[0].unitKey
+        if !key.isEmpty {
+            let unit = countableUnits.contains(key) ? (hi > 1 ? key + (key == "pinch" || key == "inch" ? "es" : "s") : key)
+                                                    : all[0].unitText
+            text += " \(unit)"
+        }
+        return text
+    }
+
+    private static func readAmount(_ s: String) -> (lo: Double, hi: Double, unitKey: String, unitText: String)? {
+        let num = #"(\d*\s?[¼½¾⅓⅔⅛]|\d+(?:\.\d+)?(?:/\d+)?)"#
+        let pattern = "^\(num)(?:\\s*(?:to|-|–)\\s*\(num))?\\s*(.*)$"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+              let m = regex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+              let loRange = Range(m.range(at: 1), in: s), let lo = number(String(s[loRange])) else { return nil }
+        let hi = Range(m.range(at: 2), in: s).flatMap { number(String(s[$0])) } ?? lo
+        let rest = Range(m.range(at: 3), in: s).map { String(s[$0]) } ?? ""
+        let words = rest.lowercased().split(separator: " ").map(String.init).filter { !sizeWords.contains($0) }
+        let unitText = rest.split(separator: " ").map(String.init).filter { !sizeWords.contains($0.lowercased()) }
+            .joined(separator: " ")
+        var key = words.joined(separator: " ")
+        switch key {
+        case "tsp", "tsps", "teaspoons": key = "teaspoon"
+        case "tbsp", "tbsps", "tablespoons", "tbs": key = "tablespoon"
+        case "g", "grams": key = "gram"
+        case "pinches": key = "pinch"
+        case "inches": key = "inch"
+        default: if key.hasSuffix("s"), !key.hasSuffix("ss"), key.count > 3 { key.removeLast() }
+        }
+        return (lo, hi, key, unitText)
+    }
+
+    private static func number(_ t: String) -> Double? {
+        let glyphs: [Character: Double] = ["¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1.0 / 3, "⅔": 2.0 / 3, "⅛": 0.125]
+        let s = t.replacingOccurrences(of: " ", with: "")
+        if let last = s.last, let g = glyphs[last] {
+            let whole = s.dropLast()
+            return (whole.isEmpty ? 0 : Double(whole) ?? 0) + g
+        }
+        if s.contains("/") {
+            let f = s.split(separator: "/")
+            guard f.count == 2, let n = Double(f[0]), let d = Double(f[1]), d != 0 else { return nil }
+            return n / d
+        }
+        return Double(s)
+    }
+
+    /// 1.5 → "1½", 0.75 → "¾", 2 → "2". Recipes write halves and quarters, not decimals.
+    private static func fraction(_ v: Double) -> String {
+        let whole = Int(v.rounded(.down))
+        let rest = v - Double(whole)
+        let glyphs: [(Double, String)] = [(0.125, "⅛"), (0.25, "¼"), (1.0 / 3, "⅓"), (0.5, "½"), (2.0 / 3, "⅔"), (0.75, "¾")]
+        if rest < 0.02 { return "\(whole)" }
+        if rest > 0.98 { return "\(whole + 1)" }
+        if let g = glyphs.first(where: { abs($0.0 - rest) < 0.02 }) { return whole == 0 ? g.1 : "\(whole)\(g.1)" }
+        let rounded = (v * 100).rounded() / 100
+        return String(rounded)
     }
 
     /// Amount and name for one ingredient row. "Chickpeas / kabuli chana — 1¼ cups dried (250g)"
