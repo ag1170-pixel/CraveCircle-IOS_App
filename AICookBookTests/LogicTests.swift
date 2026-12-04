@@ -166,6 +166,18 @@ final class GrocerySortTests: XCTestCase {
         XCTAssertEqual(GrocerySort.removingFinished(items, dish: GrocerySort.handAddedLabel).map(\.id), ["1", "2"])
     }
 
+    /// The reel left out what the dish is made of: the dish name brings it back.
+    func testDishNameAddsItsMissingFood() {
+        let masala = ["salt", "tomato", "garlic", "ginger", "ghee", "cumin", "onion"]
+        XCTAssertEqual(DishFoods.missing(title: "Bhandare wale Rajma Chawal", ingredients: masala), ["rajma", "rice"])
+        XCTAssertEqual(DishFoods.missing(title: "Rajma Chawal", ingredients: ["1 cup kidney beans", "2 cups basmati rice"]), [])
+        XCTAssertEqual(DishFoods.missing(title: "Egg Fried Rice", ingredients: ["2 eggs", "soy sauce"]), ["rice"])
+        XCTAssertEqual(DishFoods.missing(title: "Dal Makhani", ingredients: ["butter", "cream"]), ["whole urad dal"])
+        XCTAssertEqual(DishFoods.missing(title: "Vietnamese Rice Paper Rolls", ingredients: ["carrot"]), [])
+        XCTAssertEqual(DishFoods.missing(title: "Eggless Chocolate Cake", ingredients: ["flour"]), [])
+        XCTAssertEqual(DishFoods.missing(title: "Chocolate Lava Cake", ingredients: ["flour"]), [])
+    }
+
     /// A reel with no amounts ("tomato") still grows the cart: the item carries the people.
     func testNoAmountCarriesPeople() {
         let rajma = GroceryItem(id: "1", ingredientName: "tomato", checked: false, recipeName: "Rajma", servings: 6)

@@ -61,6 +61,7 @@ STATE_DIR = os.path.expanduser("~/.cravecircle-swiggy")
 USERS_DIR = os.path.join(STATE_DIR, "users")           # one token file per user, named by key hash
 CLIENT_FILE = os.path.join(STATE_DIR, "client.json")
 SEARCH_FILE = os.path.join(STATE_DIR, "search-cache.json")
+CARTS_DIR = os.path.join(STATE_DIR, "carts")           # per user: which cart lines CraveCircle put there
 APP_RETURN = "cravecircle://swiggy/connected"          # where the sign-in sheet hands back to the app
 MAX_ITEMS = 30                       # keep tool calls modest (Swiggy asks for reasonable volume)
 UA = "CraveCircle-Prototype-Bridge/0.1"
@@ -775,6 +776,9 @@ class Swiggy:
         self.needs = {}              # spinId -> what the recipe needs ("300g"), shown on the line
         self.address_at = 0.0        # when the address was last fetched
         self.packs = {}              # spinId -> pack size in g/ml and its unit, for "2 x 200 g = 400 g"
+        # The lines CraveCircle put in this person's Swiggy cart (spinIds), on disk so a restart
+        # doesn't mistake them for things the person added. Everything else in the cart is theirs.
+        self.ours_path = os.path.join(CARTS_DIR, f"{auth.user_key}.json")
         # Two workers, each on its own MCP session (replies on one shared session can arrive for the
         # wrong request). The pace itself is set by _Limiter, not by the worker count.
         self.search_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="search")
@@ -904,7 +908,42 @@ class Swiggy:
                     by_product[item["spinId"]]["quantity"] += item["quantity"]
                 else:
                     by_product[item["spinId"]] = item
-            return self._apply(list(by_product.values()), not_found, skipped)
+            ours = set(by_product)
+            # What the person put in their Swiggy cart themselves stays: update_cart replaces the
+            # whole cart, so their lines go back in as they were. If the list wants the same
+            # product, the larger count wins (never both added up: they may have bought it for this).
+            for line in self._their_lines():
+                mine = by_product.get(line["spinId"])
+                if mine:
+                    mine["quantity"] = max(mine["quantity"], line["quantity"])
+                else:
+                    by_product[line["spinId"]] = line
+            result = self._apply(list(by_product.values()), not_found, skipped)
+            self._remember_ours(ours)
+            return result
+
+    def _their_lines(self):
+        """Lines in the person's Swiggy cart that CraveCircle didn't put there (one get_cart call).
+        With no record yet (the first cart since this was added), nothing counts as theirs, so a
+        cart CraveCircle built earlier is not doubled. Unreadable cart: none, and say so."""
+        record = _load(self.ours_path)
+        if record is None:
+            return []
+        ours = set(record.get("ours") or [])
+        try:
+            cart = self.im.call("get_cart", {})
+        except MCPError as e:
+            _log(f"Couldn't read the Swiggy cart to keep the person's own items: {e}")
+            return []
+        lines = []
+        for item in cart.get("items") or []:
+            spin, sku = item.get("spinId"), item.get("skuId")
+            if spin and sku and spin not in ours:
+                lines.append({"spinId": spin, "skuId": sku, "quantity": max(1, int(item.get("quantity") or 1))})
+        return lines
+
+    def _remember_ours(self, spins):
+        _save_private(self.ours_path, {"ours": sorted(spins)})
 
     def instamart_update(self, items):
         """The +/- buttons: the whole cart with new quantities (0 removes a line)."""
@@ -913,6 +952,10 @@ class Swiggy:
                 raise MCPError("Build the cart from your grocery list first.")
             clean = [{"spinId": i["spinId"], "skuId": i["skuId"], "quantity": int(i["quantity"])}
                      for i in items if i.get("spinId") and i.get("skuId") and int(i.get("quantity", 0)) > 0]
+            record = _load(self.ours_path)
+            if record is not None:                 # a line taken out is no longer ours to rebuild
+                left = {i["spinId"] for i in clean}
+                self._remember_ours(s for s in record.get("ours") or [] if s in left)
             if not clean:
                 self.im.call("clear_cart", {})
                 return self._empty([], [], "Your cart is empty.")

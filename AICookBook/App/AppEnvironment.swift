@@ -2770,6 +2770,13 @@ final class AppEnvironment {
                 added += 1
             }
         }
+        // The reel left out what the dish is made of ("Rajma Chawal" with no rajma or rice).
+        for food in DishFoods.missing(title: dish, ingredients: recipe.ingredients.flatMap(\.items))
+        where seen.insert(GrocerySort.coreName(food)).inserted {
+            groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: food, checked: false,
+                                            recipeName: dish, servings: targetServings))
+            added += 1
+        }
         if added > 0 {
             logInteraction(recipeId: recipe.id, eventType: "grocery")
         }
@@ -2825,6 +2832,13 @@ final class AppEnvironment {
                 .map { IngredientListFormat.scaledLine($0, from: base, to: servings) } ?? item.ingredientName
             return GroceryItem(id: item.id, ingredientName: text, checked: item.checked,
                                recipeName: item.recipeName, servings: servings)
+        }
+        // A dish added before its missing main food was filled in (see DishFoods) gets it now.
+        var have = Set(groceryItems.filter { $0.recipeName == recipe.title }.map { GrocerySort.coreName($0.ingredientName) })
+        for food in DishFoods.missing(title: recipe.title, ingredients: recipe.ingredients.flatMap(\.items))
+        where have.insert(GrocerySort.coreName(food)).inserted {
+            groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: food, checked: false,
+                                            recipeName: recipe.title, servings: servings))
         }
     }
 
