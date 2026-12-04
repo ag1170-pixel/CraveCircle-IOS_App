@@ -39,6 +39,8 @@ struct GroceryScreen: View {
     @State private var instamartNames: InstamartOrder? = nil   // set -> Instamart cart sheet opens
     @State private var showShopPrep = false                    // first order: save money or best quality?
     @State private var showSwiggyConnect = false               // first order: sign in to your own Swiggy
+    @State private var homeOffer: GroceryItem? = nil           // "Always have salt at home?" after a tick
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct InstamartOrder: Identifiable {
         let id = UUID()
@@ -103,6 +105,9 @@ struct GroceryScreen: View {
             .doodleScreenBackground()   // static wallpaper behind text/gaps; item boxes stay opaque
             .overlayPreferenceValue(GRowKey.self) { rows in
                 GroceryCat(rows: rows, catHeld: $catHeld)   // fishes the list; draggable like the Home cat
+            }
+            .overlay(alignment: .bottom) {
+                if let item = homeOffer { homeOfferPill(item) }
             }
             .scrollIndicators(.hidden)
             .scrollDisabled(catHeld)          // don't let the page scroll (and cancel the drag) while held
@@ -545,10 +550,13 @@ struct GroceryScreen: View {
                                         : AttributedString(IndianIngredientNames.shown(parts.name).capitalizedFirst),
             subtitle: subtitle,
             trailing: parts.nameDashAmount ? nil : parts.amount,
+            badge: environment.isAlwaysAtHome(item) ? "At home" : nil,
+            badgeIcon: "house",
             checked: item.checked
         ) {
             toggle(item)
         }
+        .contextMenu { alwaysAtHomeButton(item) }
         .listRowBackground(AppTheme.surface)
         .readChecklistHeight($listHeight)
         .reportsGroceryRow(id: item.id, done: item.checked)
@@ -565,14 +573,29 @@ struct GroceryScreen: View {
             title: AttributedString(IndianIngredientNames.shown(parts.name).capitalizedFirst),
             subtitle: AttributedString(recipes.joined(separator: " · ")),
             trailing: amount,
-            badge: recipes.count > 1 ? "\(recipes.count) recipes" : nil,
+            badge: recipes.count > 1 ? "\(recipes.count) recipes" : (environment.isAlwaysAtHome(first) ? "At home" : nil),
+            badgeIcon: recipes.count > 1 ? "link" : "house",
             checked: row.checked
         ) {
             toggle(row)
         }
+        .contextMenu { alwaysAtHomeButton(first) }
         .listRowBackground(AppTheme.surface)
         .readChecklistHeight($listHeight)
         .reportsGroceryRow(id: first.id, done: row.checked)
+    }
+
+    /// Long-press a row: "Always at home" for things like salt and oil. They come ticked in
+    /// every dish from then on, so they never go in the cart.
+    @ViewBuilder
+    private func alwaysAtHomeButton(_ item: GroceryItem) -> some View {
+        let on = environment.isAlwaysAtHome(item)
+        Button {
+            Haptics.select()
+            withAnimation(AppMotion.snappy) { environment.setAlwaysAtHome(item, !on) }
+        } label: {
+            Label(on ? "Not always at home" : "Always at home", systemImage: on ? "house.slash" : "house")
+        }
     }
 
     // MARK: Add row
@@ -609,6 +632,7 @@ struct GroceryScreen: View {
             environment.toggleGroceryItemLocal(id: item.id)
         }
         Task { await environment.toggleGroceryItem(id: item.id, checked: !item.checked) }
+        if !item.checked { offerAlwaysAtHome(item) }
     }
 
     private func toggle(_ row: GrocerySort.MergedRow) {
@@ -621,6 +645,59 @@ struct GroceryScreen: View {
         Task {
             for item in changing { await environment.toggleGroceryItem(id: item.id, checked: target) }
         }
+        if target { offerAlwaysAtHome(row.items[0]) }
+    }
+
+    /// Right after a tick on salt, oil or a food ticked before: offer to keep it ticked for good.
+    /// One small pill, once per food; it leaves on its own after 8 seconds.
+    private func offerAlwaysAtHome(_ item: GroceryItem) {
+        guard environment.offersAlwaysAtHome(after: item) else { return }
+        withAnimation(AppMotion.snappy) { homeOffer = item }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(8))
+            if homeOffer?.id == item.id { withAnimation(AppMotion.snappy) { homeOffer = nil } }
+        }
+    }
+
+    private func homeOfferPill(_ item: GroceryItem) -> some View {
+        let name = IndianIngredientNames.shown(IngredientListFormat.displayParts(item.ingredientName).name)
+        return HStack(spacing: AppSpacing.xs) {
+            Image(systemName: "house").font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(AppTheme.textSecondary)
+            Text("Always have \(name) at home?")
+                .font(AppFont.body(14, weight: .medium))
+                .foregroundStyle(AppTheme.textPrimary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Yes") {
+                Haptics.select()
+                withAnimation(AppMotion.snappy) {
+                    environment.setAlwaysAtHome(item, true)
+                    homeOffer = nil
+                }
+            }
+            .font(AppFont.body(14, weight: .semibold))
+            .foregroundStyle(AppTheme.brand)
+            Button {
+                withAnimation(AppMotion.snappy) { homeOffer = nil }
+            } label: {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(AppTheme.textTertiary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Not now")
+        }
+        .padding(.leading, AppSpacing.md)
+        .padding(.trailing, AppSpacing.xs)
+        .padding(.vertical, 6)
+        .background(AppTheme.surface, in: Capsule())
+        .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+        .padding(.horizontal, AppSpacing.md)
+        .padding(.bottom, 96)   // sits just above the round + button (58 pt, 78 pt up in RootView)
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 
     private func addItem() {

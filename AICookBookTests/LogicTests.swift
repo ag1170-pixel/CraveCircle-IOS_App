@@ -167,6 +167,15 @@ final class GrocerySortTests: XCTestCase {
     }
 
     /// The reel left out what the dish is made of: the dish name brings it back.
+    func testPantryStaplesAreAskedAbout() {
+        for core in ["salt", "mustard oil", "red chilli powder", "jeera", "ghee"] {
+            XCTAssertTrue(PantryStaples.isStaple(core), core)
+        }
+        for core in ["paneer", "sugar snap peas", "unsalted butter", "boiled potato", "tomato"] {
+            XCTAssertFalse(PantryStaples.isStaple(core), core)
+        }
+    }
+
     func testDishNameAddsItsMissingFood() {
         let masala = ["salt", "tomato", "garlic", "ginger", "ghee", "cumin", "onion"]
         XCTAssertEqual(DishFoods.missing(title: "Bhandare wale Rajma Chawal", ingredients: masala), ["rajma", "rice"])

@@ -31,6 +31,7 @@ struct InstamartCartSheet: View {
     @FocusState private var addFieldFocused: Bool
     @State private var cart: SwiggyBridgeClient.InstamartCart?
     @State private var errorText: String?
+    @State private var needsAddress = false
     @State private var showSwiggyConnect = false
     @State private var updateError: String?
     @State private var loading = true
@@ -192,14 +193,22 @@ struct InstamartCartSheet: View {
 
     private func errorState(_ text: String) -> some View {
         VStack(spacing: AppSpacing.sm) {
-            Image(systemName: "wifi.exclamationmark")
+            Image(systemName: needsAddress ? "mappin.and.ellipse" : "wifi.exclamationmark")
                 .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(AppTheme.textSecondary)
             Text(text)
                 .font(AppFont.body(15))
                 .foregroundStyle(AppTheme.textPrimary)
                 .multilineTextAlignment(.center)
-            if SwiggyAccount.shared.isConnected {
+            if needsAddress {
+                // Swiggy asks for an address on its cart page; back here, Try again fills the cart.
+                Button("Open Swiggy") { Task { await SwiggyHandoff.openInstamartCart() } }
+                    .font(AppFont.body(15, weight: .bold))
+                    .padding(.top, AppSpacing.xs)
+                Button("Try again") { Task { await build() } }
+                    .font(AppFont.body(14, weight: .semibold))
+                    .foregroundStyle(AppTheme.textSecondary)
+            } else if SwiggyAccount.shared.isConnected {
                 Button("Try again") { Task { await build() } }
                     .font(AppFont.body(15, weight: .bold))
                     .padding(.top, AppSpacing.xs)
@@ -629,6 +638,7 @@ struct InstamartCartSheet: View {
     /// (SwiggyCartSync). Otherwise this joins that build, or starts one (a recipe's items).
     private func build() async {
         errorText = nil
+        needsAddress = false
         let sync = SwiggyCartSync.shared
         if sync.isReady(for: toBuy, mode: mode), let ready = sync.cart {
             cart = ready
@@ -647,6 +657,7 @@ struct InstamartCartSheet: View {
                 continue
             } catch {
                 // With a cart already on screen (adding one more item), keep it and say so below.
+                if case .noAddress? = error as? SwiggyBridgeClient.BridgeError { needsAddress = true }
                 if cart == nil { errorText = error.localizedDescription } else { updateError = error.localizedDescription }
                 break
             }

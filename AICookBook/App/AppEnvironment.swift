@@ -2765,7 +2765,8 @@ final class AppEnvironment {
                 if !core.isEmpty, seen.contains(core) { continue }   // de-dupe within this dish
                 if !core.isEmpty { seen.insert(core) }
                 let scaledText = IngredientListFormat.scaledLine(trimmed, from: baseServings, to: targetServings)
-                groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText, checked: false,
+                groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText,
+                                         checked: arrivesTicked(scaledText),
                                          recipeName: dish, servings: targetServings))
                 added += 1
             }
@@ -2773,7 +2774,7 @@ final class AppEnvironment {
         // The reel left out what the dish is made of ("Rajma Chawal" with no rajma or rice).
         for food in DishFoods.missing(title: dish, ingredients: recipe.ingredients.flatMap(\.items))
         where seen.insert(GrocerySort.coreName(food)).inserted {
-            groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: food, checked: false,
+            groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: food, checked: arrivesTicked(food),
                                             recipeName: dish, servings: targetServings))
             added += 1
         }
@@ -2798,7 +2799,8 @@ final class AppEnvironment {
             if !core.isEmpty, seen.contains(core) { continue }   // de-dupe within this dish
             if !core.isEmpty { seen.insert(core) }
             let scaledText = IngredientListFormat.scaledLine(trimmed, from: baseServings, to: targetServings)
-            groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText, checked: false,
+            groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText,
+                                         checked: arrivesTicked(scaledText),
                                          recipeName: dish, servings: targetServings))
             added += 1
         }
@@ -2872,6 +2874,52 @@ final class AppEnvironment {
         }
         let newItem = GroceryItem(id: UUID().uuidString, ingredientName: trimmed, checked: false)
         groceryItems.insert(newItem, at: 0)
+    }
+
+    // MARK: Always at home
+
+    /// Things the person always has (salt, oil): a dish's row for one arrives already ticked, so
+    /// it never goes in the Swiggy cart. Core names ("2 tbsp oil" -> "oil"), kept on this device.
+    var alwaysAtHome: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "grocery_always_at_home") ?? [])
+
+    func isAlwaysAtHome(_ item: GroceryItem) -> Bool {
+        alwaysAtHome.contains(GrocerySort.coreName(item.ingredientName))
+    }
+
+    /// Mark or unmark an item as always at home. Marking ticks every row of it now; unmarking
+    /// leaves the ticks as they are (the person may have it today).
+    func setAlwaysAtHome(_ item: GroceryItem, _ on: Bool) {
+        let core = GrocerySort.coreName(item.ingredientName)
+        guard !core.isEmpty else { return }
+        if on { alwaysAtHome.insert(core) } else { alwaysAtHome.remove(core) }
+        UserDefaults.standard.set(alwaysAtHome.sorted(), forKey: "grocery_always_at_home")
+        guard on else { return }
+        let ticking = groceryItems.filter { !$0.checked && GrocerySort.coreName($0.ingredientName) == core }
+        for row in ticking { toggleGroceryItemLocal(id: row.id) }
+        Task { for row in ticking { await toggleGroceryItem(id: row.id, checked: true) } }
+    }
+
+    /// Ask "Always have it at home?" once per food, right after the person ticks it, when it's
+    /// a pantry staple or the same food ticked again for another dish. Never asks twice.
+    func offersAlwaysAtHome(after item: GroceryItem) -> Bool {
+        let core = GrocerySort.coreName(item.ingredientName)
+        guard !core.isEmpty, !alwaysAtHome.contains(core) else { return false }
+        let defaults = UserDefaults.standard
+        var asked = Set(defaults.stringArray(forKey: "grocery_at_home_asked") ?? [])
+        guard !asked.contains(core) else { return false }
+        var tickedRow = defaults.dictionary(forKey: "grocery_ticked_row") as? [String: String] ?? [:]
+        let again = tickedRow[core].map { $0 != item.id } ?? false
+        tickedRow[core] = item.id
+        defaults.set(tickedRow, forKey: "grocery_ticked_row")
+        guard again || PantryStaples.isStaple(core) else { return false }
+        asked.insert(core)
+        defaults.set(asked.sorted(), forKey: "grocery_at_home_asked")
+        return true
+    }
+
+    /// A dish's row arrives ticked when it's something the person always has.
+    private func arrivesTicked(_ line: String) -> Bool {
+        alwaysAtHome.contains(GrocerySort.coreName(line))
     }
 
     func toggleGroceryItemLocal(id: String) {

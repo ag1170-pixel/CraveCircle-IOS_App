@@ -276,6 +276,10 @@ class MCPError(Exception):
     pass
 
 
+class NoAddress(MCPError):
+    """The person's Swiggy account has no delivery address yet: nothing to fill a cart for."""
+
+
 class NotConnected(MCPError):
     """This user hasn't signed in to Swiggy yet (or their sign-in ran out)."""
     def __init__(self):
@@ -789,7 +793,7 @@ class Swiggy:
         data = server.call("get_addresses", {})
         addresses = data.get("addresses", [])
         if not addresses:
-            raise MCPError("Add a delivery address in the Swiggy app first.")
+            raise NoAddress("Add a delivery address in Swiggy first.")
         default = (data.get("resolution") or {}).get("defaultAddressId")
         chosen = next((a for a in addresses if a["id"] == default), addresses[0])
         return chosen
@@ -1250,6 +1254,8 @@ class Handler(BaseHTTPRequestHandler):
         except TryLater as e:
             _log(f"Asked the app to try again in {e.wait:.0f} s: {e}")
             return self._send(503, {"error": str(e), "retryAfter": e.wait})
+        except NoAddress as e:
+            return self._send(409, {"error": str(e), "code": "no_address"})
         except MCPError as e:
             _log(f"Swiggy error: {e}")
             return self._send(502, {"error": str(e)})

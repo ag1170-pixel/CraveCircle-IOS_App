@@ -42,6 +42,8 @@ enum SwiggyBridgeClient {
         case timedOut
         /// Swiggy is rate-limiting; the bridge pauses calls for `retryAfter` seconds.
         case busy(retryAfter: Int)
+        /// Their Swiggy account has no delivery address yet.
+        case noAddress
         case server(String)
 
         var errorDescription: String? {
@@ -50,6 +52,7 @@ enum SwiggyBridgeClient {
             case .unreachable: return "Couldn't connect. Check your internet and try again."
             case .timedOut: return "Swiggy is taking too long to answer. Try again in a minute."
             case .busy: return "Swiggy is busy right now. We'll fill your cart as soon as it answers."
+            case .noAddress: return "Add a delivery address in Swiggy first."
             case .server(let message): return message
             }
         }
@@ -59,7 +62,7 @@ enum SwiggyBridgeClient {
             switch self {
             case .busy(let seconds): return .seconds(max(seconds, 30) + 5)
             case .timedOut, .unreachable: return .seconds(60)
-            case .server, .notConnected: return nil
+            case .server, .notConnected, .noAddress: return nil
             }
         }
     }
@@ -249,6 +252,10 @@ enum SwiggyBridgeClient {
            (try? JSONDecoder().decode(NotConnectedBody.self, from: data))?.code == "swiggy_not_connected" {
             await SwiggyAccount.shared.markDisconnected()
             throw BridgeError.notConnected
+        }
+        if http.statusCode == 409,
+           (try? JSONDecoder().decode(NotConnectedBody.self, from: data))?.code == "no_address" {
+            throw BridgeError.noAddress
         }
         if http.statusCode == 503 || http.statusCode == 429 {
             throw BridgeError.busy(retryAfter: (try? JSONDecoder().decode(BusyBody.self, from: data))?.retryAfter ?? 60)

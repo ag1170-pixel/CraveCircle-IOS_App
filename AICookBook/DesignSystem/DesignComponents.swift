@@ -660,6 +660,7 @@ struct ChecklistRow: View {
     var chips: [String] = []
     /// Small tag beside the title, e.g. "2 recipes" when one grocery row covers several dishes.
     var badge: String? = nil
+    var badgeIcon: String = "link"
     var checkLeading: Bool = false
     let checked: Bool
     let action: () -> Void
@@ -689,7 +690,7 @@ struct ChecklistRow: View {
                         .multilineTextAlignment(.leading)
                     if let badge {
                         HStack(spacing: 3) {
-                            Image(systemName: "link").font(.system(size: 10, weight: .bold))
+                            Image(systemName: badgeIcon).font(.system(size: 10, weight: .bold))
                             Text(badge)
                         }
                             .font(AppFont.body(12, weight: .semibold))
