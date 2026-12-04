@@ -1,8 +1,8 @@
 """How much of a food to buy when the recipe gives a count ("4 tomatoes") or no amount at all
 ("tomato", from a reel that never said how much), so the cart grows with the number of people.
 
-Only everyday foods are listed. Anything else (salt, spices, sauces) stays at one pack: a pack of
-turmeric covers 2 people or 12. Typical Indian home-cooking amounts, used only to choose how many
+Only everyday foods are listed. Anything else (salt, spices, sauces) can't be weighed this way:
+the bridge buys its pack once per the dish's own servings instead (see servings_count). Typical Indian home-cooking amounts, used only to choose how many
 packs to buy; the cart line says "about" so nobody reads them as the recipe's own numbers.
 """
 import re

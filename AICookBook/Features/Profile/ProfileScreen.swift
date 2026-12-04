@@ -138,7 +138,7 @@ struct ProfileScreen: View {
         .buttonStyle(.plain)
         .onChange(of: shopModeRaw) { _, _ in
             Haptics.select()
-            SwiggyCartSync.shared.follow(environment.groceryItems)   // refill the cart the new way
+            SwiggyCartSync.shared.follow(environment.groceryItems, baseServings: environment.groceryBaseServings)   // refill the cart the new way
         }
         .accessibilityLabel("Grocery shopping, \(current?.title ?? "not set")")
     }

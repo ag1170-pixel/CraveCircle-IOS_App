@@ -616,6 +616,12 @@ def _add_amounts(amounts):
     return " + ".join(seen)
 
 
+def servings_count(scale, cap=10):
+    """Packs for a food that can't be weighed: one pack at the dish's own servings, more as the
+    servings grow (2.75 -> 3, 1.25 -> 1), never fewer than one and never past `cap`."""
+    return max(1, min(cap, math.floor(scale + 0.5)))
+
+
 def estimate_need(name, need, people=None):
     """What one food needs, as text the pack chooser can read, so the cart grows with the people:
     - a weight or volume ("300g", "1 cup") stays as the recipe wrote it;
@@ -662,6 +668,19 @@ def _base_amount(text):
     return None
 
 
+def _cart_quantity(item, asked=None):
+    """How many of a line the Swiggy cart holds. Its reply has carried the count under more than
+    one name; when it gives none, the count we asked for, not 1."""
+    for key in ("quantity", "itemQuantity", "cartQuantity", "selectedQuantity", "count"):
+        try:
+            value = int(item.get(key))
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            return value
+    return asked or 1
+
+
 _SIZE_KEYS = ("quantityDescription", "quantity", "packSize", "weight", "variantName",
               "displayName", "itemVariant", "skuQuantity")
 
@@ -677,6 +696,12 @@ def _pack_size(variation):
         if size:
             return size
     return None
+
+
+def _pack_unit(variation):
+    """"ml" for a pack sold by volume ("500 ml", "1 l"), else "g"."""
+    text = (variation.get("quantityDescription") or "").lower()
+    return "ml" if re.search(r"\d\s*(ml|l|ltr|litre|liter)s?\b", text) else "g"
 
 
 def _offer_price(variation):
@@ -873,18 +898,26 @@ class Swiggy:
             return None, 0
         return best_match(self._search(ing.search), ing, need, mode)
 
-    def instamart_cart(self, names, needs=None, mode="value", people=None):
+    def instamart_cart(self, names, needs=None, mode="value", people=None, scale=None):
         """Search each name (paced by _Limiter, recent searches reused), pick the best-matching product and
         the pack and count that covers what the recipe needs, then set the cart in one update.
-        `people`: for a food the recipe gives no amount for, how many people it is cooked for."""
-        needs, people = needs or {}, people or {}
+        `people`: for a food the recipe gives no amount for, how many people it is cooked for.
+        `scale`: for that same food, the servings cooked over the dish's own servings (4 -> 11 is
+        2.75). When the food can't be weighed (a spice, a food with no typical amount), the pack
+        found for it is bought that many times, so the cart still grows with the people."""
+        needs, people, scale = needs or {}, people or {}, scale or {}
         estimated = {n: estimate_need(n, needs.get(n), people.get(n)) for n in names}
+        scales = {}
+        for n in names:
+            if scale.get(n):
+                key = _same_food_key(n)
+                scales[key] = scales.get(key, 0) + scale[n]
         names, needs = _merge_same_food(names, {n: v for n, v in estimated.items() if v})
         with self.state_lock:
             if not self.address or time.time() - self.address_at > self.ADDRESS_TTL:
                 self.address = self._address(self.im)
                 self.address_at = time.time()
-            not_found, items = [], []
+            not_found, items, picked = [], [], {}
             skipped = names[MAX_ITEMS:]
             wanted = names[:MAX_ITEMS]
             results = list(self.search_pool.map(lambda n: self._match(n, needs.get(n), mode), wanted))
@@ -892,13 +925,17 @@ class Swiggy:
                 if not pick:
                     not_found.append(name)
                     continue
+                times = scales.get(_same_food_key(name))
+                if times and _base_amount(needs.get(name)) is None:
+                    count = servings_count(times)
                 items.append({"spinId": pick["spinId"], "skuId": pick["skuId"], "quantity": count})
+                picked[pick["spinId"]] = (name, pick)
                 self.queries[pick["spinId"]] = name
                 if needs.get(name):
                     self.needs[pick["spinId"]] = needs[name]
                 size = _pack_size(pick)
                 if size:
-                    unit = "ml" if re.search(r"\d\s*(ml|l|ltr|litre|liter)s?\b", (pick.get("quantityDescription") or "").lower()) else "g"
+                    unit = _pack_unit(pick)
                     self.packs[pick["spinId"]] = (size, unit)
                 minutes = _minutes(pick.get("sla"))
                 if minutes:
@@ -922,9 +959,53 @@ class Swiggy:
                     mine["quantity"] = max(mine["quantity"], line["quantity"])
                 else:
                     by_product[line["spinId"]] = line
-            result = self._apply(list(by_product.values()), not_found, skipped)
+            def top_up(cart, sent):
+                extra, notes = self._top_up(cart, sent, picked, needs, mode)
+                ours.update(i["spinId"] for i in extra)          # lines we added are ours to rebuild
+                return extra, notes
+            result = self._apply(list(by_product.values()), not_found, skipped, top_up)
             self._remember_ours(ours)
             return result
+
+    def _top_up(self, cart, sent, picked, needs, mode):
+        """Swiggy had fewer of a pack than asked ("That's all we have in stock"): cover the rest
+        from the next best match for the same food (another brand or pack size), from the search
+        already made. Returns (extra cart items, {spinId: note} for lines still short)."""
+        asked = {i["spinId"]: i["quantity"] for i in sent}
+        in_cart = set(asked)
+        extra, notes = [], {}
+        for item in cart.get("items", []):
+            spin = item.get("spinId")
+            want = asked.get(spin)
+            got = _cart_quantity(item, want)
+            if spin not in picked or not want or got >= want:
+                continue
+            name, pick = picked[spin]
+            stock = f"Only {got} in stock"
+            ing = matcher.Ingredient(name)
+            wanted, size = _base_amount(needs.get(name)), _pack_size(pick)
+            rest = wanted - got * size if wanted and size else None
+            others = [dict(p, variations=[v for v in p.get("variations") or [] if v.get("spinId") not in in_cart])
+                      for p in self._search(ing.search)]
+            alt, count = best_match(others, ing, f"{round(rest)} g" if rest else None, mode)
+            if not alt or (rest is not None and rest <= 0):
+                notes[spin] = stock
+                continue
+            if rest is None:
+                count = want - got
+            extra.append({"spinId": alt["spinId"], "skuId": alt["skuId"], "quantity": count})
+            in_cart.add(alt["spinId"])
+            self.queries[alt["spinId"]] = name
+            if rest is not None:
+                self.needs[spin] = f"{round(got * size)} g"           # this line covers what Swiggy has
+                self.needs[alt["spinId"]] = f"about {round(rest)} g"   # the new one, the rest
+            alt_size = _pack_size(alt)
+            if alt_size:
+                unit = _pack_unit(alt)
+                self.packs[alt["spinId"]] = (alt_size, unit)
+            notes[spin] = stock
+            _log(f"  Topped up {name}: +{count} x {alt.get('displayName') or alt['spinId']}")
+        return extra, notes
 
     def _their_lines(self):
         """Lines in the person's Swiggy cart that CraveCircle didn't put there (one get_cart call).
@@ -970,11 +1051,25 @@ class Swiggy:
                 "lines": [], "notFound": not_found, "skipped": skipped, "bill": [], "toPay": None,
                 "warnings": [warning]}
 
-    def _apply(self, items, not_found, skipped):
+    def _apply(self, items, not_found, skipped, top_up=None):
         cart = self.im.call("update_cart", {"items": items, "selectedAddressId": self.address["id"]})
+        notes = {}
+        if top_up:
+            extra, notes = top_up(cart, items)
+            if extra:
+                held = {i.get("spinId"): _cart_quantity(i) for i in cart.get("items", [])}
+                items = [dict(i, quantity=min(i["quantity"], held.get(i["spinId"], i["quantity"]))) for i in items] + extra
+                cart = self.im.call("update_cart", {"items": items, "selectedAddressId": self.address["id"]})
+        asked = {i["spinId"]: i["quantity"] for i in items}
         lines = []
         for item in cart.get("items", []):
             spin = item.get("spinId")
+            quantity = _cart_quantity(item, asked.get(spin))
+            if spin in asked and quantity != asked[spin]:
+                fields = ", ".join(sorted(k for k in item if "quant" in k.lower() or "count" in k.lower()))
+                _log(f"  Asked Swiggy for {asked[spin]} x {item.get('itemName', spin)}, cart has {quantity}"
+                     f" (max {item.get('maxQuantity')}: {item.get('maxQuantityMessage') or '-'};"
+                     f" count fields: {fields or 'none'})")
             lines.append({
                 "query": self.queries.get(spin, item.get("itemName", "")),
                 "spinId": spin,
@@ -987,8 +1082,9 @@ class Swiggy:
                 "packAmount": (self.packs.get(spin) or (None,))[0],
                 "packUnit": (self.packs.get(spin) or (None, None))[1],
                 "needAmount": _base_amount(self.needs.get(spin)),
-                "quantity": item.get("quantity", 1),
+                "quantity": quantity,
                 "maxQuantity": item.get("maxQuantity"),
+                "stockNote": notes.get(spin),       # "Only 1 in stock", when Swiggy had fewer than asked
                 "price": item.get("discountedFinalPrice", item.get("mrp", 0)),
                 "mrp": item.get("mrp", 0),
                 "imageUrl": item.get("imageUrl"),
@@ -1216,8 +1312,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/instamart/cart":
                 # Items are names ("ginger") or {"name": "ginger", "need": "100g", "people": 4};
-                # "people" is how many the dish is for, when the recipe gives no amount.
-                needs, people = {}, {}
+                # "people" is how many the dish is for, when the recipe gives no amount;
+                # "scale" is those servings over the dish's own (4 -> 11 is 2.75).
+                needs, people, scale = {}, {}, {}
                 for entry in body.get("items", []):
                     name, need = (entry, None) if isinstance(entry, str) else \
                         ((entry.get("name"), entry.get("need")) if isinstance(entry, dict) else (None, None))
@@ -1226,12 +1323,15 @@ class Handler(BaseHTTPRequestHandler):
                         persons = entry.get("people") if isinstance(entry, dict) else None
                         if isinstance(persons, int) and not isinstance(persons, bool) and 0 < persons <= 100:
                             people[name.strip()] = persons
+                        times = entry.get("scale") if isinstance(entry, dict) else None
+                        if isinstance(times, (int, float)) and not isinstance(times, bool) and 0 < times <= 50:
+                            scale[name.strip()] = float(times)
                 names = list(needs)                             # de-duplicated, in order
                 if not names:
                     return self._send(400, {"error": "No items."})
                 _log(f"Instamart cart for {len(names)} item(s), {body.get('mode') or 'value'}, user {user[:8] if user else '-'} [{'live' if live else 'demo'}]")
                 mode = "quality" if body.get("mode") == "quality" else "value"     # "value" = lowest price
-                return self._send(200, sw.instamart_cart(names, needs, mode, people) if live else b.demo.build(names, needs))
+                return self._send(200, sw.instamart_cart(names, needs, mode, people, scale) if live else b.demo.build(names, needs))
             if path == "/instamart/update":
                 items = [i for i in body.get("items", []) if isinstance(i, dict)]
                 _log(f"Instamart update, {len(items)} line(s) [{'live' if live else 'demo'}]")

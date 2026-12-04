@@ -187,6 +187,17 @@ final class GrocerySortTests: XCTestCase {
         XCTAssertEqual(DishFoods.missing(title: "Chocolate Lava Cake", ingredients: ["flour"]), [])
     }
 
+    /// A spice with no amount: the item carries servings over the dish's own, added across dishes.
+    func testNoAmountCarriesServingsScale() {
+        let rajma = GroceryItem(id: "1", ingredientName: "turmeric", checked: false, recipeName: "Rajma", servings: 11)
+        let dal = GroceryItem(id: "2", ingredientName: "turmeric", checked: false, recipeName: "Dal", servings: 2)
+        let salt = GroceryItem(id: "3", ingredientName: "1 tsp salt", checked: false, recipeName: "Rajma", servings: 11)
+        let wanted = GrocerySort.cartItems([rajma, dal, salt], baseServings: ["Rajma": 4, "Dal": 2])
+        XCTAssertEqual(wanted.first { $0.name == "turmeric" }?.scale ?? 0, 3.75, accuracy: 0.001)   // 11/4 + 2/2
+        XCTAssertNil(wanted.first { $0.name == "salt" }?.scale)                                    // has its own amount
+        XCTAssertNil(GrocerySort.cartItems([rajma]).first?.scale)                                  // dish unknown: no scale
+    }
+
     /// A reel with no amounts ("tomato") still grows the cart: the item carries the people.
     func testNoAmountCarriesPeople() {
         let rajma = GroceryItem(id: "1", ingredientName: "tomato", checked: false, recipeName: "Rajma", servings: 6)

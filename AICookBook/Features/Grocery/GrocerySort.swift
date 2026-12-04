@@ -99,31 +99,41 @@ enum GrocerySort {
     /// put in a Swiggy cart: one clean search name each, with the amount the recipes need added up.
     /// Used by the grocery list and by a recipe's "Add to Swiggy cart", so both build the same cart.
     static func cartItems(_ lines: [String]) -> [SwiggyBridgeClient.WantedItem] {
-        cartItems(lines.map { (line: $0, people: nil) })
+        cartItems(lines.map { (line: $0, people: nil, scale: nil) })
     }
 
     /// Grocery rows as cart items. A dish's row with no amount ("tomato", from a reel that never
-    /// said how much) carries how many people the dish is for, so the cart still grows with them.
-    static func cartItems(_ items: [GroceryItem]) -> [SwiggyBridgeClient.WantedItem] {
-        cartItems(items.map { (line: $0.ingredientName, people: $0.recipeName == nil ? nil : $0.servings) })
+    /// said how much) carries how many people the dish is for, and how many times its own
+    /// servings that is, so the cart still grows with them. `baseServings`: dish title -> the
+    /// servings its recipe was written for.
+    static func cartItems(_ items: [GroceryItem], baseServings: [String: Int] = [:]) -> [SwiggyBridgeClient.WantedItem] {
+        cartItems(items.map { item in
+            guard let dish = item.recipeName else { return (line: item.ingredientName, people: nil, scale: nil) }
+            let scale: Double? = item.servings.flatMap { servings in
+                baseServings[dish].map { Double(servings) / Double(max(1, $0)) }
+            }
+            return (line: item.ingredientName, people: item.servings, scale: scale)
+        })
     }
 
-    static func cartItems(_ lines: [(line: String, people: Int?)]) -> [SwiggyBridgeClient.WantedItem] {
+    static func cartItems(_ lines: [(line: String, people: Int?, scale: Double?)]) -> [SwiggyBridgeClient.WantedItem] {
         var order: [String] = []
         var amounts: [String: [String]] = [:]
         var people: [String: Int] = [:]
-        for (line, persons) in lines {
+        var scales: [String: Double] = [:]
+        for (line, persons, scale) in lines {
             guard let name = SwiggyBridgeClient.searchTerm(for: mergeKey(line)) else { continue }
             if amounts[name] == nil { order.append(name) }
             let amount = IngredientListFormat.displayParts(line).amount
             amounts[name, default: []].append(amount)
-            if amount.trimmingCharacters(in: .whitespaces).isEmpty, let persons, persons > 0 {
-                people[name, default: 0] += persons
-            }
+            guard amount.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            if let persons, persons > 0 { people[name, default: 0] += persons }
+            if let scale, scale > 0 { scales[name, default: 0] += scale }
         }
         return order.map { name in
             let need = combinedAmount(amounts[name] ?? [])
-            return SwiggyBridgeClient.WantedItem(name: name, need: need.isEmpty ? nil : need, people: people[name])
+            return SwiggyBridgeClient.WantedItem(name: name, need: need.isEmpty ? nil : need,
+                                                 people: people[name], scale: scales[name])
         }
     }
 

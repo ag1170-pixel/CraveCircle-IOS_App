@@ -457,6 +457,11 @@ struct InstamartCartSheet: View {
                         .font(AppFont.body(12))
                         .foregroundStyle(AppTheme.textSecondary)
                 }
+                if let note = line.stockNote {
+                    Text(note)
+                        .font(AppFont.body(12, weight: .semibold))
+                        .foregroundStyle(Self.shortAmber)
+                }
                 if !line.name.lowercased().contains(line.query.lowercased()) {
                     Text("for \(line.query)")
                         .font(AppFont.body(12))

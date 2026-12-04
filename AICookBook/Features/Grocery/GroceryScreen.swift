@@ -222,7 +222,7 @@ struct GroceryScreen: View {
     /// recipes need, merged across recipes: "2 tbsp olive oil" + "1 tbsp olive oil" -> one
     /// "olive oil", needing "3 tbsp".
     private var toBuy: [SwiggyBridgeClient.WantedItem] {
-        GrocerySort.cartItems(shownItems.filter { !$0.checked })
+        GrocerySort.cartItems(shownItems.filter { !$0.checked }, baseServings: environment.groceryBaseServings)
     }
 
     private var toBuyNames: [String] { toBuy.map(\.name) }

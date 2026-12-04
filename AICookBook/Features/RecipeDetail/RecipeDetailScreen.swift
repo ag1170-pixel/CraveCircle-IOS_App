@@ -654,7 +654,7 @@ struct RecipeDetailScreen: View {
                 recipe: recipe, items: recipe.ingredients.flatMap(\.items), servings: people)
             message = "Added \(count) items. Your cart is filling."
         }
-        SwiggyCartSync.shared.follow(environment.groceryItems)
+        SwiggyCartSync.shared.follow(environment.groceryItems, baseServings: environment.groceryBaseServings)
         Haptics.success()
         showBanner(message)
     }

@@ -2899,6 +2899,17 @@ final class AppEnvironment {
         Task { for row in ticking { await toggleGroceryItem(id: row.id, checked: true) } }
     }
 
+    /// Dish title -> the servings its recipe was written for (2 when it doesn't say), for the
+    /// dishes on the grocery list. The cart buys a spice's pack once per that many people.
+    var groceryBaseServings: [String: Int] {
+        let dishes = Set(groceryItems.compactMap(\.recipeName))
+        var out: [String: Int] = [:]
+        for recipe in recipes where dishes.contains(recipe.title) && out[recipe.title] == nil {
+            out[recipe.title] = max(1, recipe.servings ?? 2)
+        }
+        return out
+    }
+
     /// Ask "Always have it at home?" once per food, right after the person ticks it, when it's
     /// a pantry staple or the same food ticked again for another dish. Never asks twice.
     func offersAlwaysAtHome(after item: GroceryItem) -> Bool {

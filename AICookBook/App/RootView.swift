@@ -87,11 +87,11 @@ struct RootView: View {
         // ready before the user taps Order.
         .onChange(of: environment.groceryItems, initial: true) { _, items in
             guard environment.appState == .signedIn else { return }
-            SwiggyCartSync.shared.follow(items)
+            SwiggyCartSync.shared.follow(items, baseServings: environment.groceryBaseServings)
         }
         // Signed in to Swiggy (or out): start filling, or stop. Checked again at launch.
         .onChange(of: SwiggyAccount.shared.isConnected) { _, connected in
-            if connected { SwiggyCartSync.shared.follow(environment.groceryItems) }
+            if connected { SwiggyCartSync.shared.follow(environment.groceryItems, baseServings: environment.groceryBaseServings) }
         }
         .task(id: environment.appState == .signedIn) {
             if environment.appState == .signedIn { await SwiggyAccount.shared.refresh() }
