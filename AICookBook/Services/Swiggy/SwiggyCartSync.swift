@@ -140,7 +140,13 @@ final class SwiggyCartSync {
         items = wanted
         mode = wantedMode
         phase = .syncing
-        let task = Task { try await SwiggyBridgeClient.instamartCart(for: wanted, mode: wantedMode) }
+        let isTrial = SwiggyAccount.shared.isTrialMode
+        let task = Task {
+            if isTrial {
+                return SwiggyBridgeClient.trialInstamartCart(for: wanted, mode: wantedMode)
+            }
+            return try await SwiggyBridgeClient.instamartCart(for: wanted, mode: wantedMode)
+        }
         build = task
         Task { [weak self] in
             let result = await task.result

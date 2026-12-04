@@ -23,6 +23,8 @@ struct InstamartCartSheet: View {
     private let mode: ShopMode = ShopMode.saved ?? .value
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(AppEnvironment.self) private var environment
     @State private var wanted: [SwiggyBridgeClient.WantedItem]?   // nil: still `items`
     @State private var addingMore = false
@@ -38,7 +40,8 @@ struct InstamartCartSheet: View {
     @State private var lastTried: Date?             // shown under an error, so a retry visibly ran
     @State private var updatingLine: String?        // spinId whose stepper is waiting on Swiggy
     @State private var handingOff = false
-    @State private var payButtonFrame: CGRect?     // window coordinates; the glow grows from here
+    @State private var itemsPopped = false
+    @State private var exitStage: CartExitStage = .resting
 
     private static let savingsGreen = Color(hex: "1BA672")
 
@@ -47,7 +50,11 @@ struct InstamartCartSheet: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
-                        if let cart, cart.savings > 0 { savingsStrip(cart.savings) }
+                        if let cart, cart.savings > 0 {
+                            savingsStrip(cart.savings)
+                                .modifier(CartSlotModifier(index: 0, appeared: itemsPopped,
+                                                           exitStage: exitStage, reduceMotion: reduceMotion))
+                        }
                         VStack(alignment: .leading, spacing: AppSpacing.md) {
                             if loading {
                                 loadingState
@@ -65,6 +72,8 @@ struct InstamartCartSheet: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let cart, !cart.lines.isEmpty {
                         payBar(cart) { withAnimation(AppMotion.smooth) { proxy.scrollTo("bill", anchor: .top) } }
+                            .modifier(CartSlotModifier(index: cart.lines.count + 5, appeared: itemsPopped,
+                                                       exitStage: exitStage, reduceMotion: reduceMotion))
                     }
                 }
             }
@@ -78,6 +87,16 @@ struct InstamartCartSheet: View {
             }
         }
         .task { await build() }
+        .onChange(of: cart != nil, initial: true) { _, hasCart in
+            guard hasCart else { itemsPopped = false; return }
+            triggerItemsPop()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, !handingOff, exitStage != .resting else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.82)) {
+                exitStage = .resting
+            }
+        }
         // Swiggy was busy and the background sync tried again on its own: show that cart.
         .onChange(of: SwiggyCartSync.shared.phase) { _, phase in
             let sync = SwiggyCartSync.shared
@@ -232,6 +251,7 @@ struct InstamartCartSheet: View {
 
     @ViewBuilder
     private func cartContent(_ cart: SwiggyBridgeClient.InstamartCart) -> some View {
+        let baseAfterItems = cart.lines.count + 2
         if cart.isDemo {
             Label("Sample prices. Sign in to Swiggy on the bridge for your real cart.", systemImage: "info.circle")
                 .font(AppFont.body(13, weight: .semibold))
@@ -239,11 +259,17 @@ struct InstamartCartSheet: View {
                 .padding(AppSpacing.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(AppTheme.accentSoft, in: RoundedRectangle(cornerRadius: AppRadius.sm))
+                .modifier(CartSlotModifier(index: 0, appeared: itemsPopped,
+                                           exitStage: exitStage, reduceMotion: reduceMotion))
         }
 
         if !cart.lines.isEmpty {
             handoffSteps
+                .modifier(CartSlotModifier(index: 1, appeared: itemsPopped,
+                                           exitStage: exitStage, reduceMotion: reduceMotion))
             modeLabel
+                .modifier(CartSlotModifier(index: 1, appeared: itemsPopped,
+                                           exitStage: exitStage, reduceMotion: reduceMotion))
         }
 
         if cart.lines.isEmpty {
@@ -254,6 +280,8 @@ struct InstamartCartSheet: View {
                 .padding(.vertical, AppSpacing.xl)
         } else {
             itemsCard(cart)
+                .modifier(CartSlotModifier(index: baseAfterItems, appeared: itemsPopped,
+                                           exitStage: exitStage, reduceMotion: reduceMotion))
         }
 
         if let updateError {
@@ -264,17 +292,28 @@ struct InstamartCartSheet: View {
 
         if !cart.notFound.isEmpty {
             infoCard(title: "Not on Instamart right now", body: cart.notFound.joined(separator: ", "))
+                .modifier(CartSlotModifier(index: baseAfterItems + 1, appeared: itemsPopped,
+                                           exitStage: exitStage, reduceMotion: reduceMotion))
         }
         if let skipped = cart.skipped, !skipped.isEmpty {
             infoCard(title: "Add these in Swiggy", body: skipped.joined(separator: ", "))
+                .modifier(CartSlotModifier(index: baseAfterItems + 1, appeared: itemsPopped,
+                                           exitStage: exitStage, reduceMotion: reduceMotion))
         }
 
-        if !cart.bill.isEmpty { billCard(cart).id("bill") }
+        if !cart.bill.isEmpty {
+            billCard(cart)
+                .id("bill")
+                .modifier(CartSlotModifier(index: baseAfterItems + 2, appeared: itemsPopped,
+                                           exitStage: exitStage, reduceMotion: reduceMotion))
+        }
 
         ForEach(cart.warnings.filter { !$0.hasPrefix("Demo") && !cart.lines.isEmpty }, id: \.self) { warning in
             Label(warning, systemImage: "exclamationmark.triangle")
                 .font(AppFont.body(13))
                 .foregroundStyle(AppTheme.textSecondary)
+                .modifier(CartSlotModifier(index: baseAfterItems + 3, appeared: itemsPopped,
+                                           exitStage: exitStage, reduceMotion: reduceMotion))
         }
 
         if !cart.lines.isEmpty {
@@ -285,6 +324,8 @@ struct InstamartCartSheet: View {
                 .padding(AppSpacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card))
+                .modifier(CartSlotModifier(index: baseAfterItems + 3, appeared: itemsPopped,
+                                           exitStage: exitStage, reduceMotion: reduceMotion))
         }
     }
 
@@ -310,8 +351,10 @@ struct InstamartCartSheet: View {
             .padding(.top, AppSpacing.md)
             .padding(.bottom, AppSpacing.xs)
 
-            ForEach(cart.lines) { line in
+            ForEach(Array(cart.lines.enumerated()), id: \.element.id) { index, line in
                 lineRow(line, in: cart)
+                    .modifier(CartSlotModifier(index: index + 2, appeared: itemsPopped,
+                                               exitStage: exitStage, reduceMotion: reduceMotion))
             }
 
             addMoreRow
@@ -637,7 +680,6 @@ struct InstamartCartSheet: View {
                     .background(AppTheme.brand, in: RoundedRectangle(cornerRadius: AppRadius.card))
             }
             .buttonStyle(PressableStyle())
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { payButtonFrame = $0 }
             .disabled(handingOff || updatingLine != nil)
             .accessibilityHint("Opens your Swiggy cart. You check out and pay in Swiggy.")
         }
@@ -697,7 +739,9 @@ struct InstamartCartSheet: View {
         updatingLine = line.spinId
         updateError = nil
         do {
-            let updated = try await SwiggyBridgeClient.updateCart(lines)
+            let updated = SwiggyAccount.shared.isTrialMode
+                ? SwiggyBridgeClient.updateTrialCart(lines)
+                : try await SwiggyBridgeClient.updateCart(lines)
             withAnimation(AppMotion.snappy) { self.cart = updated }
             SwiggyCartSync.shared.remember(updated)
         } catch {
@@ -706,14 +750,45 @@ struct InstamartCartSheet: View {
         updatingLine = nil
     }
 
-    /// The glow grows out of the button to the screen edges, then Swiggy opens on this cart (the app if installed, else the website).
+    private func triggerItemsPop() {
+        itemsPopped = false
+        if reduceMotion {
+            itemsPopped = true
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(30))
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                itemsPopped = true
+            }
+        }
+    }
+
+    /// Pops each card/item out of its slot and eases them rightward one by one toward Swiggy.
     private func proceedToPay() async {
         guard !handingOff else { return }
         handingOff = true
         Haptics.success()
-        await EdgeGlow.play(from: payButtonFrame, originCornerRadius: AppRadius.card)
+        if reduceMotion {
+            withAnimation(.easeOut(duration: 0.18)) { exitStage = .fallingDown }
+            try? await Task.sleep(for: .milliseconds(200))
+        } else {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.68)) {
+                exitStage = .poppingOut
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            withAnimation(.timingCurve(0.42, 0.0, 0.85, 0.35, duration: 0.50)) {
+                exitStage = .fallingDown
+            }
+            let cascadeTail = min(Double((cart?.lines.count ?? 0) + 5) * 65, 500)
+            try? await Task.sleep(for: .milliseconds(Int(460 + cascadeTail)))
+        }
         await SwiggyHandoff.openInstamartCart()
-        await EdgeGlow.dismiss()
+        // If handoff kept us in-app (e.g. simulator/cancelled), pop cards back into their slots.
+        try? await Task.sleep(for: .milliseconds(350))
+        withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84)) {
+            exitStage = .resting
+        }
         handingOff = false
     }
 
@@ -755,6 +830,73 @@ struct InstamartCartSheet: View {
 
     private static func rupees(_ value: Double) -> String {
         value == value.rounded() ? "₹\(Int(value))" : String(format: "₹%.2f", value)
+    }
+}
+
+private enum CartExitStage: Equatable {
+    case resting
+    case poppingOut
+    case fallingDown
+}
+
+private struct CartSlotModifier: ViewModifier {
+    let index: Int
+    let appeared: Bool
+    let exitStage: CartExitStage
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        let appearStagger = min(Double(index) * 0.035, 0.24)
+        let exitStagger = min(Double(index) * 0.065, 0.50)
+
+        if reduceMotion {
+            content.opacity(appeared && exitStage == .resting ? 1 : 0)
+        } else {
+            let scale: CGFloat = switch exitStage {
+            case .resting:     appeared ? 1.0 : 0.90
+            case .poppingOut:  1.04
+            case .fallingDown: 0.90
+            }
+            let xOffset: CGFloat = switch exitStage {
+            case .resting:     0
+            case .poppingOut:  -6
+            case .fallingDown: 440
+            }
+            let yOffset: CGFloat = switch exitStage {
+            case .resting:     appeared ? 0 : 16
+            case .poppingOut:  -8
+            case .fallingDown: 110
+            }
+            let tilt: Double = switch exitStage {
+            case .resting:     0
+            case .poppingOut:  -1.6
+            case .fallingDown: 5.5
+            }
+            let opacity: Double = switch exitStage {
+            case .resting:     appeared ? 1 : 0
+            case .poppingOut:  1
+            case .fallingDown: 0
+            }
+            let exitAnimation: Animation = exitStage == .poppingOut
+                ? .spring(response: 0.34, dampingFraction: 0.68).delay(exitStagger * 0.5)
+                : .timingCurve(0.42, 0.0, 0.85, 0.35, duration: 0.50).delay(exitStagger)
+
+            content
+                .scaleEffect(scale)
+                .rotationEffect(.degrees(tilt))
+                .offset(x: xOffset, y: yOffset)
+                .shadow(
+                    color: .black.opacity(exitStage == .poppingOut ? 0.14 : 0),
+                    radius: exitStage == .poppingOut ? 12 : 0,
+                    y: exitStage == .poppingOut ? 6 : 0
+                )
+                .opacity(opacity)
+                .animation(exitAnimation, value: exitStage)
+                .animation(
+                    .spring(response: 0.42, dampingFraction: 0.78).delay(appearStagger),
+                    value: appeared
+                )
+        }
     }
 }
 

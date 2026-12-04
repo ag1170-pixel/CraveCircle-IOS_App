@@ -224,6 +224,56 @@ enum SwiggyBridgeClient {
         return try await post("instamart/update", body: ["items": items])
     }
 
+    /// Local preview cart used when `SwiggyAccount.shared.isTrialMode` is enabled so users can
+    /// inspect the cart and test the app-switch animation without signing in to Swiggy.
+    static func trialInstamartCart(for items: [WantedItem], mode: ShopMode = .value) -> InstamartCart {
+        let source = items.isEmpty
+            ? [WantedItem(name: "Paneer", need: "200g"), WantedItem(name: "Tomatoes", need: "250g")]
+            : items
+        let lines: [CartLine] = source.enumerated().map { idx, item in
+            let basePrice = Double(45 + (idx % 5) * 20 + (mode == .quality ? 25 : 0))
+            return CartLine(
+                query: item.name,
+                spinId: "trial-spin-\(idx)-\(item.name.lowercased())",
+                skuId: "trial-sku-\(idx)",
+                name: item.name.capitalized,
+                variant: "1 pack",
+                need: item.need,
+                packAmount: nil,
+                packUnit: nil,
+                needAmount: nil,
+                quantity: 1,
+                maxQuantity: 10,
+                stockNote: nil,
+                price: basePrice,
+                mrp: basePrice + 12,
+                imageUrl: nil
+            )
+        }
+        return updateTrialCart(lines, mode: mode)
+    }
+
+    static func updateTrialCart(_ lines: [CartLine], mode: ShopMode = ShopMode.saved ?? .value) -> InstamartCart {
+        let itemTotal = Int(lines.reduce(0) { $0 + $1.price * Double($1.quantity) }.rounded())
+        let handling = lines.isEmpty ? 0 : 9
+        let toPay = itemTotal + handling
+        return InstamartCart(
+            mode: "trial",
+            address: "Trial Address · Indiranagar",
+            eta: "11 mins",
+            lines: lines,
+            notFound: [],
+            skipped: nil,
+            bill: [
+                BillLine(label: "Item total", value: "₹\(itemTotal)"),
+                BillLine(label: "Handling fee", value: "₹\(handling)"),
+                BillLine(label: "Delivery fee", value: "FREE")
+            ],
+            toPay: "₹\(toPay)",
+            warnings: ["Trial user preview — connect a Swiggy account in Profile for live prices & checkout."]
+        )
+    }
+
     static func food(for dish: String) async throws -> FoodResults {
         try await post("food/search", body: ["query": dish])
     }

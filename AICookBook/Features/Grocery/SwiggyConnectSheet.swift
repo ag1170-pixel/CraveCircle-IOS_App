@@ -63,12 +63,26 @@ struct SwiggyConnectSheet: View {
             }
             .buttonStyle(PressableStyle())
             .disabled(working)
+
+            Button {
+                startTrialUser()
+            } label: {
+                Text("Continue as Trial User")
+                    .font(AppFont.body(15, weight: .semibold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card))
+                    .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke(AppTheme.hairline, lineWidth: 1))
+            }
+            .buttonStyle(PressableStyle())
+            .disabled(working)
         }
         .padding(AppSpacing.md)
         .padding(.top, AppSpacing.md)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(AppTheme.background.ignoresSafeArea())
-        .presentationDetents([.height(errorText == nil ? 400 : 440)])
+        .presentationDetents([.height(errorText == nil ? 454 : 494)])
         .presentationDragIndicator(.visible)
     }
 
@@ -82,6 +96,16 @@ struct SwiggyConnectSheet: View {
                 .font(AppFont.body(14))
                 .foregroundStyle(AppTheme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func startTrialUser() {
+        SwiggyAccount.shared.startTrialUser()
+        Haptics.success()
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            onConnected()
         }
     }
 

@@ -81,9 +81,11 @@ struct ProfileScreen: View {
 
     /// The person's own Swiggy account, which their cart is filled in. Connect or disconnect.
     private var swiggyAccountRow: some View {
-        let connected = SwiggyAccount.shared.isConnected
+        let account = SwiggyAccount.shared
+        let connected = account.isConnected
+        let detail = account.isTrialMode ? "Trial user" : (connected ? "Connected" : "Not connected")
         return SettingRow(icon: "bag.fill", title: "Swiggy account",
-                          detail: connected ? "Connected" : "Not connected", tint: Color(hex: "FC8019")) {
+                          detail: detail, tint: Color(hex: "FC8019")) {
             if connected { confirmSwiggyDisconnect = true } else { showSwiggyConnect = true }
         }
         .swiggyConnectSheet(isPresented: $showSwiggyConnect) {}

@@ -17,6 +17,7 @@ import Foundation
 import Observation
 import Security
 import SwiftUI
+import UIKit
 
 @MainActor
 @Observable
@@ -25,7 +26,10 @@ final class SwiggyAccount {
 
     /// Last known answer, kept so the UI is right at launch before the bridge replies.
     private(set) var isConnected: Bool = UserDefaults.standard.bool(forKey: connectedKey)
+    /// Local trial user bypasses Swiggy OTP login and fills a preview cart for testing handoff.
+    private(set) var isTrialMode: Bool = UserDefaults.standard.bool(forKey: trialKey)
     private static let connectedKey = "swiggy_connected"
+    private static let trialKey = "swiggy_trial_mode"
 
     private init() {}
 
@@ -44,9 +48,17 @@ final class SwiggyAccount {
 
     /// Ask the bridge whether this device's Swiggy sign-in is still there.
     func refresh() async {
+        guard !isTrialMode else { return }
         if let connected = try? await SwiggyBridgeClient.connectionStatus() {
             setConnected(connected)
         }
+    }
+
+    /// Enable local trial mode so the cart preview and app-switch animation can be tested without Swiggy login.
+    func startTrialUser() {
+        setTrialMode(true)
+        setConnected(true)
+        SwiggyCartSync.shared.reset()
     }
 
     /// Open Swiggy's sign-in in a web sheet and wait until the user is back in the app.
@@ -71,12 +83,16 @@ final class SwiggyAccount {
             .queryItems?.first { $0.name == "error" }?.value
         if error == "cancelled" { throw CancellationError() }
         if error != nil { throw ConnectError.failed }
+        setTrialMode(false)
         setConnected(true)
     }
 
     /// Forget this device's Swiggy sign-in on the bridge.
     func disconnect() async {
-        try? await SwiggyBridgeClient.disconnect()
+        if !isTrialMode {
+            try? await SwiggyBridgeClient.disconnect()
+        }
+        setTrialMode(false)
         setConnected(false)
         SwiggyCartSync.shared.reset()
     }
@@ -96,6 +112,11 @@ final class SwiggyAccount {
     private func setConnected(_ value: Bool) {
         isConnected = value
         UserDefaults.standard.set(value, forKey: Self.connectedKey)
+    }
+
+    private func setTrialMode(_ value: Bool) {
+        isTrialMode = value
+        UserDefaults.standard.set(value, forKey: Self.trialKey)
     }
 
     enum ConnectError: LocalizedError {
@@ -143,5 +164,21 @@ final class SwiggyAccount {
             ]
             SecItemDelete(query as CFDictionary)
         }
+    }
+}
+
+/// Opens Swiggy on the Instamart cart. Swiggy's iOS app claims `swiggy.com/instamart/*`
+/// universal links, so with Swiggy installed this opens the Swiggy app directly; without the
+/// app it falls back to `swiggy.com` in Safari.
+@MainActor
+enum SwiggyHandoff {
+    static let instamartCart = URL(string: "https://www.swiggy.com/instamart/cart")!
+
+    @discardableResult
+    static func openInstamartCart() async -> Bool {
+        if await UIApplication.shared.open(instamartCart, options: [.universalLinksOnly: true]) {
+            return true
+        }
+        return await UIApplication.shared.open(instamartCart)
     }
 }

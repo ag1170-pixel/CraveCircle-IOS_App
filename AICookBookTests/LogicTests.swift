@@ -1648,3 +1648,25 @@ final class TranscriptStepTests: XCTestCase {
         XCTAssertFalse(toast?.directions.contains { $0.text.contains("Arrange the bread") } ?? true)
     }
 }
+
+final class SwiggyTrialCartTests: XCTestCase {
+    func testTrialCartBuildsLinesAndUpdatesQuantitiesLocally() {
+        let items = [
+            SwiggyBridgeClient.WantedItem(name: "paneer", need: "200g"),
+            SwiggyBridgeClient.WantedItem(name: "tomatoes", need: "250g")
+        ]
+        let cart = SwiggyBridgeClient.trialInstamartCart(for: items, mode: .value)
+        XCTAssertEqual(cart.mode, "trial")
+        XCTAssertTrue(cart.isDemo)
+        XCTAssertEqual(cart.lines.count, 2)
+        XCTAssertEqual(cart.lines[0].name, "Paneer")
+        XCTAssertEqual(cart.lines[0].need, "200g")
+
+        var edited = cart.lines
+        edited[0].quantity = 2
+        let updated = SwiggyBridgeClient.updateTrialCart(edited)
+        let expectedTotal = Int(edited[0].price * 2 + edited[1].price)
+        XCTAssertEqual(Int(updated.itemTotal.rounded()), expectedTotal)
+        XCTAssertEqual(updated.toPay, "₹\(expectedTotal + 9)")
+    }
+}
