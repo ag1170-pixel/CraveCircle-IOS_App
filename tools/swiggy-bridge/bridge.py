@@ -701,7 +701,11 @@ class Swiggy:
         chosen = next((a for a in addresses if a["id"] == default), addresses[0])
         return chosen
 
-    SEARCH_TTL = 2 * 60 * 60         # search results are reused for 2 hours (the cart update is live anyway)
+    # The list is built from remembered searches; only the cart itself is live. Products and
+    # offers change slowly, and update_cart answers with today's prices and drops anything out of
+    # stock (that search is then forgotten so the next cart looks again). A repeat order costs
+    # 1-2 Swiggy calls instead of one per ingredient, which keeps every user under the shared limit.
+    SEARCH_TTL = 24 * 60 * 60
     ADDRESS_TTL = 10 * 60
 
     def _search(self, query):
@@ -737,9 +741,17 @@ class Swiggy:
             with self.search_lock:
                 self.inflight.pop(key, None)
 
+    def _forget_search(self, name):
+        if not name or not self.address:
+            return
+        key = (self.address["id"], matcher.Ingredient(name).search.strip().lower())
+        with self.search_lock:
+            if self.searches.pop(key, None) is not None:
+                self._save_searches()
+
     @classmethod
     def load_searches(cls):
-        """Recent searches survive a restart (a restart shouldn't cost a burst of Swiggy calls)."""
+        """Remembered searches survive a restart (a restart shouldn't cost a burst of Swiggy calls)."""
         saved = _load(SEARCH_FILE) or {}
         now = time.time()
         for key, (products, at) in saved.items():
@@ -836,7 +848,9 @@ class Swiggy:
                 "imageUrl": item.get("imageUrl"),
             })
         for gone in (cart.get("removedOutOfStockItems") or []) + (cart.get("unserviceableItems") or []):
-            not_found.append(self.queries.get(gone.get("spinId"), gone.get("itemName", "")))
+            name = self.queries.get(gone.get("spinId"), gone.get("itemName", ""))
+            not_found.append(name)
+            self._forget_search(name)    # the remembered listing is stale for this one: search afresh next time
         capped = [f"{c.get('itemName', 'An item')}: up to {c.get('cappedQuantity')}"
                   for c in cart.get("reducedQuantityItems") or []]
         warnings = [w for w in (cart.get("addressWarning"),
