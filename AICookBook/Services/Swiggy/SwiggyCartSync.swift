@@ -53,6 +53,9 @@ final class SwiggyCartSync {
     /// While Swiggy has asked us to wait: when the queued retry runs. Asking sooner only gets
     /// "busy" again (and the bridge refuses before reaching Swiggy), so don't.
     @ObservationIgnored private var retryAt: Date?
+    /// The wait above is Swiggy's own rate limit. Other waits (server offline, slow) let a
+    /// person's "Try again" go through at once.
+    @ObservationIgnored private var rateLimited = false
     private static let maxAttempts = 5
 
     private init() {}
@@ -93,7 +96,7 @@ final class SwiggyCartSync {
     func cart(for wanted: [SwiggyBridgeClient.WantedItem], mode: ShopMode) async throws -> SwiggyBridgeClient.InstamartCart {
         debounce?.cancel()
         if matches(wanted, mode), let cart, phase == .ready { return cart }
-        if matches(wanted, mode), phase == .waiting, let retryAt, retryAt > .now {
+        if matches(wanted, mode), phase == .waiting, rateLimited, let retryAt, retryAt > .now {
             throw SwiggyBridgeClient.BridgeError.busy(retryAfter: Int(retryAt.timeIntervalSinceNow.rounded(.up)))
         }
         if !matches(wanted, mode) || build == nil || phase == .failed || phase == .waiting {
@@ -115,6 +118,7 @@ final class SwiggyCartSync {
         phase = .idle
         attempts = 0
         retryAt = nil
+        rateLimited = false
     }
 
     /// The +/- steppers changed the cart; keep it so reopening shows the same quantities.
@@ -132,6 +136,7 @@ final class SwiggyCartSync {
         retry?.cancel()
         attempts += 1
         retryAt = nil
+        rateLimited = false
         items = wanted
         mode = wantedMode
         phase = .syncing
@@ -150,6 +155,7 @@ final class SwiggyCartSync {
                 if let delay = (error as? SwiggyBridgeClient.BridgeError)?.retryDelay,
                    self.attempts < Self.maxAttempts {
                     self.phase = .waiting
+                    if case .busy? = error as? SwiggyBridgeClient.BridgeError { self.rateLimited = true }
                     self.retryAt = .now.addingTimeInterval(TimeInterval(delay.components.seconds))
                     self.retry = Task { [weak self] in
                         try? await Task.sleep(for: delay)

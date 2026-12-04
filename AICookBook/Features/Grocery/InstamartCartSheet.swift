@@ -35,6 +35,7 @@ struct InstamartCartSheet: View {
     @State private var showSwiggyConnect = false
     @State private var updateError: String?
     @State private var loading = true
+    @State private var lastTried: Date?             // shown under an error, so a retry visibly ran
     @State private var updatingLine: String?        // spinId whose stepper is waiting on Swiggy
     @State private var handingOff = false
     @State private var payButtonFrame: CGRect?     // window coordinates; the glow grows from here
@@ -200,6 +201,11 @@ struct InstamartCartSheet: View {
                 .font(AppFont.body(15))
                 .foregroundStyle(AppTheme.textPrimary)
                 .multilineTextAlignment(.center)
+            if let lastTried {
+                Text("Last tried at \(lastTried.formatted(date: .omitted, time: .shortened))")
+                    .font(AppFont.body(12))
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
             if needsAddress {
                 // Swiggy asks for an address on its cart page; back here, Try again fills the cart.
                 Button("Open Swiggy") { Task { await SwiggyHandoff.openInstamartCart() } }
@@ -651,6 +657,7 @@ struct InstamartCartSheet: View {
             return
         }
         loading = cart == nil          // adding one more item keeps the cart on screen
+        let started = ContinuousClock.now
         // A newer build (the list changed while we waited) cancels the one we joined: join again.
         for _ in 0..<3 {
             do {
@@ -663,7 +670,15 @@ struct InstamartCartSheet: View {
             } catch {
                 // With a cart already on screen (adding one more item), keep it and say so below.
                 if case .noAddress? = error as? SwiggyBridgeClient.BridgeError { needsAddress = true }
-                if cart == nil { errorText = error.localizedDescription } else { updateError = error.localizedDescription }
+                if cart == nil {
+                    // A fast failure would only flash the spinner; hold it long enough to see.
+                    try? await Task.sleep(until: started + .milliseconds(900))
+                    errorText = error.localizedDescription
+                    lastTried = .now
+                    Haptics.warning()
+                } else {
+                    updateError = error.localizedDescription
+                }
                 break
             }
         }

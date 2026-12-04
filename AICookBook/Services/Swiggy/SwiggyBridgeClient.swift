@@ -39,6 +39,8 @@ enum SwiggyBridgeClient {
         /// This person hasn't signed in to their Swiggy account (or the sign-in expired).
         case notConnected
         case unreachable
+        /// The bridge's server (the homelab, or its Cloudflare tunnel) is down. Not Swiggy.
+        case offline
         case timedOut
         /// Swiggy is rate-limiting; the bridge pauses calls for `retryAfter` seconds.
         case busy(retryAfter: Int)
@@ -50,6 +52,7 @@ enum SwiggyBridgeClient {
             switch self {
             case .notConnected: return "Connect your Swiggy account to fill your cart."
             case .unreachable: return "Couldn't connect. Check your internet and try again."
+            case .offline: return "The CraveCircle cart server is offline right now, so the cart can't fill. Your list is saved. Try again in a few minutes."
             case .timedOut: return "Swiggy is taking too long to answer. Try again in a minute."
             case .busy: return "Swiggy is busy right now. We'll fill your cart as soon as it answers."
             case .noAddress: return "Add a delivery address in Swiggy first."
@@ -61,7 +64,7 @@ enum SwiggyBridgeClient {
         var retryDelay: Duration? {
             switch self {
             case .busy(let seconds): return .seconds(max(seconds, 30) + 5)
-            case .timedOut, .unreachable: return .seconds(60)
+            case .timedOut, .unreachable, .offline: return .seconds(60)
             case .server, .notConnected, .noAddress: return nil
             }
         }
@@ -263,6 +266,10 @@ enum SwiggyBridgeClient {
         if http.statusCode == 409,
            (try? JSONDecoder().decode(NotConnectedBody.self, from: data))?.code == "no_address" {
             throw BridgeError.noAddress
+        }
+        // 502/504 and Cloudflare's 520-530 (530 = tunnel not connected): our server is down, not Swiggy.
+        if http.statusCode == 502 || http.statusCode == 504 || (520...530).contains(http.statusCode) {
+            throw BridgeError.offline
         }
         if http.statusCode == 503 || http.statusCode == 429 {
             throw BridgeError.busy(retryAfter: (try? JSONDecoder().decode(BusyBody.self, from: data))?.retryAfter ?? 60)
