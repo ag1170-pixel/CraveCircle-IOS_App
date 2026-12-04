@@ -67,6 +67,8 @@ struct RecipeDetailScreen: View {
     @State private var showScaleRecipeSheet = false
     @State private var showAddToGrocerySheet = false
     @State private var groceryBannerText = ""
+    @State private var bannerUndo: (() -> Void)? = nil   // "Undo" on the banner when set
+    @State private var bannerToken = UUID()             // a newer banner keeps its own timer
     @State private var showSwiggyConnect = false                     // first time: sign in to your own Swiggy
     @State private var showShopPrep = false                          // how many people + how to shop
     @State private var viewStartTime: Date? = nil
@@ -131,6 +133,22 @@ struct RecipeDetailScreen: View {
         // Like, Share and More sit in the navigation bar beside Back. Drawn as a floating overlay
         // they were under the transparent bar, which took every tap.
         .toolbar { topControls }
+        // One number per dish: on the grocery list, the page shows the list's servings, and a
+        // change on either side follows the other.
+        .onChange(of: environment.groceryServings(for: recipe), initial: true) { _, onList in
+            if let onList, onList != servings { servings = onList }
+        }
+        .onChange(of: servings) { old, new in
+            guard let onList = environment.groceryServings(for: recipe), onList != new else { return }
+            environment.setGroceryServings(recipe: recipe, to: new)
+            SwiggyCartSync.shared.follow(environment.groceryItems, baseServings: environment.groceryBaseServings)
+            let dish = GrocerySort.shortDishName(recipe.title)
+            showBanner("Your list now cooks \(dish) for \(new)", undo: {
+                environment.setGroceryServings(recipe: recipe, to: onList)
+                SwiggyCartSync.shared.follow(environment.groceryItems, baseServings: environment.groceryBaseServings)
+                servings = onList
+            })
+        }
         .task(id: recipe.id) {
             environment.refreshAuthoritativeNutrition(for: recipe)
             await environment.refreshLikeCount(for: recipe.id)
@@ -189,6 +207,16 @@ struct RecipeDetailScreen: View {
                     Text(groceryBannerText)
                         .font(AppFont.body(14, weight: .semibold))
                         .foregroundStyle(AppTheme.textPrimary)
+                    if let undo = bannerUndo {
+                        Button("Undo") {
+                            Haptics.tap()
+                            bannerUndo = nil
+                            withAnimation { showGroceryBanner = false }
+                            undo()
+                        }
+                        .font(AppFont.body(14, weight: .bold))
+                        .foregroundStyle(AppTheme.brand)
+                    }
                 }
                 .padding(.horizontal, AppSpacing.md)
                 .padding(.vertical, 12)
@@ -659,10 +687,15 @@ struct RecipeDetailScreen: View {
         showBanner(message)
     }
 
-    private func showBanner(_ text: String) {
+    private func showBanner(_ text: String, undo: (() -> Void)? = nil) {
         groceryBannerText = text
+        bannerUndo = undo
+        let token = UUID()
+        bannerToken = token
         withAnimation { showGroceryBanner = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (undo == nil ? 2.5 : 4)) {
+            guard bannerToken == token else { return }
+            bannerUndo = nil
             withAnimation { showGroceryBanner = false }
         }
     }
@@ -1011,7 +1044,16 @@ struct RecipeDetailScreen: View {
     private var ingredientsList: some View {
         let baseServings = recipe.servings ?? 2
         return VStack(alignment: .leading, spacing: AppSpacing.md) {
-            if servings != baseServings {
+            if IngredientListFormat.givesNoAmounts(recipe.ingredients.flatMap(\.items)) {
+                // A reel that never said how much: be plain about it instead of "amounts adjust".
+                Label("No amounts in this recipe. Servings set how many packs we buy.", systemImage: "info.circle")
+                    .font(AppFont.body(12, weight: .medium))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else if servings != baseServings {
                 HStack(spacing: 6) {
                     Image(systemName: "person.2.fill")
                         .font(.system(size: 12, weight: .semibold))

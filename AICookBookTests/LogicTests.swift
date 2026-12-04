@@ -187,6 +187,12 @@ final class GrocerySortTests: XCTestCase {
         XCTAssertEqual(DishFoods.missing(title: "Chocolate Lava Cake", ingredients: ["flour"]), [])
     }
 
+    func testRecipeWithoutAnyAmounts() {
+        XCTAssertTrue(IngredientListFormat.givesNoAmounts(["rajma", "rice", "salt"]))
+        XCTAssertFalse(IngredientListFormat.givesNoAmounts(["rajma", "1 cup rice"]))
+        XCTAssertFalse(IngredientListFormat.givesNoAmounts([]))
+    }
+
     /// A spice with no amount: the item carries servings over the dish's own, added across dishes.
     func testNoAmountCarriesServingsScale() {
         let rajma = GroceryItem(id: "1", ingredientName: "turmeric", checked: false, recipeName: "Rajma", servings: 11)

@@ -391,6 +391,12 @@ enum IngredientListFormat {
         return "\(t[number]) \(name)"
     }
 
+    /// True when no ingredient line has an amount (a reel that never said how much). Servings
+    /// then change how many packs the cart buys, not any amount on the page.
+    static func givesNoAmounts(_ lines: [String]) -> Bool {
+        !lines.isEmpty && lines.allSatisfy { displayParts($0).amount.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
     static func displayParts(_ raw: String) -> DisplayParts {
         let line = cookLine(raw)
         if let flipped = nameThenAmount(line) {

@@ -2,21 +2,21 @@
 //  ShopPrepSheet.swift
 //  CraveCircle (AICookBook)
 //
-//  "Before we fill your cart": one short question before the Swiggy cart is built. How to shop
-//  (save money or best quality) and, from a recipe, how many people you're cooking for. The
-//  choice is remembered; the cart has a switch to change it later.
+//  "Before we fill your cart": one short question before the Swiggy cart is built: how to shop
+//  (save money or best quality). It never asks how many people again: that is the recipe page's
+//  (or the grocery list's) number, so the two can't disagree. The choice is remembered; the
+//  cart has a switch to change it later.
 //
 
 import SwiftUI
 
 struct ShopPrepSheet: View {
-    /// Shown only when ordering from a recipe; the grocery list is already scaled.
+    /// The people chosen on the recipe page, passed straight through; nil from the grocery list.
     var servings: Int?
     let onContinue: (ShopMode, Int?) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var mode: ShopMode = ShopMode.saved ?? .value
-    @State private var people = 2
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
@@ -32,25 +32,6 @@ struct ShopPrepSheet: View {
                     .foregroundStyle(AppTheme.textSecondary)
             }
 
-            if servings != nil {
-                HStack {
-                    Label("Cooking for", systemImage: "person.2.fill")
-                        .font(AppFont.body(16, weight: .semibold))
-                        .foregroundStyle(AppTheme.textPrimary)
-                    Spacer()
-                    Stepper(value: $people, in: 1...20) {
-                        Text(people == 1 ? "1 person" : "\(people) people")
-                            .font(AppFont.body(16, weight: .bold))
-                            .foregroundStyle(AppTheme.textPrimary)
-                            .contentTransition(.numericText())
-                    }
-                    .fixedSize()
-                    .accessibilityLabel("Cooking for \(people) people")
-                }
-                .padding(AppSpacing.sm)
-                .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card))
-            }
-
             Text("How should we shop?")
                 .font(AppFont.body(13, weight: .bold))
                 .foregroundStyle(AppTheme.textSecondary)
@@ -63,7 +44,7 @@ struct ShopPrepSheet: View {
             Button {
                 Haptics.tap()
                 ShopMode.saved = mode
-                onContinue(mode, servings == nil ? nil : people)
+                onContinue(mode, servings)
                 dismiss()
             } label: {
                 Text(servings == nil ? "Fill my cart" : "Add to list & fill cart")
@@ -78,7 +59,6 @@ struct ShopPrepSheet: View {
         .padding(AppSpacing.md)
         .padding(.top, AppSpacing.sm)
         .background(AppTheme.background)
-        .onAppear { if let servings { people = servings } }
         .presentationDetents([.height(servings == nil ? 400 : 490)])
         .presentationDragIndicator(.visible)
     }

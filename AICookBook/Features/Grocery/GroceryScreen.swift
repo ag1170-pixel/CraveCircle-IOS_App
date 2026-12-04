@@ -265,6 +265,11 @@ struct GroceryScreen: View {
                         .font(AppFont.body(16, weight: .bold))
                         .foregroundStyle(AppTheme.textPrimary)
                         .contentTransition(.numericText())
+                    if let mix = servingsMix {
+                        Label(mix, systemImage: "person.2.fill")
+                            .font(AppFont.body(12, weight: .semibold))
+                            .foregroundStyle(AppTheme.brand)
+                    }
                     // Filled in the background as the list changes (SwiggyCartSync).
                     Group {
                         if SwiggyCartSync.shared.isReady(for: toBuy, mode: ShopMode.saved ?? .value) {
@@ -299,7 +304,7 @@ struct GroceryScreen: View {
             }
             .buttonStyle(PressableStyle())
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(headline). We fill your cart, you just check out.")
+            .accessibilityLabel("\(headline). \(servingsMix.map { "\($0). " } ?? "")We fill your cart, you just check out.")
             .accessibilityHint("Opens a cart with the items you haven't checked off")
         }
         .padding(.horizontal, AppSpacing.sm)
@@ -485,6 +490,14 @@ struct GroceryScreen: View {
 
     private func servings(of recipe: Recipe) -> Int {
         environment.groceryServings(for: recipe) ?? max(1, recipe.servings ?? 2)
+    }
+
+    /// "Rajma 6 · Korma 2": who each dish is cooked for, shown on the order card only when the
+    /// dishes differ (the people button then says "Mix"), so nobody orders without seeing it.
+    private var servingsMix: String? {
+        guard sharedServings == nil, servingsTargets.count > 1 else { return nil }
+        return servingsTargets.map { "\(GrocerySort.shortDishName($0.title)) \(servings(of: $0))" }
+            .joined(separator: " · ")
     }
 
     /// The people count shown on the card: shared by every target, or nil when the dishes differ.
