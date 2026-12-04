@@ -1030,7 +1030,7 @@ struct RecipeDetailScreen: View {
                     }
                     ChecklistRow(
                         title: boldQuantities(IndianIngredientNames.shown(IngredientListFormat.tidyText(
-                            step.text.trimmingCharacters(in: .whitespacesAndNewlines))), size: 17),
+                            DirectionStepParser.pageText(step.text))), size: 17),
                         subtitle: nil,
                         stepNumber: i + 1,
                         chips: [],

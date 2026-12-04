@@ -1407,3 +1407,30 @@ final class TidyTextTests: XCTestCase {
         XCTAssertEqual(IngredientListFormat.tidyText("Plain step. No brackets"), "Plain step. No brackets")
     }
 }
+
+final class TranscriptStepTests: XCTestCase {
+    private let dump = "Super delicious caramelized onion toast Just with onion cheese, in the toast taste Let's see how to make it Add butter in a pan Add onion after melting Now saute for 1 minute and add garlic Add onion butter and caramelize well Add milk now Add oregano and chilli flakes Mix well Now add cheese and mix well This will give a creamy texture Turn off the stove and add coriander leaves That's it, caramelized onion bread is ready Kids will also like this toast Try it"
+
+    func testRawTranscriptGetsItsFullStopsBack() {
+        let text = DirectionStepParser.pageText(dump)
+        XCTAssertTrue(text.contains("Add butter in a pan. Add onion after melting. Now saute for 1 minute and add garlic."), text)
+        XCTAssertTrue(text.hasSuffix("Try it."), text)
+    }
+
+    func testNamesAfterGlueWordsStayInTheSentence() {
+        let long = Array(repeating: "stir it well and keep going", count: 7).joined(separator: " ")
+        let text = DirectionStepParser.pageText(long + " then add Kashmiri chilli with Maggi masala Serve hot")
+        XCTAssertTrue(text.contains("add Kashmiri chilli with Maggi masala. Serve hot."), text)
+    }
+
+    func testPunctuatedStepsAreLeftAlone() {
+        let step = "Boil potatoes just until fork tender. To pressure cook, cook for 3 whistles."
+        XCTAssertEqual(DirectionStepParser.pageText(step), step)
+    }
+
+    func testBuiltInOnionToastHasRealSteps() {
+        let toast = Recipe.foodComRecipes.first { $0.id == "recipe-5ad6d086" }
+        XCTAssertEqual(toast?.directions.count, 7)
+        XCTAssertFalse(toast?.directions.contains { $0.text.contains("Arrange the bread") } ?? true)
+    }
+}
