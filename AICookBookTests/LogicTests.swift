@@ -761,6 +761,19 @@ final class WebRecipeParserTests: XCTestCase {
         XCTAssertEqual(group.items, ["10 garlic cloves", "3 potatoes", "1 tsp mustard seeds"])
     }
 
+    /// The vada pav page from Google: ranges ("6 to 8") and sizes ("2 small") still add up.
+    func testRepeatsWithRangesAddUp() {
+        let rows = IngredientListFormat.mergingRepeats([
+            "2 small garlic cloves", "1/4 teaspoon salt", "6 to 8 garlic cloves", "1/4 to 1/2 teaspoon salt",
+            "1 to 2 tablespoons dried coconut", "1/2 to 1 cup dried coconut",
+        ])
+        XCTAssertEqual(rows, [
+            "8 to 10 garlic cloves", "½ to ¾ teaspoon salt", "1 to 2 tablespoons + 1/2 to 1 cup dried coconut",
+        ])
+        XCTAssertEqual(GrocerySort.splitQuantity("6 to 8 garlic cloves").qty, "6 to 8")
+        XCTAssertEqual(GrocerySort.splitQuantity("go to market").qty, "")
+    }
+
     func testRepeatsWithDifferentUnitsOrNoAmount() {
         let rows = IngredientListFormat.mergingRepeats(["1 cup chopped onion", "2 tbsp onion", "salt", "1 tsp salt"])
         XCTAssertEqual(rows, ["1 cup + 2 tbsp chopped onion", "1 tsp salt"])
