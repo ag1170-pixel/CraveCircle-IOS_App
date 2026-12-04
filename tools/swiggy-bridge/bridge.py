@@ -501,6 +501,11 @@ class MCPServer:
             raise MCPError(f"{tool}: {msg['error'].get('message', msg['error'])}")
         result = msg.get("result", {})
         data = result.get("structuredContent")
+        cart = data.get("data") if isinstance(data, dict) else None
+        if isinstance(cart, dict) and isinstance(cart.get("items"), list) and cart.get("cartWarning"):
+            # "Some items have limited stock and their quantities were adjusted": Swiggy flags the
+            # call as failed but the cart is there. Keep it; its cartWarning is shown as a note.
+            return cart
         if result.get("isError") or (isinstance(data, dict) and data.get("success") is False):
             err = (data or {}).get("error", {}).get("message") if isinstance(data, dict) else None
             raise MCPError(f"{tool}: {err or _first_text(result) or 'failed'}")
@@ -955,8 +960,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass                                   # the app stopped waiting (sheet closed); nothing to do
 
     def _html(self, status, text):
         self._send(status, f"<html><body style='font-family:-apple-system;padding:40px'>{text}</body></html>".encode(),
