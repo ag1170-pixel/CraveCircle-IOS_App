@@ -163,6 +163,18 @@ enum IndianIngredientNames {
         ("reduced milk solids", "khoya"), ("milk solids", "khoya"), ("buttermilk", "chaas"),
         ("rose water", "gulab jal"), ("edible silver leaf", "chandi ka varq"), ("silver leaf", "chandi ka varq"),
         ("rock sugar", "mishri"), ("sugar candy", "mishri"), ("fried onion", "birista"),
+
+        // Everyday staples. Steps say "heat the oil, add salt" more than any spice name.
+        // Dish names and foreign items that share a word stay English.
+        ("salt", "namak"),
+        ("olive oil", ""), ("vegetable oil", "tel"), ("cooking oil", "tel"), ("neutral oil", "tel"),
+        ("refined oil", "tel"), ("sunflower oil", "tel"), ("oil", "tel"),
+        ("brown sugar", ""), ("sugar snap pea", ""), ("powdered sugar", "pisi cheeni"),
+        ("icing sugar", "pisi cheeni"), ("sugar", "cheeni"),
+        ("water chestnut", "singhara"), ("water", "pani"),
+        ("condensed milk", ""), ("milk powder", ""), ("milk", "doodh"),
+        ("butter chicken", ""), ("butter masala", ""), ("butter naan", ""), ("butter", "makkhan"),
+        ("fried rice", ""), ("rice vinegar", ""), ("rice noodle", ""), ("rice paper", ""), ("rice", "chawal"),
     ]
 
     // MARK: - Replacing
@@ -210,12 +222,25 @@ enum IndianIngredientNames {
             last = match.range.location + match.range.length
         }
         result += ns.substring(from: last)
+        result = withoutEchoedName(result)
 
         cacheLock.lock()
         if cache.count > 2000 { cache.removeAll() }
         cache[text] = result
         cacheLock.unlock()
         return result
+    }
+
+    /// Recipes often give the Indian name in brackets: "gram flour (besan)". Once the English is
+    /// swapped that reads "besan (besan)", so the bracket goes. A bracket that says something
+    /// else ("besan (chickpea flour)") stays.
+    private static let echoedName = try? NSRegularExpression(
+        pattern: #"\b(\p{L}[\p{L} ]*?)\s*\(\s*\1\s*\)"#, options: [.caseInsensitive])
+
+    private static func withoutEchoedName(_ text: String) -> String {
+        guard text.contains("("), let echoedName else { return text }
+        return echoedName.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1")
     }
 
     private static func replacement(for found: String) -> String {

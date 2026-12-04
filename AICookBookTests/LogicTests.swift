@@ -1323,3 +1323,29 @@ final class MealCourseThaliTests: XCTestCase {
         XCTAssertFalse(HomeScreen.isQuick(r))
     }
 }
+
+final class RecipeAmountsAndNamesTests: XCTestCase {
+    /// "gram flour (besan)" became "besan (besan)". The echo goes; a bracket that adds something stays.
+    func testIndianNameInBracketsIsNotRepeated() {
+        XCTAssertEqual(IndianIngredientNames.apply("Make a batter of gram flour (besan) and water."),
+                       "Make a batter of besan and pani.")
+        XCTAssertEqual(IndianIngredientNames.apply("1 cup chickpea flour (Besan)"), "1 cup besan")
+        XCTAssertEqual(IndianIngredientNames.apply("besan (sifted)"), "besan (sifted)")
+    }
+
+    func testEverydayStaplesInSteps() {
+        XCTAssertEqual(IndianIngredientNames.apply("Heat oil, add salt and a pinch of sugar."),
+                       "Heat tel, add namak and a pinch of cheeni.")
+        XCTAssertEqual(IndianIngredientNames.apply("Serve with paneer butter masala and fried rice."),
+                       "Serve with paneer butter masala and fried rice.")
+        XCTAssertEqual(IndianIngredientNames.apply("2 tbsp olive oil"), "2 tbsp olive oil")
+    }
+
+    /// A recipe that never says how much: servings can't change it, and the page says so.
+    func testRowsWithoutAmount() {
+        XCTAssertEqual(IngredientListFormat.rowsWithoutAmount(["rajma", "rice", "salt"]), 3)
+        XCTAssertEqual(IngredientListFormat.rowsWithoutAmount(["1 cup rajma", "salt", "Garlic — 4 cloves"]), 1)
+        XCTAssertTrue(IngredientListFormat.hasAmount("6 to 8 garlic cloves"))
+        XCTAssertFalse(IngredientListFormat.hasAmount("coriander to garnish"))
+    }
+}

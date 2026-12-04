@@ -955,13 +955,27 @@ struct RecipeDetailScreen: View {
 
     private var ingredientsList: some View {
         let baseServings = recipe.servings ?? 2
+        let lines = recipe.ingredients.flatMap(\.items)
+        let noAmount = IngredientListFormat.rowsWithoutAmount(lines)
+        let nothingToScale = !lines.isEmpty && noAmount == lines.count
         return VStack(alignment: .leading, spacing: AppSpacing.md) {
-            if servings != baseServings {
+            // A recipe that never says how much can't be scaled: say so instead of pretending.
+            if nothingToScale {
+                Label("This recipe gives no amounts, so servings can't change them. Use your own measure for more or fewer people.",
+                      systemImage: "info.circle")
+                    .font(AppFont.body(12, weight: .medium))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if servings != baseServings && !nothingToScale {
                 HStack(spacing: 6) {
                     Image(systemName: "person.2.fill")
                         .font(.system(size: 12, weight: .semibold))
-                    Text("Scaled to \(servings) servings — amounts and nutrition adjust together.")
+                    Text(noAmount == 0
+                         ? "Scaled to \(servings) servings — amounts and nutrition adjust together."
+                         : "Scaled to \(servings) servings. \(noAmount) \(noAmount == 1 ? "item has" : "items have") no amount and \(noAmount == 1 ? "stays" : "stay") as written.")
                         .font(AppFont.body(12, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button("Reset") {
                         Haptics.tap()

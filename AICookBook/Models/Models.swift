@@ -556,6 +556,17 @@ enum IngredientListFormat {
         return "\(flipped.name) — \(amount)"
     }
 
+    /// True when the row says how much ("2 cups rice", "Garlic — 4 cloves"). "Salt" and
+    /// "coriander to garnish" do not, so changing servings can't change them.
+    static func hasAmount(_ line: String) -> Bool {
+        !displayParts(line).amount.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// How many rows give no amount. All of them: servings can't change the list at all.
+    static func rowsWithoutAmount(_ lines: [String]) -> Int {
+        lines.filter { !hasAmount($0) }.count
+    }
+
     /// ponytail: the rightmost spaced dash whose right side starts with a quantity.
     /// A glued pair ("methi - 1 tsp and hing — 1 pinch") keeps the left item inside the name.
     /// Upgrade path: split once per dash that introduces its own quantity.
