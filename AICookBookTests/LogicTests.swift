@@ -1386,3 +1386,24 @@ final class WebRecipeStepsTests: XCTestCase {
         XCTAssertNil(step.section)
     }
 }
+
+final class TidyTextTests: XCTestCase {
+    func testNestedBracketsFromFoodSites() {
+        XCTAssertEqual(IngredientListFormat.tidyText("2 cups whole wheat flour ((240 grams) (atta))"),
+                       "2 cups whole wheat flour (240 grams) (atta)")
+        XCTAssertEqual(IngredientListFormat.tidyText("1 tablespoon oil ((optional, refer notes))"),
+                       "1 tablespoon oil (optional, refer notes)")
+        XCTAssertEqual(IngredientListFormat.tidyText("1 green chilli (chopped (optional))"),
+                       "1 green chilli (chopped, optional)")
+        XCTAssertEqual(IngredientListFormat.tidyText("water (as needed for kneading (I used ¾ cup + 2 tbsps))"),
+                       "water (as needed for kneading, I used ¾ cup + 2 tbsps)")
+        XCTAssertEqual(IngredientListFormat.tidyText("2 cups atta ((240 g) )"), "2 cups atta (240 g)")
+        XCTAssertEqual(IngredientListFormat.tidyText("salt ( )"), "salt")
+    }
+
+    func testSpaceAfterCommaButNotInNumbers() {
+        XCTAssertEqual(IngredientListFormat.tidyText("Add flour,oil and salt"), "Add flour, oil and salt")
+        XCTAssertEqual(IngredientListFormat.tidyText("1,000 ml water, cold"), "1,000 ml water, cold")
+        XCTAssertEqual(IngredientListFormat.tidyText("Plain step. No brackets"), "Plain step. No brackets")
+    }
+}

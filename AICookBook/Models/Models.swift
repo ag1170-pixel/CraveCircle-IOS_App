@@ -598,8 +598,29 @@ enum IngredientListFormat {
     }
 
     /// nil when the whole row is a tag dump. Otherwise the ingredient, with a trailing tag block removed.
+    /// Food sites nest brackets ("2 cups flour ((240 grams) (atta))", "1 chilli (chopped (optional))")
+    /// and drop the space after a comma ("flour,oil"). One plain bracket per note, empty brackets
+    /// gone, a space after each comma between words ("1,000" keeps its comma).
+    static func tidyText(_ text: String) -> String {
+        var out = text.replacingOccurrences(of: #",(?=\p{L})"#, with: ", ", options: .regularExpression)
+        guard out.contains("(") else { return out }
+        var previous = ""
+        while previous != out {
+            previous = out
+            out = out.replacingOccurrences(of: #"\(\s*\)"#, with: "", options: .regularExpression)
+            // "((240 grams) (atta))" -> "(240 grams) (atta)": a bracket holding only brackets.
+            out = out.replacingOccurrences(of: #"\(\s*((?:\([^()]*\)\s*)+)\)"#, with: "$1", options: .regularExpression)
+            // "(chopped (optional))" -> "(chopped, optional)"
+            out = out.replacingOccurrences(of: #"\(([^()]*?)[\s,]*\(([^()]*)\)\s*\)"#, with: "($1, $2)", options: .regularExpression)
+            out = out.replacingOccurrences(of: #"\s+\)"#, with: ")", options: .regularExpression)
+            out = out.replacingOccurrences(of: #"\(\s+"#, with: "(", options: .regularExpression)
+            out = out.replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
+        }
+        return out.trimmingCharacters(in: .whitespaces)
+    }
+
     static func cleanedItem(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = tidyText(raw.trimmingCharacters(in: .whitespacesAndNewlines))
         if trimmed.isEmpty { return raw }
         if isTagDump(trimmed) { return nil }
         let stripped = strippingTrailingTagDump(trimmed).trimmingCharacters(in: .whitespacesAndNewlines)

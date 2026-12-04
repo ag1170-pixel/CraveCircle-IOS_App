@@ -222,7 +222,7 @@ enum IndianIngredientNames {
             last = match.range.location + match.range.length
         }
         result += ns.substring(from: last)
-        result = withoutEchoedName(result)
+        result = IngredientListFormat.tidyText(withoutEchoedName(result))
 
         cacheLock.lock()
         if cache.count > 2000 { cache.removeAll() }

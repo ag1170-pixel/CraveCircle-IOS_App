@@ -1029,8 +1029,8 @@ struct RecipeDetailScreen: View {
                             .padding(.top, i == 0 ? 0 : AppSpacing.sm)
                     }
                     ChecklistRow(
-                        title: boldQuantities(IndianIngredientNames.shown(
-                            step.text.trimmingCharacters(in: .whitespacesAndNewlines)), size: 17),
+                        title: boldQuantities(IndianIngredientNames.shown(IngredientListFormat.tidyText(
+                            step.text.trimmingCharacters(in: .whitespacesAndNewlines))), size: 17),
                         subtitle: nil,
                         stepNumber: i + 1,
                         chips: [],
