@@ -683,6 +683,9 @@ struct GroceryItem: Codable, Identifiable, Equatable {
 struct DirectionStep: Codable, Hashable {
     var stepIndex: Int
     var text: String
+    /// The part of the recipe this step belongs to, as the source names it ("Preparation",
+    /// "Frying"). Nil for recipes without parts; older saved recipes decode as nil.
+    var section: String? = nil
 }
 
 

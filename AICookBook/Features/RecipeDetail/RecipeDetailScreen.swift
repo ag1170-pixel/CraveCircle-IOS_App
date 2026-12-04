@@ -1016,16 +1016,23 @@ struct RecipeDetailScreen: View {
 
     // MARK: Directions
 
+    /// One card per step, in the recipe's own sentences, so a web recipe's 27 steps read as 27,
+    /// not 86 scraps. Cook mode still walks them one short line at a time.
     private var directionsList: some View {
-        let lines = recipeDirectionLines(recipeID: recipe.id, directions: recipe.directions,
-                                         ingredients: recipe.ingredients.flatMap(\.items))
+        let steps = recipe.directions.sorted { $0.stepIndex < $1.stepIndex }
         return VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(lines.enumerated()), id: \.element.id) { i, line in
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                 VStack(alignment: .leading, spacing: 8) {
+                    if let section = step.section, !section.isEmpty,
+                       i == 0 || steps[i - 1].section != section {
+                        Text(section).sectionLabelStyle()
+                            .padding(.top, i == 0 ? 0 : AppSpacing.sm)
+                    }
                     ChecklistRow(
-                        title: boldQuantities(IndianIngredientNames.shown(line.text), size: 17),
+                        title: boldQuantities(IndianIngredientNames.shown(
+                            step.text.trimmingCharacters(in: .whitespacesAndNewlines)), size: 17),
                         subtitle: nil,
-                        stepNumber: line.stepNumber,
+                        stepNumber: i + 1,
                         chips: [],
                         checked: checkedSteps.contains(i)
                     ) {

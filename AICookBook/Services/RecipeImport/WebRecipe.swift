@@ -101,6 +101,7 @@ enum WebRecipeParser {
         let title = plain(string(node["name"])).trimmingCharacters(in: .whitespacesAndNewlines)
         let items = ingredients(node["recipeIngredient"])
         let steps = instructions(node["recipeInstructions"])
+        let sections = Set(steps.compactMap(\.section))
         guard !title.isEmpty, !items.isEmpty || !steps.isEmpty else { return nil }
         let host = pageURL.host?.replacingOccurrences(of: "www.", with: "") ?? "web"
         return Recipe(
@@ -112,7 +113,11 @@ enum WebRecipeParser {
             cookTime: duration(node["cookTime"] ?? node["totalTime"]),
             servings: yieldCount(node["recipeYield"]),
             ingredients: [IngredientGroup(groupName: nil, items: items)],
-            directions: steps.enumerated().map { DirectionStep(stepIndex: $0.offset + 1, text: $0.element) },
+            // One part named like the recipe itself says nothing: keep headings only for two or more.
+            directions: steps.enumerated().map {
+                DirectionStep(stepIndex: $0.offset + 1, text: $0.element.text,
+                              section: sections.count >= 2 ? $0.element.section : nil)
+            },
             thumbnailUrl: resolvedImage(imageURL(node["image"]) ?? pageImage, page: pageURL),
             ownerUsername: host,
             sourceUrl: pageURL.absoluteString,
@@ -135,27 +140,31 @@ enum WebRecipeParser {
         }
     }
 
-    private static func instructions(_ value: Any?) -> [String] {
-        var out: [String] = []
-        collectSteps(value, into: &out)
+    private struct Step { let text: String; let section: String? }
+
+    private static func instructions(_ value: Any?) -> [Step] {
+        var out: [Step] = []
+        collectSteps(value, section: nil, into: &out)
         var seen = Set<String>()
-        return out.filter { seen.insert($0.lowercased()).inserted }
+        return out.filter { seen.insert($0.text.lowercased()).inserted }
     }
 
-    private static func collectSteps(_ value: Any?, into out: inout [String]) {
+    /// Steps in order. A HowToSection's name ("Preparation", "Frying") goes with each of its steps.
+    private static func collectSteps(_ value: Any?, section: String?, into out: inout [Step]) {
         if let text = value as? String {
             for line in plain(text).components(separatedBy: .newlines) {
                 let step = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                if step.count >= 2 { out.append(step) }
+                if step.count >= 2 { out.append(Step(text: step, section: section)) }
             }
         } else if let list = value as? [Any] {
-            for item in list { collectSteps(item, into: &out) }
+            for item in list { collectSteps(item, section: section, into: &out) }
         } else if let dict = value as? [String: Any] {
             if let nested = dict["itemListElement"] {
-                collectSteps(nested, into: &out)
+                let name = plain(string(dict["name"])).trimmingCharacters(in: .whitespacesAndNewlines)
+                collectSteps(nested, section: name.isEmpty ? section : name, into: &out)
             } else if let text = string(dict["text"]) ?? string(dict["name"]) {
                 let step = plain(text).trimmingCharacters(in: .whitespacesAndNewlines)
-                if step.count >= 2 { out.append(step) }
+                if step.count >= 2 { out.append(Step(text: step, section: section)) }
             }
         }
     }

@@ -1349,3 +1349,40 @@ final class RecipeAmountsAndNamesTests: XCTestCase {
         XCTAssertFalse(IngredientListFormat.hasAmount("coriander to garnish"))
     }
 }
+
+final class WebRecipeStepsTests: XCTestCase {
+    private func recipe(_ instructions: String) -> Recipe? {
+        let block = """
+        {"@context":"https://schema.org","@type":"Recipe","name":"Aloo Paratha",
+         "recipeIngredient":["2 cups wheat flour","3 potatoes"],
+         "recipeInstructions":\(instructions)}
+        """
+        return WebRecipeParser.recipe(blocks: [block], pageURL: URL(string: "https://example.com/aloo")!, ownerId: "me")
+    }
+
+    func testSectionNamesTravelWithTheirSteps() {
+        let r = recipe("""
+        [{"@type":"HowToSection","name":"Preparation","itemListElement":[
+            {"@type":"HowToStep","text":"Boil the potatoes."},{"@type":"HowToStep","text":"Make the dough."}]},
+         {"@type":"HowToSection","name":"Frying","itemListElement":[
+            {"@type":"HowToStep","text":"Heat the tawa."}]}]
+        """)
+        XCTAssertEqual(r?.directions.map(\.text), ["Boil the potatoes.", "Make the dough.", "Heat the tawa."])
+        XCTAssertEqual(r?.directions.map(\.section), ["Preparation", "Preparation", "Frying"])
+    }
+
+    func testOneSectionOrNoneGivesNoHeadings() {
+        let one = recipe("""
+        [{"@type":"HowToSection","name":"Instructions","itemListElement":[
+            {"@type":"HowToStep","text":"Boil the potatoes."},{"@type":"HowToStep","text":"Make the dough."}]}]
+        """)
+        XCTAssertEqual(one?.directions.compactMap(\.section), [])
+        let flat = recipe(#"[{"@type":"HowToStep","text":"Boil the potatoes."}]"#)
+        XCTAssertEqual(flat?.directions.first?.section, nil)
+    }
+
+    func testOldSavedStepsDecodeWithoutSection() throws {
+        let step = try JSONDecoder().decode(DirectionStep.self, from: Data(#"{"stepIndex":1,"text":"Boil."}"#.utf8))
+        XCTAssertNil(step.section)
+    }
+}
