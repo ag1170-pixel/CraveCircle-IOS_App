@@ -914,6 +914,34 @@ enum DirectionStepParser {
         return steps.isEmpty ? [tidyLine(trimmed)].filter { !$0.isEmpty } : steps
     }
 
+    /// A reel's raw transcript saved as one step reads as one run-on paragraph: the speech-to-text
+    /// starts each sentence with a capital but writes no full stops. Put the stops back where a new
+    /// sentence starts. A capital after "with", "add", "the"... is a name ("add Kashmiri chilli"), not
+    /// a new sentence. Steps with normal punctuation come back unchanged.
+    static func pageText(_ raw: String) -> String {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = text.split(whereSeparator: \.isWhitespace)
+        let stops = text.filter { ".!?".contains($0) }.count
+        guard words.count >= 40, words.count / max(stops, 1) > 30 else { return text }
+        let glue: Set<String> = ["a", "an", "the", "with", "of", "and", "or", "in", "to", "some", "add",
+                                 "for", "on", "into", "your", "my", "like", "as"]
+        var sentences: [String] = []
+        var current: [Substring] = []
+        for word in words {
+            if let previous = current.last, let first = word.first, first.isUppercase,
+               word != "I", !word.hasPrefix("I'"),
+               previous.first?.isUppercase == false, !previous.hasSuffix(","),
+               !glue.contains(previous.lowercased()) {
+                sentences.append(current.joined(separator: " "))
+                current = []
+            }
+            current.append(word)
+        }
+        if !current.isEmpty { sentences.append(current.joined(separator: " ")) }
+        return sentences.map { s in s.last.map { ".!?".contains($0) } == true ? s : s + "." }
+            .joined(separator: " ")
+    }
+
     private static let dryWords = ["flour", "sugar", "salt", "baking powder", "baking soda", "cocoa",
         "cornstarch", "cornflour", "yeast", "oats", "semolina", "besan", "breadcrumbs", "spice", "masala",
         "cinnamon", "nutmeg", "cumin", "turmeric", "paprika", "pepper", "chilli powder", "chili powder"]
