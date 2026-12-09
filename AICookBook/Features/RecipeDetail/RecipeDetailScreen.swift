@@ -69,8 +69,6 @@ struct RecipeDetailScreen: View {
     @State private var groceryBannerText = ""
     @State private var bannerUndo: (() -> Void)? = nil   // "Undo" on the banner when set
     @State private var bannerToken = UUID()             // a newer banner keeps its own timer
-    @State private var showSwiggyConnect = false                     // first time: sign in to your own Swiggy
-    @State private var showShopPrep = false                          // how many people + how to shop
     @State private var viewStartTime: Date? = nil
     @State private var galleryIndex = 0
     @State private var galleryFrame: CGRect = .zero   // hero gallery's rect (in "detail" space)
@@ -327,14 +325,6 @@ struct RecipeDetailScreen: View {
             ScaleRecipeSheet(recipe: recipe, servings: $servings)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
-        }
-        .swiggyConnectSheet(isPresented: $showSwiggyConnect) { startSwiggyOrder() }
-        .sheet(isPresented: $showShopPrep) {
-            // No cart screen here: the ingredients go on the grocery list (scaled to the people
-            // chosen) and the background sync fills the Swiggy cart. Grocery -> Order shows it.
-            ShopPrepSheet(servings: servings) { _, people in
-                fillSwiggyCart(people: people ?? servings)
-            }
         }
         .sheet(isPresented: $showAddToGrocerySheet) {
             AddToGrocerySheet(
@@ -663,30 +653,6 @@ struct RecipeDetailScreen: View {
     }
 
 
-    /// No cart screen: the ingredients go on the grocery list and the background sync fills the
-    /// Swiggy cart; Grocery -> Order shows it. A recipe already on the list is never added twice.
-    private func startSwiggyOrder() {
-        if ShopMode.saved == nil {
-            showShopPrep = true
-        } else {
-            fillSwiggyCart(people: servings)
-        }
-    }
-
-    private func fillSwiggyCart(people: Int) {
-        let message: String
-        if let onList = environment.groceryServings(for: recipe) {
-            message = "Already on your list (\(onList) servings). Cart is filling."
-        } else {
-            let count = environment.addSpecificIngredientsToGrocery(
-                recipe: recipe, items: recipe.ingredients.flatMap(\.items), servings: people)
-            message = "Added \(count) items. Your cart is filling."
-        }
-        SwiggyCartSync.shared.follow(environment.groceryItems, baseServings: environment.groceryBaseServings)
-        Haptics.success()
-        showBanner(message)
-    }
-
     private func showBanner(_ text: String, undo: (() -> Void)? = nil) {
         groceryBannerText = text
         bannerUndo = undo
@@ -785,20 +751,6 @@ struct RecipeDetailScreen: View {
                         environment.requestTabSwitch(.groceries)
                     } label: {
                         Label("Grocery List", systemImage: "basket")
-                    }
-
-                    // The first time: connect your own Swiggy account, then how many people and how
-                    // to shop (asked once; changed in Profile). After that it goes straight on, at
-                    // the servings shown on this page.
-                    Button {
-                        Haptics.tap()
-                        if SwiggyAccount.shared.isConnected {
-                            startSwiggyOrder()
-                        } else {
-                            showSwiggyConnect = true
-                        }
-                    } label: {
-                        Label("Add to Swiggy Cart", systemImage: "cart.badge.plus")
                     }
 
                     Button {

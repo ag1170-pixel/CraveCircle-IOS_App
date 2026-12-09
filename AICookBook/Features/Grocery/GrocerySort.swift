@@ -106,13 +106,17 @@ enum GrocerySort {
     /// said how much) carries how many people the dish is for, and how many times its own
     /// servings that is, so the cart still grows with them. `baseServings`: dish title -> the
     /// servings its recipe was written for.
+    /// Read from the aisle list (By Aisle): one row per food however many dishes need it, in
+    /// aisle order (produce, dairy, grains...), so the cart is the list the person sees.
     static func cartItems(_ items: [GroceryItem], baseServings: [String: Int] = [:]) -> [SwiggyBridgeClient.WantedItem] {
-        cartItems(items.map { item in
-            guard let dish = item.recipeName else { return (line: item.ingredientName, people: nil, scale: nil) }
+        let aisleOrder = groupedMerged(items).flatMap { $0.rows.flatMap(\.items) }
+        return cartItems(aisleOrder.map { item in
+            // Swiggy is searched in English whatever language the list is shown in.
+            guard let dish = item.recipeName else { return (line: item.shoppingName, people: nil, scale: nil) }
             let scale: Double? = item.servings.flatMap { servings in
                 baseServings[dish].map { Double(servings) / Double(max(1, $0)) }
             }
-            return (line: item.ingredientName, people: item.servings, scale: scale)
+            return (line: item.shoppingName, people: item.servings, scale: scale)
         })
     }
 
@@ -220,7 +224,7 @@ enum GrocerySort {
         var order: [String] = []
         var buckets: [String: [GroceryItem]] = [:]
         for item in items {
-            let core = mergeKey(item.ingredientName)
+            let core = mergeKey(item.shoppingName)   // English, so a Hindi list merges and sorts too
             let key = core.isEmpty ? item.id : core
             if buckets[key] == nil { order.append(key) }
             buckets[key, default: []].append(item)
@@ -251,7 +255,7 @@ enum GrocerySort {
     /// Aisle sections built from merged rows.
     static func groupedMerged(_ items: [GroceryItem]) -> [(aisle: GroceryAisle, rows: [MergedRow])] {
         var buckets: [GroceryAisle: [MergedRow]] = [:]
-        for row in merged(items) { buckets[aisle(for: row.items[0].ingredientName), default: []].append(row) }
+        for row in merged(items) { buckets[aisle(for: row.items[0].shoppingName), default: []].append(row) }
         return GroceryAisle.allCases.compactMap { a in
             guard let rows = buckets[a], !rows.isEmpty else { return nil }
             return (a, rows)
