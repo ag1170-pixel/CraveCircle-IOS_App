@@ -691,9 +691,6 @@ private struct ContactCreatorRow: View {
                             .font(AppFont.body(15, weight: .semibold))
                             .foregroundStyle(AppTheme.textPrimary)
                             .lineLimit(1)
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(AppTheme.brand)
                     }
                     Text("\(contactName) · In your contacts")
                         .font(AppFont.body(12))

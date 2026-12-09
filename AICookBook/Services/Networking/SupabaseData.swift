@@ -502,6 +502,7 @@ struct SupabaseData {
             // strip it so publishing doesn't 400. The cover (thumbnail_url) still syncs. Upgrade: add
             // the column (text[]), then remove this line to sync galleries cross-device.
             rows[i].removeValue(forKey: "gallery_urls")
+            rows[i].removeValue(forKey: "english_ingredients")   // local helper for nutrition/shopping; not a column
         }
         guard let body = try? JSONSerialization.data(withJSONObject: rows) else { return .failed("Couldn't encode recipes") }
         req.httpBody = body

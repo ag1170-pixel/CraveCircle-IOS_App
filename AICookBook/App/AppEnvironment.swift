@@ -324,6 +324,7 @@ final class AppEnvironment {
         healthProfile = loadScoped(HealthProfile.self, "health_profile.json", userId: userId) ?? HealthProfile()
         var merged = saved.filter { !localDeleted.contains($0.id) }
         for i in merged.indices {
+            if merged[i].id.hasPrefix("web-") { merged[i].title = WebRecipeParser.dishTitle(merged[i].title) }
             if let t = merged[i].thumbnailUrl, t.hasPrefix("file://"), let name = URL(string: t)?.lastPathComponent {
                 merged[i].thumbnailUrl = name
             }
@@ -2040,31 +2041,72 @@ final class AppEnvironment {
         return fallback
     }
 
-    private func translateToPreferredLanguage(_ recipe: Recipe) async -> Recipe {
-        let target = AppLanguage.preferred.rawValue
+    /// Deliver a recipe in the person's recipe language (Profile > Recipe language), written in that
+    /// language's own script: a Portuguese reel shared by someone who picked Hindi arrives in Hindi.
+    /// For any language but English it also keeps the ingredients in English, because nutrition and
+    /// shopping read English food names. Best-effort and time-boxed: if the server doesn't answer in
+    /// time the recipe is kept as it came, rather than stalling the import.
+    func translateToPreferredLanguage(_ recipe: Recipe) async -> Recipe {
+        let target = AppLanguage.preferred
+        let strings = Self.translatableStrings(recipe)
+        let ingredientLines = recipe.ingredients.flatMap(\.items)
+        let api = apiClient
+        let (translated, english): ([String]?, [String]?) = await withTaskGroup(of: (Int, [String]?).self) { group in
+            group.addTask { (0, try? await api.translateTexts(strings, target: target.rawValue)) }
+            if target != .english, !ingredientLines.isEmpty {
+                group.addTask { (1, try? await api.translateTexts(ingredientLines, target: AppLanguage.english.rawValue)) }
+            }
+            // A full recipe is many strings and the server translates them one by one, so allow time.
+            group.addTask { try? await Task.sleep(for: .seconds(30)); return (-1, nil) }
+            var results: [Int: [String]] = [:]
+            let wanted = (target != .english && !ingredientLines.isEmpty) ? 2 : 1
+            while let (key, value) = await group.next() {
+                if key == -1 { break }
+                if let value { results[key] = value }
+                if results.count == wanted { break }
+            }
+            group.cancelAll()
+            return (results[0], results[1])
+        }
+        return Self.applyingTranslation(recipe, translated: translated, english: english, target: target)
+    }
+
+    /// Title, description, every ingredient line, every step: the order `applyingTranslation` reads back.
+    nonisolated static func translatableStrings(_ recipe: Recipe) -> [String] {
         var strings: [String] = [recipe.title, recipe.description ?? ""]
         for g in recipe.ingredients { strings.append(contentsOf: g.items) }
         for d in recipe.directions { strings.append(d.text) }
-        // Best-effort, and time-boxed: translation is a nicety, not worth stalling the import on a
-        // slow server. If it doesn't answer quickly, keep the recipe as-is and finish (reach .done).
-        let translated: [String]? = await withTaskGroup(of: [String]?.self) { group in
-            group.addTask { try? await self.apiClient.translateTexts(strings, target: target) }
-            // A full recipe is many strings and the server translates them per-string, so allow time.
-            group.addTask { try? await Task.sleep(for: .seconds(25)); return nil }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
-        guard let translated, translated.count == strings.count else { return recipe }
+        return strings
+    }
+
+    /// Put translated text back into the recipe. A reply of the wrong length is ignored (the recipe
+    /// stays as it came). `english` is the ingredient lines in English, kept for nutrition/shopping.
+    nonisolated static func applyingTranslation(_ recipe: Recipe, translated: [String]?, english: [String]?,
+                                                target: AppLanguage) -> Recipe {
         var out = recipe
+        let lines = recipe.ingredients.flatMap(\.items)
+        if target != .english, out.englishIngredients == nil {
+            // English copy before the lines change. Prefer the server's English; the lines as they
+            // came are the fallback (already English for most imports).
+            var english = (english?.count == lines.count) ? english! : lines
+            out.englishIngredients = recipe.ingredients.map { g in
+                var copy = g
+                copy.items = g.items.map { _ in english.removeFirst() }
+                return copy
+            }
+        }
+        guard let translated, translated.count == translatableStrings(recipe).count else { return out }
         var i = 0
-        out.title = translated[i]; i += 1
-        let desc = translated[i]; i += 1
+        func next() -> String { defer { i += 1 }; return translated[i] }
+        let title = next()
+        if !title.trimmingCharacters(in: .whitespaces).isEmpty { out.title = title }
+        let desc = next()
         if !(recipe.description ?? "").isEmpty { out.description = desc }
         for gi in out.ingredients.indices {
-            for ii in out.ingredients[gi].items.indices { out.ingredients[gi].items[ii] = translated[i]; i += 1 }
+            for ii in out.ingredients[gi].items.indices { out.ingredients[gi].items[ii] = next() }
         }
-        for di in out.directions.indices { out.directions[di].text = translated[i]; i += 1 }
+        for di in out.directions.indices { out.directions[di].text = next() }
+        if target == .english { out.englishIngredients = nil }
         return out
     }
 
@@ -2166,6 +2208,21 @@ final class AppEnvironment {
         let referer = saved.sourceUrl
         recipes.insert(saved, at: 0)
         let id = saved.id
+        // Food sites are in their own language; deliver the recipe in the person's, like reels.
+        // Shown at once as it came, swapped for the translated text when the server answers.
+        Task { [weak self] in
+            guard let self else { return }
+            let translated = await self.translateToPreferredLanguage(saved)
+            await MainActor.run {
+                guard let i = self.recipes.firstIndex(where: { $0.id == id }),
+                      self.recipes[i].ingredients == saved.ingredients,      // not edited meanwhile
+                      self.recipes[i].directions == saved.directions else { return }
+                var updated = translated
+                updated.thumbnailUrl = self.recipes[i].thumbnailUrl            // keep a cover saved meanwhile
+                self.recipes[i] = updated
+                if self.selectedRecipe?.id == id { self.selectedRecipe = updated }
+            }
+        }
         if let remote, remote.hasPrefix("http") {
             Task.detached { [weak self] in
                 guard let data = await Self.fetchWebCover(remote, referer: referer),
@@ -2764,7 +2821,11 @@ final class AppEnvironment {
                 if !core.isEmpty, seen.contains(core) { continue }   // de-dupe within this dish
                 if !core.isEmpty { seen.insert(core) }
                 let scaledText = IngredientListFormat.scaledLine(trimmed, from: baseServings, to: targetServings)
-                groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText, checked: false, recipeName: dish))
+                let english = recipe.englishLine(for: item).map {
+                    IngredientListFormat.scaledLine($0, from: baseServings, to: targetServings)
+                }
+                groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText, checked: false,
+                                                recipeName: dish, englishName: english))
                 added += 1
             }
         }
@@ -2789,7 +2850,11 @@ final class AppEnvironment {
             if !core.isEmpty, seen.contains(core) { continue }   // de-dupe within this dish
             if !core.isEmpty { seen.insert(core) }
             let scaledText = IngredientListFormat.scaledLine(trimmed, from: baseServings, to: targetServings)
-            groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText, checked: false, recipeName: dish))
+            let english = (recipe.englishLine(for: item) ?? recipe.englishLine(for: trimmed)).map {
+                IngredientListFormat.scaledLine($0, from: baseServings, to: targetServings)
+            }
+            groceryItems.append(GroceryItem(id: UUID().uuidString, ingredientName: scaledText, checked: false,
+                                            recipeName: dish, englishName: english))
             added += 1
         }
         if added > 0 {
@@ -2828,6 +2893,18 @@ final class AppEnvironment {
         }
         let newItem = GroceryItem(id: UUID().uuidString, ingredientName: trimmed, checked: false)
         groceryItems.insert(newItem, at: 0)
+        // Typed in Hindi, Tamil, Spanish...? Look up the English name once, now, so the shop search
+        // never has to. English (plain ASCII) skips the server entirely.
+        guard !trimmed.unicodeScalars.allSatisfy(\.isASCII) else { return }
+        let id = newItem.id, api = apiClient
+        Task { [weak self] in
+            guard let english = try? await api.translateTexts([trimmed], target: AppLanguage.english.rawValue).first,
+                  !english.isEmpty, english != trimmed else { return }
+            await MainActor.run {
+                guard let self, let i = self.groceryItems.firstIndex(where: { $0.id == id }) else { return }
+                self.groceryItems[i].englishName = english
+            }
+        }
     }
 
     func toggleGroceryItemLocal(id: String) {

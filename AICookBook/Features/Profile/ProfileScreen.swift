@@ -595,12 +595,15 @@ struct ProfileScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.top, AppSpacing.xs)
 
-            Button(role: .destructive) {
+            // A guest has nothing to log out of: the same button takes them to sign-in, and their
+            // guest recipes stay on this phone (the guest id is kept) if they come back as a guest.
+            let guest = environment.isGuest
+            Button(role: guest ? nil : .destructive) {
                 Haptics.tap(); environment.signOut()
             } label: {
-                Text("Log out")
+                Text(guest ? "Sign in or create account" : "Log out")
                     .font(AppFont.body(16, weight: .semibold))
-                    .foregroundStyle(AppTheme.destructive)
+                    .foregroundStyle(guest ? AppTheme.textPrimary : AppTheme.destructive)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
                     .background(AppTheme.surface, in: Capsule())
@@ -779,7 +782,7 @@ struct LanguagePickerSheet: View {
                 Text("Recipe language")
                     .font(AppFont.display(24, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
-                Text("Imported reels are translated and delivered in this language.")
+                Text("Every recipe you save from a reel, website or photo arrives written in this language.")
                     .font(AppFont.body(14))
                     .foregroundStyle(AppTheme.textSecondary)
             }

@@ -267,6 +267,7 @@ enum GrocerySort {
             if w.range(of: #"^[0-9¼½¾⅓⅔⅛⅜⅝⅞/.\-–]+$"#, options: .regularExpression) != nil { return true } // 2, 1/2, 2-3
             if units.contains(w) { return true }                                                               // cup, tbsp…
             if w.range(of: #"^[0-9./]+[a-z]+$"#, options: .regularExpression) != nil { return true }           // 500g, 2tbsp
+            if w.range(of: #"^[0-9¼½¾./]+-(inch|inches|cm)$"#, options: .regularExpression) != nil { return true } // 1-inch
             return false
         }
         func isNumber(_ t: String) -> Bool {
@@ -281,7 +282,13 @@ enum GrocerySort {
             break
         }
         guard i > 0, i < tokens.count else { return ("", s) }   // all-or-nothing: never hide the name
-        return (tokens[0..<i].joined(separator: " "), tokens[i...].joined(separator: " "))
+        var qty = Array(tokens[0..<i]), name = Array(tokens[i...])
+        // "1-inch ginger piece": the size word belongs to the amount -> "ginger" · "1-inch piece".
+        if qty.last?.range(of: #"-(inch|inches|cm)$"#, options: .regularExpression) != nil,
+           name.count > 1, let last = name.last, ["piece", "pieces", "stick", "sticks"].contains(last.lowercased()) {
+            qty.append(name.removeLast())
+        }
+        return (qty.joined(separator: " "), name.joined(separator: " "))
     }
 
     /// The bare ingredient (no leading quantity/unit) — used to de-duplicate across recipes.
