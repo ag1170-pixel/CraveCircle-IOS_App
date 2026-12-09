@@ -151,7 +151,7 @@ enum GrocerySort {
         var order: [String] = []
         var buckets: [String: [GroceryItem]] = [:]
         for item in items {
-            let core = mergeKey(item.ingredientName)
+            let core = mergeKey(item.shoppingName)   // English, so a Hindi list merges and sorts too
             let key = core.isEmpty ? item.id : core
             if buckets[key] == nil { order.append(key) }
             buckets[key, default: []].append(item)
@@ -182,7 +182,7 @@ enum GrocerySort {
     /// Aisle sections built from merged rows.
     static func groupedMerged(_ items: [GroceryItem]) -> [(aisle: GroceryAisle, rows: [MergedRow])] {
         var buckets: [GroceryAisle: [MergedRow]] = [:]
-        for row in merged(items) { buckets[aisle(for: row.items[0].ingredientName), default: []].append(row) }
+        for row in merged(items) { buckets[aisle(for: row.items[0].shoppingName), default: []].append(row) }
         return GroceryAisle.allCases.compactMap { a in
             guard let rows = buckets[a], !rows.isEmpty else { return nil }
             return (a, rows)

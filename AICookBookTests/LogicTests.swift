@@ -1432,6 +1432,19 @@ final class RecipeLanguageTests: XCTestCase {
         XCTAssertNil(recipe().englishLine(for: "1 cup rice"))
     }
 
+    func testHindiListMergesAndSortsByAisleInEnglish() {
+        let rows = [
+            GroceryItem(id: "a", ingredientName: "1 कप चावल", checked: false, recipeName: "राजमा चावल", englishName: "1 cup rice"),
+            GroceryItem(id: "b", ingredientName: "2 कप चावल", checked: false, recipeName: "जीरा चावल", englishName: "2 cups rice"),
+            GroceryItem(id: "c", ingredientName: "2 टमाटर", checked: false, recipeName: "राजमा चावल", englishName: "2 tomatoes"),
+        ]
+        let merged = GrocerySort.merged(rows)
+        XCTAssertEqual(merged.count, 2)                                  // rice from both dishes is one row
+        XCTAssertEqual(merged.first { $0.items.count == 2 }?.recipes.count, 2)
+        let aisles = GrocerySort.groupedMerged(rows).map(\.aisle)
+        XCTAssertFalse(aisles.contains(.other))                         // both found an aisle
+    }
+
     func testGroceryShoppingNameIsEnglish() {
         var item = GroceryItem(id: "g", ingredientName: "1 कप चावल", checked: false)
         XCTAssertEqual(item.shoppingName, "1 कप चावल")
