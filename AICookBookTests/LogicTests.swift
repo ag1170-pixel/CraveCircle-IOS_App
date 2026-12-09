@@ -1659,6 +1659,19 @@ final class RecipeLanguageTests: XCTestCase {
         XCTAssertFalse(aisles.contains(.other))                         // both found an aisle
     }
 
+    func testSwiggyCartReadsTheAisleListInEnglish() {
+        let rows = [
+            GroceryItem(id: "a", ingredientName: "1 कप चावल", checked: false, recipeName: "राजमा चावल", englishName: "1 cup rice"),
+            GroceryItem(id: "b", ingredientName: "2 टमाटर", checked: false, recipeName: "राजमा चावल", englishName: "2 tomatoes"),
+            GroceryItem(id: "c", ingredientName: "2 कप चावल", checked: false, recipeName: "जीरा चावल", englishName: "2 cups rice"),
+        ]
+        let cart = GrocerySort.cartItems(rows)
+        XCTAssertEqual(cart.count, 2)                                    // rice once, for both dishes
+        XCTAssertTrue(cart.allSatisfy { $0.name.unicodeScalars.allSatisfy(\.isASCII) })   // Swiggy gets English
+        XCTAssertEqual(cart.first { $0.name.contains("rice") }?.need, "3 cups")
+        XCTAssertTrue(cart.first?.name.contains("tomato") == true)       // produce comes before pantry
+    }
+
     func testGroceryShoppingNameIsEnglish() {
         var item = GroceryItem(id: "g", ingredientName: "1 कप चावल", checked: false)
         XCTAssertEqual(item.shoppingName, "1 कप चावल")
