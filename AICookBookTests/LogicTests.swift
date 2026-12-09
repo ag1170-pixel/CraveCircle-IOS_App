@@ -1672,6 +1672,24 @@ final class RecipeLanguageTests: XCTestCase {
         XCTAssertTrue(cart.first?.name.contains("tomato") == true)       // produce comes before pantry
     }
 
+    func testIngredientsAreReadFromStepsWhenTheListIsEmpty() {
+        var r = Recipe(id: "x", ownerId: "", title: "Caramelised onion toast", servings: 2, ingredients: [],
+                       directions: ["Heat 1 tbsp butter in a pan and add 200g onion.",
+                                    "Add 1 tsp sugar to the pan with the onion and butter.",
+                                    "Toast 2 slices of bread in a tray for 5 minutes, then add cheese."]
+                        .enumerated().map { DirectionStep(stepIndex: $0.offset + 1, text: $0.element) })
+        let items = RecipeExtractor.withIngredientsFromSteps(r).ingredients.flatMap(\.items)
+        XCTAssertEqual(items, ["1 tbsp butter", "200g onion", "1 tsp sugar", "2 slices bread", "cheese"])
+        r.ingredients = [IngredientGroup(groupName: nil, items: ["butter"])]
+        XCTAssertEqual(RecipeExtractor.withIngredientsFromSteps(r).ingredients.flatMap(\.items), ["butter"])  // a list is kept
+    }
+
+    func testStepBulletsAreDropped() {
+        XCTAssertEqual(RecipeExtractor.clean("- पैन गरम करें और उसमें 1 प्याज डालें."), "पैन गरम करें और उसमें 1 प्याज डालें.")
+        XCTAssertEqual(RecipeExtractor.clean("2. Heat the pan."), "Heat the pan.")
+        XCTAssertEqual(RecipeExtractor.clean("2 eggs go in."), "2 eggs go in.")       // an amount is kept
+    }
+
     func testGroceryShoppingNameIsEnglish() {
         var item = GroceryItem(id: "g", ingredientName: "1 कप चावल", checked: false)
         XCTAssertEqual(item.shoppingName, "1 कप चावल")

@@ -56,7 +56,8 @@ enum RecipeExtractor {
                                                 onScreenText: onScreenText,
                                                 ownerId: ownerId, sourceLanguage: sourceLanguage,
                                                 targetLanguage: targetLanguage) {
-                return applyingCaptionNutrition(recipe, caption: caption, onScreenText: onScreenText)
+                return applyingCaptionNutrition(withIngredientsFromSteps(recipe),
+                                                caption: caption, onScreenText: onScreenText)
             }
         }
         #endif
@@ -64,6 +65,68 @@ enum RecipeExtractor {
             heuristic(transcript: transcript, caption: caption, onScreenText: onScreenText,
                       ownerId: ownerId, sourceLanguage: sourceLanguage),
             caption: caption, onScreenText: onScreenText)
+    }
+
+    /// The model sometimes writes good steps and an empty ingredient list ("Heat 1 tbsp butter in
+    /// a pan and add 200g onion" with nothing listed). Then the list is read back from the steps:
+    /// every amount with the food after it, then known foods named without one. A recipe that
+    /// already lists ingredients is left as it is.
+    static func withIngredientsFromSteps(_ recipe: Recipe) -> Recipe {
+        guard !recipe.ingredients.contains(where: { !$0.items.isEmpty }), !recipe.directions.isEmpty else { return recipe }
+        let items = ingredientsNamed(in: recipe.directions.map(\.text))
+        guard !items.isEmpty else { return recipe }
+        var out = recipe
+        out.ingredients = [IngredientGroup(groupName: nil, items: items)]
+        return out
+    }
+
+    private static let notFoods: Set<String> = [
+        "minute", "minutes", "min", "mins", "hour", "hours", "second", "seconds", "degree", "degrees",
+        "time", "times", "side", "sides", "more", "pan", "pans", "bowl", "bowls", "tray", "pot", "plate",
+        "step", "steps", "inch", "inches", "cm", "piece", "pieces", "batch", "batches", "layer", "layers",
+    ]
+    private static let joinWords: Set<String> = [
+        "and", "to", "in", "into", "with", "until", "on", "the", "a", "an", "for", "over", "at", "of",
+        "then", "till", "from", "each", "per",
+    ]
+    private static let stepFoods = ["salt", "sugar", "oil", "butter", "ghee", "flour", "egg", "eggs",
+        "milk", "water", "onion", "onions", "garlic", "ginger", "tomato", "tomatoes", "chicken",
+        "mutton", "paneer", "rice", "cheese", "pepper", "cream", "chilli", "chili", "cumin", "turmeric",
+        "lemon", "yogurt", "curd", "potato", "potatoes", "carrot", "coriander", "bread",
+        "honey", "vinegar", "mayonnaise", "mustard", "spinach", "mushroom", "mushrooms", "pasta"]
+
+    static func ingredientsNamed(in steps: [String]) -> [String] {
+        let amount = #"(?i)(\d+(?:[./]\d+)?|[½¼¾])\s*(grams?|g|gm|kg|ml|l|tbsp|tsp|cups?|tablespoons?|teaspoons?|slices?|cloves?|pinch(?:es)?)?\s+(?:of\s+)?(\p{L}+)(?:\s+(\p{L}+))?"#
+        guard let regex = try? NSRegularExpression(pattern: amount) else { return [] }
+        var out: [String] = [], seen = Set<String>()
+        func add(_ line: String, key: String) {
+            guard !key.isEmpty, seen.insert(key).inserted else { return }
+            out.append(line)
+        }
+        for step in steps {
+            let ns = step as NSString
+            for m in regex.matches(in: step, range: NSRange(location: 0, length: ns.length)) {
+                func group(_ i: Int) -> String? {
+                    let r = m.range(at: i)
+                    return r.location == NSNotFound ? nil : ns.substring(with: r)
+                }
+                guard let qty = group(1), let first = group(3)?.lowercased(),
+                      !notFoods.contains(first), !joinWords.contains(first) else { continue }
+                var name = first
+                if let second = group(4)?.lowercased(), !joinWords.contains(second), !notFoods.contains(second) {
+                    name += " " + second
+                }
+                let unit = group(2).map { u in u.count <= 2 && u.lowercased() != "l" ? u : " " + u } ?? ""
+                add("\(qty)\(unit) \(name)".replacingOccurrences(of: "  ", with: " "),
+                    key: GrocerySort.mergeKey(name))
+            }
+        }
+        let text = steps.joined(separator: " ").lowercased()
+        for food in stepFoods where text.range(of: "\\b\(food)\\b", options: .regularExpression) != nil {
+            let key = GrocerySort.mergeKey(food)
+            if !seen.contains(where: { $0 == key || $0.hasSuffix(" " + key) }) { add(food, key: key) }
+        }
+        return out
     }
 
     /// True when the assembled recipe reads like actual cooking — it has cooking verbs, measurements,
@@ -250,6 +313,7 @@ enum RecipeExtractor {
             .replacingOccurrences(of: " ,", with: ",")
             .replacingOccurrences(of: " .", with: ".")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"^(?:[-–—•*]|\d+[.)])\s+"#, with: "", options: .regularExpression)  // "- ", "• ", "2. "
         guard !normalised.isEmpty,
               let re = try? NSRegularExpression(pattern: #"\b(\w+)(?:\s+\1\b){2,}"#, options: [.caseInsensitive])
         else { return normalised }

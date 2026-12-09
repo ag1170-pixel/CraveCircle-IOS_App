@@ -2106,7 +2106,10 @@ final class AppEnvironment {
         for gi in out.ingredients.indices {
             for ii in out.ingredients[gi].items.indices { out.ingredients[gi].items[ii] = next() }
         }
-        for di in out.directions.indices { out.directions[di].text = next() }
+        for di in out.directions.indices {
+            let step = RecipeExtractor.clean(next())   // the model's "- " bullet survives translation
+            if !step.isEmpty { out.directions[di].text = step }
+        }
         if target == .english { out.englishIngredients = nil }
         return out
     }
@@ -3340,7 +3343,13 @@ final class AppEnvironment {
     /// existed) one rebuilt from the profile, so Profile › Your cooking preferences opens filled in.
     var onboardingAnswers: OnboardingAnswers {
         _ = answersRevision   // the saved copy lives in UserDefaults; this makes views redraw on a save
-        if let saved = OnboardingAnswers.load() { return saved }
+        if var saved = OnboardingAnswers.load() {
+            // Profile changes the language and the Indian-names switch on their own; the saved
+            // answers must not put an old choice back when preferences are edited and saved.
+            saved.language = UserDefaults.standard.string(forKey: LanguagePrefs.key) ?? saved.language
+            saved.indianNames = UserDefaults.standard.bool(forKey: IndianIngredientNames.key)
+            return saved
+        }
         var a = OnboardingAnswers()
         a.eating = EatingStyle(diets: healthProfile.diets)
         a.allergens = healthProfile.allergens

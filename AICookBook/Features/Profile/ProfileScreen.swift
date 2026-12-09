@@ -874,9 +874,11 @@ struct LanguagePickerSheet: View {
                                     Text(lang.nativeName)
                                         .font(AppFont.body(17, weight: .semibold))
                                         .foregroundStyle(AppTheme.textPrimary)
-                                    Text(lang.name)
-                                        .font(AppFont.body(13))
-                                        .foregroundStyle(AppTheme.textSecondary)
+                                    if lang.name != lang.nativeName {   // "English" once, not twice
+                                        Text(lang.name)
+                                            .font(AppFont.body(13))
+                                            .foregroundStyle(AppTheme.textSecondary)
+                                    }
                                 }
                                 Spacer()
                                 if selection == lang.rawValue {
