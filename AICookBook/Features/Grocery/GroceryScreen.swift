@@ -438,7 +438,7 @@ struct GroceryScreen: View {
                         HStack {
                             Label(section.aisle.label, systemImage: section.aisle.icon)
                             Spacer()
-                            Text("\(section.rows.filter { !$0.checked }.count)/\(section.rows.count)")
+                            Text("\(section.rows.filter(\.checked).count)/\(section.rows.count)")
                         }
                     }
                 }
@@ -469,7 +469,7 @@ struct GroceryScreen: View {
                     .lineLimit(1)
                     .accessibilityLabel(title)
                 Spacer(minLength: 8)
-                Text("\(items.filter { !$0.checked }.count)/\(items.count)")
+                Text("\(items.filter(\.checked).count)/\(items.count)")
             }
         }
     }

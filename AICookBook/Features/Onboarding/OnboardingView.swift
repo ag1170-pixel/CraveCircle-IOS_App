@@ -448,9 +448,9 @@ struct OnboardingView: View {
 
     private var languageStep: some View {
         questionPage(
-            title: "How should recipes read?",
-            subtitle: "Reels in any language arrive in yours.",
-            note: "Ingredients, steps, cook mode and your grocery list all use these names.",
+            title: "Your recipe language",
+            subtitle: "Every recipe you save arrives written in this language, whatever language the reel or site was in.",
+            note: "Title, ingredients, steps, cook mode and your grocery list. Change it anytime in Profile.",
             primary: editing ? "Save" : "Show my kitchen",
             primaryDisabled: false,
             next: .ready
@@ -482,7 +482,11 @@ struct OnboardingView: View {
                     .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                 }
             }
-            indianNamesCard
+            // Haldi instead of turmeric only changes English text, so it only shows for English.
+            if answers.language == AppLanguage.english.rawValue {
+                indianNamesCard
+                    .transition(.opacity)
+            }
         }
     }
 

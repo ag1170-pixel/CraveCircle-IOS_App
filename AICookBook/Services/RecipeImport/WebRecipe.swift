@@ -97,8 +97,17 @@ enum WebRecipeParser {
         return nil
     }
 
+    /// Food sites name recipes for search engines: "Aloo Paratha Recipe | Potato Stuffed Paratha".
+    /// Keep the dish: the part before a " | ", without a trailing "Recipe". Never returns empty.
+    static func dishTitle(_ raw: String) -> String {
+        let full = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var t = full.components(separatedBy: " | ").first?.trimmingCharacters(in: .whitespaces) ?? full
+        t = t.replacingOccurrences(of: #"\s+recipes?$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        return t.isEmpty ? full : t
+    }
+
     private static func make(_ node: [String: Any], pageURL: URL, ownerId: String, pageImage: String?) -> Recipe? {
-        let title = plain(string(node["name"])).trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = dishTitle(plain(string(node["name"])))
         let items = ingredients(node["recipeIngredient"])
         let steps = instructions(node["recipeInstructions"])
         let sections = Set(steps.compactMap(\.section))

@@ -849,6 +849,15 @@ final class WebRecipeParserTests: XCTestCase {
         XCTAssertEqual(GrocerySort.splitQuantity("go to market").qty, "")
     }
 
+    func testSizedPieceKeepsItsSizeWithTheAmount() {
+        let ginger = GrocerySort.splitQuantity("1-inch ginger piece")
+        XCTAssertEqual(ginger.qty, "1-inch piece")
+        XCTAssertEqual(ginger.name, "ginger")
+        XCTAssertEqual(GrocerySort.splitQuantity("2-inch dalchini stick").qty, "2-inch stick")
+        XCTAssertEqual(GrocerySort.splitQuantity("1-inch dalchini").name, "dalchini")
+        XCTAssertEqual(GrocerySort.splitQuantity("1-inch piece").qty, "")   // never hide the whole name
+    }
+
     func testRepeatsWithDifferentUnitsOrNoAmount() {
         let rows = IngredientListFormat.mergingRepeats(["1 cup chopped onion", "2 tbsp onion", "salt", "1 tsp salt"])
         XCTAssertEqual(rows, ["1 cup + 2 tbsp chopped onion", "1 tsp salt"])
@@ -1598,6 +1607,60 @@ final class WebRecipeStepsTests: XCTestCase {
     func testOldSavedStepsDecodeWithoutSection() throws {
         let step = try JSONDecoder().decode(DirectionStep.self, from: Data(#"{"stepIndex":1,"text":"Boil."}"#.utf8))
         XCTAssertNil(step.section)
+    }
+}
+
+@MainActor
+final class RecipeLanguageTests: XCTestCase {
+    private func recipe() -> Recipe {
+        Recipe(id: "r1", ownerId: "me", title: "Jeera rice", description: "Quick rice",
+               prepTime: nil, cookTime: nil, servings: 2,
+               ingredients: [IngredientGroup(groupName: nil, items: ["1 cup rice", "1 tsp cumin"])],
+               directions: [DirectionStep(stepIndex: 1, text: "Cook the rice.")],
+               thumbnailUrl: nil, ownerUsername: nil, sourceLanguage: nil, nutrition: nil, sourceUrl: nil)
+    }
+
+    func testHindiRecipeKeepsEnglishIngredientsForShopping() {
+        let hindi = ["जीरा चावल", "झटपट चावल", "1 कप चावल", "1 छोटा चम्मच जीरा", "चावल पकाएं।"]
+        let out = AppEnvironment.applyingTranslation(recipe(), translated: hindi, english: nil, target: .hindi)
+        XCTAssertEqual(out.title, "जीरा चावल")
+        XCTAssertEqual(out.ingredients[0].items, ["1 कप चावल", "1 छोटा चम्मच जीरा"])
+        XCTAssertEqual(out.directions[0].text, "चावल पकाएं।")
+        XCTAssertEqual(out.ingredientsForMatching[0].items, ["1 cup rice", "1 tsp cumin"])   // nutrition + Swiggy
+        XCTAssertEqual(out.englishLine(for: "1 कप चावल"), "1 cup rice")
+    }
+
+    func testServerEnglishWinsForANonEnglishSource() {
+        var spanish = recipe()
+        spanish.ingredients = [IngredientGroup(groupName: nil, items: ["1 taza de arroz", "1 cdta comino"])]
+        let out = AppEnvironment.applyingTranslation(spanish, translated: nil,
+                                                     english: ["1 cup rice", "1 tsp cumin"], target: .tamil)
+        XCTAssertEqual(out.englishIngredients?[0].items, ["1 cup rice", "1 tsp cumin"])
+        XCTAssertEqual(out.ingredients, spanish.ingredients)          // no reply: shown as it came
+    }
+
+    func testWrongLengthReplyIsIgnoredAndEnglishNeedsNoCopy() {
+        let english = AppEnvironment.applyingTranslation(recipe(), translated: ["only one"], english: nil, target: .english)
+        XCTAssertEqual(english.title, "Jeera rice")
+        XCTAssertNil(english.englishIngredients)
+        XCTAssertNil(recipe().englishLine(for: "1 cup rice"))
+    }
+
+    func testGroceryShoppingNameIsEnglish() {
+        var item = GroceryItem(id: "g", ingredientName: "1 कप चावल", checked: false)
+        XCTAssertEqual(item.shoppingName, "1 कप चावल")
+        item.englishName = "1 cup rice"
+        XCTAssertEqual(item.shoppingName, "1 cup rice")
+    }
+}
+
+final class WebTitleTests: XCTestCase {
+    func testSearchEngineTitlesBecomeTheDish() {
+        XCTAssertEqual(WebRecipeParser.dishTitle("Aloo Paratha Recipe | Potato Stuffed Paratha"), "Aloo Paratha")
+        XCTAssertEqual(WebRecipeParser.dishTitle("Paneer Butter Masala Recipe"), "Paneer Butter Masala")
+        XCTAssertEqual(WebRecipeParser.dishTitle("Chocolate Chip Cookies"), "Chocolate Chip Cookies")
+        XCTAssertEqual(WebRecipeParser.dishTitle("Recipe"), "Recipe")                 // never empty
+        XCTAssertEqual(WebRecipeParser.dishTitle("Recipe Box Cake | Site"), "Recipe Box Cake")
     }
 }
 

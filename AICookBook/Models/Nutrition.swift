@@ -256,7 +256,7 @@ enum NutritionEstimator {
         // read and missed on the next, and the card flickered between "0 kcal" and "Calculating…".
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let data = (try? encoder.encode(Inputs(ingredients: recipe.ingredients, servings: recipe.servings))) ?? Data()
+        let data = (try? encoder.encode(Inputs(ingredients: recipe.ingredientsForMatching, servings: recipe.servings))) ?? Data()
         let versionedData = Data("nutrition-estimate-v3|".utf8) + data
         return SHA256.hash(data: versionedData).map { String(format: "%02x", $0) }.joined()
     }
@@ -267,7 +267,7 @@ enum NutritionEstimator {
         var kcal = 0.0, carbs = 0.0, protein = 0.0, fat = 0.0
         var contribs: [IngredientMacro] = []
 
-        for group in recipe.ingredients {
+        for group in recipe.ingredientsForMatching {
             for item in group.items where !item.trimmingCharacters(in: .whitespaces).isEmpty {
                 // Water / pasta-water contributes ~0 kcal and otherwise mis-matches ("pasta water"
                 // -> pasta). Skip it (coconut/rose water are the rare exceptions).
@@ -319,7 +319,7 @@ enum NutritionEstimator {
     /// macro amount is never mistaken for the ingredient's weight.
     static func ingredientGrams(for recipe: Recipe) -> [String: Double] {
         var out: [String: Double] = [:]
-        for group in recipe.ingredients {
+        for group in recipe.ingredientsForMatching {
             for item in group.items where !item.trimmingCharacters(in: .whitespaces).isEmpty {
                 guard let (grams, _) = parse(item), grams > 0 else { continue }
                 out[displayName(item), default: 0] += grams

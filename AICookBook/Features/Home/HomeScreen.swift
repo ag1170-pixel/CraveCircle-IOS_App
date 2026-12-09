@@ -413,7 +413,7 @@ struct HomeScreen: View {
     /// Recipe cards under the suggestions so a focused, empty search is never a blank screen.
     /// Same shuffle as Fresh in your Circle, so it varies between visits.
     @ViewBuilder private var searchIdeasSection: some View {
-        let ideas = Array(freshFeedRecipes.prefix(6))
+        let ideas = Array(freshFeedRecipes.filter(fitsRules).prefix(6))   // same diet rules as Home
         if !ideas.isEmpty {
             VStack(alignment: .leading, spacing: AppSpacing.sm) {
                 suggestionHeader("Recipes to try", clearAction: nil)
@@ -1349,15 +1349,10 @@ struct CreatorChip: View {
                         .foregroundStyle(AppTheme.accentInk)
                 )
                 .overlay(Circle().stroke(following ? AppTheme.accent : AppTheme.hairline, lineWidth: following ? 2 : 1).padding(-3))
-            HStack(spacing: 3) {
-                Text(creator.handle)
-                    .font(AppFont.body(12, weight: .medium))
-                    .foregroundStyle(AppTheme.textSecondary)
-                    .lineLimit(1)
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 10))
-                    .foregroundStyle(AppTheme.accentInk)
-            }
+            Text(creator.handle)
+                .font(AppFont.body(12, weight: .medium))
+                .foregroundStyle(AppTheme.textSecondary)
+                .lineLimit(1)
         }
         .frame(width: 76)
     }
@@ -1771,14 +1766,12 @@ struct CreatorLine: View {
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 16
 
     var body: some View {
+        // No tick here: recipes don't know if their author is verified (only the profile sheet does).
         HStack(spacing: 3) {
             Text(handle ?? "@cravecircle")
                 .font(AppFont.body(12, weight: .medium))
                 .foregroundStyle(AppTheme.textSecondary)
                 .lineLimit(1)
-            Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 10))
-                .foregroundStyle(AppTheme.accentInk)
         }
         .frame(height: rowHeight, alignment: .leading)
     }

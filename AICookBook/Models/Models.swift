@@ -206,6 +206,22 @@ struct Recipe: Codable, Identifiable, Hashable {
     /// Explicit meal slots the creator (or admin backfill) tagged this recipe with. Nil / empty
     /// = classifier infers from title + ingredients. Optional so old local saves decode cleanly.
     var mealTypes: [String]? = nil
+    /// The ingredient lines in English, kept when the recipe was translated into the person's
+    /// recipe language (Hindi, Tamil...). Nutrition and shopping read English food names, so they
+    /// use this; the screen shows `ingredients`. Nil when the recipe was never translated.
+    var englishIngredients: [IngredientGroup]? = nil
+
+    /// What nutrition and shopping should read: English names when we have them.
+    var ingredientsForMatching: [IngredientGroup] { englishIngredients ?? ingredients }
+
+    /// The English line for one shown ingredient line, matched by position. Nil when the recipe
+    /// was never translated or the line isn't one of its ingredients.
+    func englishLine(for line: String) -> String? {
+        guard let englishIngredients else { return nil }
+        let shown = ingredients.flatMap(\.items), english = englishIngredients.flatMap(\.items)
+        guard shown.count == english.count, let i = shown.firstIndex(of: line) else { return nil }
+        return english[i] == line ? nil : english[i]
+    }
 
     /// Which meal slots this recipe fits — explicit `mealTypes` if the creator picked any,
     /// otherwise the heuristic classifier. A recipe with no cues falls into lunch + dinner so
@@ -706,6 +722,12 @@ struct GroceryItem: Codable, Identifiable, Equatable {
     var checked: Bool
     var recipeName: String? = nil   // the dish this came from; nil = added by hand. Groups the list by dish.
     var servings: Int? = nil        // how many people the dish was added for; nil = unknown / by hand
+    /// The same line in English when `ingredientName` is in another language (a Hindi or Tamil
+    /// recipe). Shopping (the Swiggy cart) searches with this. Nil when the line is already English.
+    var englishName: String? = nil
+
+    /// What a shop search should use: always English.
+    var shoppingName: String { englishName ?? ingredientName }
 }
 
 struct DirectionStep: Codable, Hashable {
