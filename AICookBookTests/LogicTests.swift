@@ -1626,7 +1626,7 @@ final class RecipeLanguageTests: XCTestCase {
         XCTAssertEqual(out.title, "जीरा चावल")
         XCTAssertEqual(out.ingredients[0].items, ["1 कप चावल", "1 छोटा चम्मच जीरा"])
         XCTAssertEqual(out.directions[0].text, "चावल पकाएं।")
-        XCTAssertEqual(out.ingredientsForMatching[0].items, ["1 cup rice", "1 tsp cumin"])   // nutrition + Swiggy
+        XCTAssertEqual(out.ingredientsForMatching[0].items, ["1 cup rice", "1 tsp cumin"])   // nutrition + shopping
         XCTAssertEqual(out.englishLine(for: "1 कप चावल"), "1 cup rice")
     }
 
