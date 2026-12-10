@@ -716,7 +716,7 @@ struct GroceryItem: Codable, Identifiable, Equatable {
     var checked: Bool
     var recipeName: String? = nil   // the dish this came from; nil = added by hand. Groups the list by dish.
     /// The same line in English when `ingredientName` is in another language (a Hindi or Tamil
-    /// recipe). Shopping (the Swiggy cart) searches with this. Nil when the line is already English.
+    /// recipe). A shop search uses this. Nil when the line is already English.
     var englishName: String? = nil
 
     /// What a shop search should use: always English.
