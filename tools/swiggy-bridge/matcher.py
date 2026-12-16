@@ -238,6 +238,7 @@ retinol hyaluronic balm ointment antiseptic medicated medicine tablet capsule sy
 sanitary pad tampon beauty cosmetic makeup fairness whitening spot acne tissue napkin wipe
 toy pet dog cat litter battery bulb candle agarbatti incense mosquito repellent insecticide
 foil wrap cling bag garbage plate cup glass straw kitchenware utensil scrubber sponge
+broom jhadu jharu jhaadu jhaddu mop pocha wiper squeegee duster dustpan dustbin brush bucket hanger
 """.split()) - {"syrup", "cup", "glass", "wrap"}
 
 # Non-veg foods: a product naming one is only bought when the ingredient names one too.

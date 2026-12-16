@@ -240,6 +240,10 @@ class SameFood(unittest.TestCase):
         ("chickpeas", "Kabuli Chana", "Tata Sampann", True),
         ("chickpeas", "Chickpea Flour (Besan)", "", False),
         ("bell pepper", "Green Capsicum", "Fruits and Vegetables", True),
+        # Instamart's "Capsicum" broom brand went into a real cart for green bell pepper (2026-12-16).
+        ("green bell pepper", "Capsicum Broom Phool Jhadu Natural Grass with Long Handle", "Capsicum", False),
+        ("green bell pepper", "Green Capsicum (Pachai Kudai Milagai)", "Fruits and Vegetables", True),
+        ("makhana", "Phool Makhana", "Farmley", True),
         ("eggplant", "Brinjal - Bharta", "Fruits and Vegetables", True),
         ("scallions", "Spring Onion", "Fruits and Vegetables", True),
         ("scallions", "Onion", "Fruits and Vegetables", False),
