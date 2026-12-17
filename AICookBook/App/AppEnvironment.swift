@@ -2131,6 +2131,7 @@ final class AppEnvironment {
     /// launch. Only Library recipes change, and only on this phone.
     func ensureLibraryLanguage(retry: Int = 0) {
         libraryLanguageTask?.cancel()
+        if retry == 0 { repairLibraryRecipes() }
         let target = AppLanguage.preferred
         libraryLanguageTask = Task { [weak self] in
             guard let self else { return }
@@ -2162,6 +2163,31 @@ final class AppEnvironment {
             try? await Task.sleep(for: .seconds(delay))
             if Task.isCancelled { return }
             self.ensureLibraryLanguage(retry: retry + 1)
+        }
+    }
+
+    /// Older imports left step bullets ("- Heat the pan") and empty ingredient lists. Fix the
+    /// original text once; a translated recipe is then redone from the fixed original.
+    private func repairLibraryRecipes() {
+        for recipe in myLibraryRecipes {
+            if var entry = libraryLanguage[recipe.id] {
+                let fixed = LibraryLanguage.repaired(entry.original, on: recipe)
+                guard fixed != entry.original else { continue }
+                // Only while the recipe still shows our text; a person's own edit is left alone.
+                guard RecipeText(recipe) == entry.original || RecipeText(recipe) == entry.translated else { continue }
+                let showingOriginal = RecipeText(recipe) == entry.original
+                entry.original = fixed
+                entry.version = nil                       // redo the translation from the fixed text
+                libraryLanguage[recipe.id] = entry
+                if showingOriginal, let i = recipes.firstIndex(where: { $0.id == recipe.id }) {
+                    recipes[i] = fixed.applied(to: recipes[i])
+                }
+            } else {
+                let fixed = LibraryLanguage.repaired(RecipeText(recipe), on: recipe)
+                if fixed != RecipeText(recipe), let i = recipes.firstIndex(where: { $0.id == recipe.id }) {
+                    recipes[i] = fixed.applied(to: recipes[i])
+                }
+            }
         }
     }
 

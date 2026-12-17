@@ -1505,6 +1505,18 @@ final class RecipeLanguageTests: XCTestCase {
         XCTAssertNil(LibraryLanguage.overlay([edited], ["r1": entry]))                        // and is never overwritten
     }
 
+    func testOldImportsAreRepairedWithoutLosingText() {
+        let long = String(repeating: "Stir gently and keep the heat low so nothing catches. ", count: 12)
+        let broken = libRecipe("Onion toast", [], ["- Heat 1 tbsp butter in a pan and add 200g onion.", long])
+        let fixed = LibraryLanguage.repaired(RecipeText(broken), on: broken)
+        XCTAssertEqual(fixed.directions[0].text, "Heat 1 tbsp butter in a pan and add 200g onion.")   // bullet gone
+        XCTAssertEqual(fixed.directions[1].text, long)                                               // never shortened
+        XCTAssertEqual(fixed.ingredients.flatMap(\.items), ["1 tbsp butter", "200g onion"])           // read back from steps
+        XCTAssertEqual(LibraryLanguage.repaired(fixed, on: broken), fixed)                           // once is enough
+        let hindi = libRecipe("टोस्ट", [], ["पैन में 1 प्याज डालें।"])
+        XCTAssertTrue(LibraryLanguage.repaired(RecipeText(hindi), on: hindi).ingredients.flatMap(\.items).isEmpty)    // no guessing in Hindi
+    }
+
     func testOnlyTheOriginalTextLeavesThePhone() {
         let english = libRecipe("Onion toast", ["1 onion"], ["Fry the onion."])
         let hindi = libRecipe("प्याज टोस्ट", ["1 प्याज"], ["प्याज भूनें।"])
