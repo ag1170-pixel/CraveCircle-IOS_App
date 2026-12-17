@@ -49,7 +49,9 @@ struct LibraryTranslation: Codable, Hashable {
 enum LibraryLanguage {
     /// Bump when the server's translation improves, so every Library recipe is redone once.
     /// 2: food glossary (2026-12-17): "toast" is toast, not "to roast"; sage, stock, mint, bay leaf.
-    static let translatorVersion = 2
+    /// 3: "caramelised"/"sauteed" no longer left in English on short lines (Marathi, Tamil, Bengali, Telugu).
+    /// 4: Indian names in English letters ("kasuri methi", "rajma") no longer left in English.
+    static let translatorVersion = 4
 
     /// The server refresh and the built-in catalog put a saved recipe's original text back. When a
     /// recipe shows exactly its original again, put the stored translation back (no network).
