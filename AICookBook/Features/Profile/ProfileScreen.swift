@@ -343,7 +343,8 @@ struct ProfileScreen: View {
                 SettingRow(
                     icon: "globe",
                     title: "Recipe language",
-                    detail: environment.libraryLanguageProgress.map { "Updating \($0.done)/\($0.total)" } ?? language.nativeName,
+                    detail: environment.libraryLanguageProgress.map { "Updating \($0.done)/\($0.total)" }
+                        ?? (environment.libraryLanguageWaiting > 0 ? "Waiting…" : language.nativeName),
                     tint: AppTheme.accent
                 ) { showLanguagePicker = true }
                 Divider().overlay(AppTheme.separator).padding(.leading, 56)
@@ -847,6 +848,7 @@ struct SettingRow: View {
 struct LanguagePickerSheet: View {
     @Binding var selection: String
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppEnvironment.self) private var environment
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -857,6 +859,14 @@ struct LanguagePickerSheet: View {
                 Text("Every recipe you save from a reel, website or photo arrives written in this language. Recipes already in your Library change too, in the background.")
                     .font(AppFont.body(14))
                     .foregroundStyle(AppTheme.textSecondary)
+                if environment.libraryLanguageWaiting > 0 {
+                    // Said plainly, so a choice that hasn't shown up yet doesn't look broken.
+                    Label("Can't reach CraveCircle right now. \(environment.libraryLanguageWaiting) Library recipes will change as soon as it's back.",
+                          systemImage: "wifi.exclamationmark")
+                        .font(AppFont.body(13, weight: .semibold))
+                        .foregroundStyle(AppTheme.accentInk)
+                        .padding(.top, 4)
+                }
             }
             .padding(.horizontal, AppSpacing.lg)
             .padding(.top, AppSpacing.lg)

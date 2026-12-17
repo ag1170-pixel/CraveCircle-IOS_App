@@ -93,6 +93,8 @@ final class AppEnvironment {
     }
     /// While the Library is being put into a new language: how far it got. Nil when idle.
     private(set) var libraryLanguageProgress: (done: Int, total: Int)?
+    /// Library recipes still in another language because the server didn't answer. Retried on its own.
+    private(set) var libraryLanguageWaiting = 0
     /// The last shared link was already in the Library: the banner says so instead of "Plated".
     private(set) var lastImportWasDuplicate = false
     @ObservationIgnored private var libraryLanguageTask: Task<Void, Never>?
@@ -407,6 +409,7 @@ final class AppEnvironment {
     private func clearPersonalState() {
         libraryLanguageTask?.cancel()
         libraryLanguageProgress = nil
+        libraryLanguageWaiting = 0
         libraryLanguage = [:]
         recipes = []
         healthProfile = HealthProfile()
@@ -2107,10 +2110,14 @@ final class AppEnvironment {
             group.addTask { try? await Task.sleep(for: .seconds(30)); return (-1, nil) }
             var results: [Int: [String]] = [:]
             let wanted = needEnglish ? 2 : 1
+            var answered = 0
             while let (key, value) = await group.next() {
                 if key == -1 { break }
                 if let value { results[key] = value }
-                if results.count == wanted { break }
+                answered += 1
+                // Done when every call has answered, success or not: a server that is down fails
+                // at once instead of waiting out the 30 s limit.
+                if answered == wanted { break }
             }
             group.cancelAll()
             return (results[0], results[1])
@@ -2123,7 +2130,7 @@ final class AppEnvironment {
     /// one at a time in the background. Starts from each recipe's original text; skips what is
     /// already done; a recipe edited meanwhile is left alone; offline means it tries again next
     /// launch. Only Library recipes change, and only on this phone.
-    func ensureLibraryLanguage() {
+    func ensureLibraryLanguage(retry: Int = 0) {
         libraryLanguageTask?.cancel()
         let target = AppLanguage.preferred
         libraryLanguageTask = Task { [weak self] in
@@ -2131,27 +2138,48 @@ final class AppEnvironment {
             let todo = self.myLibraryRecipes.filter {
                 !LibraryLanguage.isDone($0, entry: self.libraryLanguage[$0.id], language: target.rawValue)
             }.map(\.id)
-            guard !todo.isEmpty else { self.libraryLanguageProgress = nil; return }
+            guard !todo.isEmpty else {
+                self.libraryLanguageProgress = nil
+                self.libraryLanguageWaiting = 0
+                return
+            }
             self.libraryLanguageProgress = (0, todo.count)
+            var waiting = 0
             for (n, id) in todo.enumerated() {
                 if Task.isCancelled { return }
-                await self.putInLanguage(recipeId: id, target: target)
+                guard await self.putInLanguage(recipeId: id, target: target) else {
+                    // The server didn't answer: it is down for the rest too. Stop and try again later.
+                    waiting = todo.count - n
+                    break
+                }
                 self.libraryLanguageProgress = (n + 1, todo.count)
             }
+            if Task.isCancelled { return }
             self.libraryLanguageProgress = nil
+            self.libraryLanguageWaiting = waiting
+            guard waiting > 0 else { return }
+            // Try again on its own while the app is open: 30 s, 1 min, 2 min, then every 5 min.
+            let delay = [30, 60, 120, 300][min(retry, 3)]
+            try? await Task.sleep(for: .seconds(delay))
+            if Task.isCancelled { return }
+            self.ensureLibraryLanguage(retry: retry + 1)
         }
     }
 
-    private func putInLanguage(recipeId id: String, target: AppLanguage) async {
-        guard let recipe = recipes.first(where: { $0.id == id }) else { return }
+    /// False only when the server didn't answer (so the run should wait and retry).
+    @discardableResult
+    private func putInLanguage(recipeId id: String, target: AppLanguage) async -> Bool {
+        guard let recipe = recipes.first(where: { $0.id == id }) else { return true }
         let entry = libraryLanguage[id]
         let base = LibraryLanguage.base(of: recipe, entry: entry)
-        guard let out = await translate(base.applied(to: recipe), to: target), !Task.isCancelled else { return }
+        guard let out = await translate(base.applied(to: recipe), to: target) else { return false }
+        if Task.isCancelled { return true }
         // Apply only if nothing changed while it was translating (an edit wins).
-        guard let i = recipes.firstIndex(where: { $0.id == id }), RecipeText(recipes[i]) == RecipeText(recipe) else { return }
+        guard let i = recipes.firstIndex(where: { $0.id == id }), RecipeText(recipes[i]) == RecipeText(recipe) else { return true }
         libraryLanguage[id] = LibraryTranslation(language: target.rawValue, original: base, translated: RecipeText(out))
         recipes[i] = RecipeText(out).applied(to: recipes[i])
         if selectedRecipe?.id == id { selectedRecipe = recipes[i] }
+        return true
     }
 
     /// Title, description, every ingredient line, every step: the order `applyingTranslation` reads back.
