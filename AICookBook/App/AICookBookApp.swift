@@ -228,6 +228,10 @@ struct CraveCircleApp: App {
                     if phase == .active, wasBackgrounded {
                         wasBackgrounded = false
                         environment.reshuffleFreshFeed()
+                        // Library recipes still waiting for the server: try now, not at the next timer.
+                        if environment.libraryLanguageWaiting > 0 { environment.ensureLibraryLanguage() }
+                        // Reels shared while no server answered: try them now.
+                        if !environment.offlineImports.isEmpty { Task { await environment.retryOfflineImports() } }
                     }
                     // On foreground, pull any reel the Share Extension imported server-side. A shared
                     // reel finishes processing ~1-2 min AFTER the share, so refresh a few times over

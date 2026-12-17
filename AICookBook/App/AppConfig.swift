@@ -23,6 +23,13 @@ struct AppConfig {
     let supabaseURL: URL
     let supabaseAnonKey: String
     let isServiceRoleKeyConfigured: Bool
+    /// Stand-in servers, tried in order only when the main one (homelab) doesn't answer: Aditya's Mac
+    /// (and any other replica) behind backup.cravecircle.cc. Info.plist API_BACKUP_URLS (comma
+    /// separated) overrides it.
+    static var backupAPIBaseURLs: [URL] {
+        let raw = (Bundle.main.infoDictionary?["API_BACKUP_URLS"] as? String) ?? "https://backup.cravecircle.cc"
+        return raw.split(separator: ",").compactMap { URL(string: $0.trimmingCharacters(in: .whitespaces)) }
+    }
     static let privacyPolicyURL = URL(string: "https://cravecircle.cc/privacy")!
     static let termsOfServiceURL = URL(string: "https://cravecircle.cc/terms")!
     static let supportURL = URL(string: "https://cravecircle.cc/support")!

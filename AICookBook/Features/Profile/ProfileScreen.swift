@@ -25,6 +25,7 @@
 //
 
 import SwiftUI
+import Translation
 #if !XTOOL_WSL
 import PhotosUI
 #endif
@@ -50,6 +51,8 @@ struct ProfileScreen: View {
     }
 
     @State private var showLanguagePicker = false
+    /// The picked language, downloaded to the phone (iOS asks) for when no server answers.
+    @State private var languageDownload: TranslationSession.Configuration?
     @State private var showPreferences = false
     @State private var showTranscribeTest = false
     @State private var showServerPicker = false
@@ -95,8 +98,13 @@ struct ProfileScreen: View {
         .tint(AppTheme.accentInk)
         // Mirror the Recipe Language into the App Group so the Share Extension (separate process)
         // imports shared reels in this language instead of always English.
+        .translationTask(languageDownload) { session in
+            try? await session.prepareTranslation()
+        }
         .onChange(of: langCode) { _, newValue in
             UserDefaults(suiteName: AppEnvironment.appGroupID)?.set(newValue, forKey: "shared_recipe_language")
+            environment.ensureLibraryLanguage()   // every Library recipe follows, in the background
+            languageDownload = AppLanguage(rawValue: newValue).flatMap(OnDeviceTranslator.configuration(for:))
             if let lang = AppLanguage(rawValue: newValue) {
                 Task { try? await OnDeviceTranscriber.installAssetIfNeeded(localeID: lang.localeID) }
             }
@@ -275,7 +283,8 @@ struct ProfileScreen: View {
                 SettingRow(
                     icon: "globe",
                     title: "Recipe language",
-                    detail: language.nativeName,
+                    detail: environment.libraryLanguageProgress.map { "Updating \($0.done)/\($0.total)" }
+                        ?? (environment.libraryLanguageWaiting > 0 ? "Waiting…" : language.nativeName),
                     tint: AppTheme.accent
                 ) { showLanguagePicker = true }
                 Divider().overlay(AppTheme.separator).padding(.leading, 56)
@@ -775,6 +784,7 @@ struct SettingRow: View {
 struct LanguagePickerSheet: View {
     @Binding var selection: String
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppEnvironment.self) private var environment
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -782,9 +792,17 @@ struct LanguagePickerSheet: View {
                 Text("Recipe language")
                     .font(AppFont.display(24, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
-                Text("Every recipe you save from a reel, website or photo arrives written in this language.")
+                Text("Every recipe you save from a reel, website or photo arrives written in this language. Recipes already in your Library change too, in the background.")
                     .font(AppFont.body(14))
                     .foregroundStyle(AppTheme.textSecondary)
+                if environment.libraryLanguageWaiting > 0 {
+                    // Said plainly, so a choice that hasn't shown up yet doesn't look broken.
+                    Label("Can't reach CraveCircle right now. \(environment.libraryLanguageWaiting) Library recipes will change as soon as it's back.",
+                          systemImage: "wifi.exclamationmark")
+                        .font(AppFont.body(13, weight: .semibold))
+                        .foregroundStyle(AppTheme.accentInk)
+                        .padding(.top, 4)
+                }
             }
             .padding(.horizontal, AppSpacing.lg)
             .padding(.top, AppSpacing.lg)

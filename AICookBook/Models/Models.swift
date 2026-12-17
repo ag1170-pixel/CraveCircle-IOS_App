@@ -286,6 +286,31 @@ struct Recipe: Codable, Identifiable, Hashable {
         return rem == 0 ? "\(h) hr" : "\(h) hr \(rem) min"
     }
 
+    /// The same reel or page whatever the share added: "instagram.com/reel/ABC/?igsh=..." and
+    /// "instagram.com/reels/ABC" are one key. Nil for anything that isn't a web link.
+    static func importKey(_ raw: String?) -> String? {
+        guard let raw, let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased().hasPrefix("http") == true,
+              var host = url.host?.lowercased() else { return nil }
+        for prefix in ["www.", "m.", "mobile."] where host.hasPrefix(prefix) { host.removeFirst(prefix.count) }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        func after(_ markers: [String]) -> String? {
+            guard let i = parts.firstIndex(where: { markers.contains($0.lowercased()) }), i + 1 < parts.count else { return nil }
+            return parts[i + 1]
+        }
+        if host.hasSuffix("instagram.com"), let code = after(["reel", "reels", "p", "tv"]) { return "ig:\(code)" }
+        if host == "youtu.be", let id = parts.first { return "yt:\(id)" }
+        if host.hasSuffix("youtube.com") {
+            if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "v" })?.value {
+                return "yt:\(id)"
+            }
+            if let id = after(["shorts", "embed", "live"]) { return "yt:\(id)" }
+        }
+        if host.hasSuffix("tiktok.com"), let id = after(["video"]) { return "tt:\(id)" }
+        let path = parts.joined(separator: "/").lowercased()
+        return path.isEmpty ? host : "\(host)/\(path)"
+    }
+
     static func isSocialImportURL(_ raw: String?) -> Bool {
         guard let raw, let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               let host = url.host?.lowercased()
@@ -677,9 +702,12 @@ enum IngredientListFormat {
 /// One short line under the title. Seeded recipes already have one. An import often only has
 /// "Extracted from @…" or nothing, so the page says what the dish is made with.
 enum DishBlurb {
-    static func line(title: String, stored: String?, items: [String]) -> String? {
+    /// `translated`: the recipe was put into another language (it has `englishIngredients`). Then
+    /// there is no English "Made with ..." line: it would mix English words with translated names.
+    static func line(title: String, stored: String?, items: [String], translated: Bool = false) -> String? {
         let kept = stored?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !kept.isEmpty, !isPlaceholder(kept) { return kept }
+        if translated { return nil }
         let names = items.compactMap { readableName($0, title: title) }.reduce(into: [String]()) { acc, name in
             if acc.count < 3, !acc.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
                 acc.append(name)

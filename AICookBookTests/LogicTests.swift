@@ -509,6 +509,14 @@ final class IngredientListFormatTests: XCTestCase {
         XCTAssertEqual(kept, "Velvety restaurant-style tandoori chicken in a tomato gravy.")
     }
 
+    func testTranslatedRecipeGetsNoEnglishMadeWithLine() {
+        // A Hindi recipe read "Made with प्याज and बड़ा चम्मच मक्खन." (English words, Hindi names, a unit as food).
+        XCTAssertNil(DishBlurb.line(title: "कारमेलाइज़्ड प्याज टोस्ट", stored: nil,
+                                    items: ["1 प्याज", "1 बड़ा चम्मच मक्खन"], translated: true))
+        XCTAssertEqual(DishBlurb.line(title: "टोस्ट", stored: "कुरकुरा प्याज टोस्ट।", items: ["1 प्याज"], translated: true),
+                       "कुरकुरा प्याज टोस्ट।")                     // its own (translated) description stays
+    }
+
     func testNameDashAmountReadsAmountThenName() {
         let line = "Chickpeas / kabuli chana — 1¼ cups dried (250g)"
         let parts = IngredientListFormat.displayParts(line)
@@ -1461,6 +1469,85 @@ final class RecipeLanguageTests: XCTestCase {
         XCTAssertEqual(RecipeExtractor.clean("- पैन गरम करें और उसमें 1 प्याज डालें."), "पैन गरम करें और उसमें 1 प्याज डालें.")
         XCTAssertEqual(RecipeExtractor.clean("2. Heat the pan."), "Heat the pan.")
         XCTAssertEqual(RecipeExtractor.clean("2 eggs go in."), "2 eggs go in.")       // an amount is kept
+    }
+
+    // MARK: Library follows the recipe language
+
+    private func libRecipe(_ title: String, _ items: [String], _ steps: [String]) -> Recipe {
+        Recipe(id: "r1", ownerId: "me", title: title, servings: 2,
+               ingredients: [IngredientGroup(groupName: nil, items: items)],
+               directions: steps.enumerated().map { DirectionStep(stepIndex: $0.offset + 1, text: $0.element) })
+    }
+
+    func testLibraryTranslationComesBackAfterARefresh() {
+        let english = libRecipe("Onion toast", ["1 onion"], ["Fry the onion."])
+        let hindi = libRecipe("प्याज टोस्ट", ["1 प्याज"], ["प्याज भूनें।"])
+        let entry = LibraryTranslation(language: "hi", original: RecipeText(english), translated: RecipeText(hindi))
+        // The server or catalog put the original back: the Hindi comes back, no network.
+        let kept = LibraryLanguage.overlay([english], ["r1": entry])
+        XCTAssertEqual(kept?.first?.title, "प्याज टोस्ट")
+        XCTAssertNil(LibraryLanguage.overlay([hindi], ["r1": entry]))            // already Hindi: nothing to do
+        XCTAssertTrue(LibraryLanguage.isDone(hindi, entry: entry, language: "hi"))
+        XCTAssertFalse(LibraryLanguage.isDone(hindi, entry: entry, language: "en"))
+        var old = entry
+        old.version = nil                                                          // made by older rules
+        XCTAssertFalse(LibraryLanguage.isDone(hindi, entry: old, language: "hi"))  // so it is redone once
+    }
+
+    func testLanguageSwitchStartsFromTheOriginalAndKeepsEdits() {
+        let english = libRecipe("Onion toast", ["1 onion"], ["Fry the onion."])
+        let hindi = libRecipe("प्याज टोस्ट", ["1 प्याज"], ["प्याज भूनें।"])
+        let entry = LibraryTranslation(language: "hi", original: RecipeText(english), translated: RecipeText(hindi))
+        XCTAssertEqual(LibraryLanguage.base(of: hindi, entry: entry).title, "Onion toast")   // Hindi -> Tamil starts from English
+        var edited = hindi
+        edited.title = "मेरा टोस्ट"
+        XCTAssertEqual(LibraryLanguage.base(of: edited, entry: entry).title, "मेरा टोस्ट")    // an edit is the new original
+        XCTAssertNil(LibraryLanguage.overlay([edited], ["r1": entry]))                        // and is never overwritten
+    }
+
+    func testOldImportsAreRepairedWithoutLosingText() {
+        let long = String(repeating: "Stir gently and keep the heat low so nothing catches. ", count: 12)
+        let broken = libRecipe("Onion toast", [], ["- Heat 1 tbsp butter in a pan and add 200g onion.", long])
+        let fixed = LibraryLanguage.repaired(RecipeText(broken), on: broken)
+        XCTAssertEqual(fixed.directions[0].text, "Heat 1 tbsp butter in a pan and add 200g onion.")   // bullet gone
+        XCTAssertEqual(fixed.directions[1].text, long)                                               // never shortened
+        XCTAssertEqual(fixed.ingredients.flatMap(\.items), ["1 tbsp butter", "200g onion"])           // read back from steps
+        XCTAssertEqual(LibraryLanguage.repaired(fixed, on: broken), fixed)                           // once is enough
+        let hindi = libRecipe("टोस्ट", [], ["पैन में 1 प्याज डालें।"])
+        XCTAssertTrue(LibraryLanguage.repaired(RecipeText(hindi), on: hindi).ingredients.flatMap(\.items).isEmpty)    // no guessing in Hindi
+    }
+
+    func testOnlyTheOriginalTextLeavesThePhone() {
+        let english = libRecipe("Onion toast", ["1 onion"], ["Fry the onion."])
+        let hindi = libRecipe("प्याज टोस्ट", ["1 प्याज"], ["प्याज भूनें।"])
+        let entry = LibraryTranslation(language: "hi", original: RecipeText(english), translated: RecipeText(hindi))
+        XCTAssertEqual(LibraryLanguage.uploadCopy(hindi, entry: entry).title, "Onion toast")
+        XCTAssertEqual(LibraryLanguage.uploadCopy(english, entry: nil).title, "Onion toast")
+    }
+
+    func testOnlyAMissingServerCountsAsUnreachable() {
+        // These try the next server, or keep the reel and import it once a server is back.
+        XCTAssertTrue(APIClient.serverUnreachable(URLError(.cannotConnectToHost)))
+        XCTAssertTrue(APIClient.serverUnreachable(APIError.networkError(URLError(.timedOut))))
+        XCTAssertTrue(APIClient.serverUnreachable(APIError.serverError("Server error (530)")))   // Cloudflare tunnel down
+        XCTAssertTrue(APIClient.serverUnreachable(APIError.serverError("Server error (503)")))   // backup without yt-dlp
+        // These are about the request itself: shown as a normal error.
+        XCTAssertFalse(APIClient.serverUnreachable(APIError.serverError("Server error (500)")))
+        XCTAssertFalse(APIClient.serverUnreachable(APIError.serverError("Server error (422)")))
+        XCTAssertFalse(APIClient.serverUnreachable(APIError.notFound))
+        XCTAssertFalse(APIClient.serverUnreachable(URLError(.badURL)))
+    }
+
+    func testTheSameReelSharedTwiceIsOneImport() {
+        let key = Recipe.importKey("https://www.instagram.com/reel/DcX4bjdwnSf/?stkn=MW9kcXdhaW8")
+        XCTAssertEqual(key, "ig:DcX4bjdwnSf")
+        XCTAssertEqual(Recipe.importKey("https://instagram.com/reels/DcX4bjdwnSf"), key)
+        XCTAssertEqual(Recipe.importKey("https://youtu.be/abc123?si=x"), Recipe.importKey("https://www.youtube.com/watch?v=abc123"))
+        XCTAssertEqual(Recipe.importKey("https://www.youtube.com/shorts/abc123"), "yt:abc123")
+        XCTAssertEqual(Recipe.importKey("https://www.indianhealthyrecipes.com/aloo-paratha/?utm=x"),
+                       "indianhealthyrecipes.com/aloo-paratha")
+        XCTAssertNotEqual(Recipe.importKey("https://www.instagram.com/reel/AAA/"), key)   // another reel
+        XCTAssertNil(Recipe.importKey("cravecircle://import/reel/123x"))
     }
 
     func testGroceryShoppingNameIsEnglish() {

@@ -1,0 +1,67 @@
+"""Backup server tests: python3 -m unittest tools/backup-server/test_server.py (no network)."""
+
+import json
+import os
+import sys
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import server  # noqa: E402
+
+
+class BackupServer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        server.translate.translate_texts = lambda texts, target: [f"<{target}>{t}" for t in texts]
+        os.environ["YTDLP"] = ""
+        server.shutil.which = lambda name: None          # no yt-dlp on this machine
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+
+    def call(self, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.base + path, data=data, headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_health(self):
+        self.assertEqual(self.call("/health"), (200, {"ok": True, "server": "backup"}))
+
+    def test_translate_keeps_order_and_count(self):
+        status, body = self.call("/translate-text", {"texts": ["1 onion", "", "toast"], "target_language": "hi"})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["texts"], ["<hi>1 onion", "<hi>", "<hi>toast"])
+
+    def test_translate_rejects_bad_input(self):
+        self.assertEqual(self.call("/translate-text", {"texts": "not a list"})[0], 400)
+        self.assertEqual(self.call("/translate-text", {"texts": ["x"] * 501})[0], 400)
+
+    def test_download_only_reel_links(self):
+        self.assertEqual(self.call("/reels/download", {"url": "file:///etc/passwd"})[0], 400)
+        self.assertEqual(self.call("/reels/download", {"url": "https://evil.example.com/x"})[0], 400)
+
+    def test_without_ytdlp_it_says_unavailable(self):
+        # 503 makes the app try another server, or keep the reel and import it later.
+        status, _ = self.call("/reels/download", {"url": "https://www.instagram.com/reel/ABC/"})
+        self.assertEqual(status, 503)
+
+    def test_media_cannot_leave_its_folder(self):
+        self.assertEqual(self.call("/media/../../etc/passwd")[0], 404)
+        self.assertEqual(self.call("/media/nothing.m4a")[0], 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
