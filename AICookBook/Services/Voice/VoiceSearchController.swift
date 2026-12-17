@@ -261,23 +261,27 @@ final class VoiceSearchController: NSObject {
         } catch {
             return false
         }
+        #if compiler(>=6.4)   // Xcode 27+ only: the iOS 26 SDK marks activate/deactivate(options:) unavailable, so Xcode 26 must not see them.
         if #available(iOS 27, *) {
             return await withCheckedContinuation { cont in
                 session.activate(options: []) { ok, _ in cont.resume(returning: ok) }
             }
         }
+        #endif
         return (try? session.setActive(true, options: .notifyOthersOnDeactivation)) != nil
     }
 
     private func closeSession() async {
         let session = AVAudioSession.sharedInstance()
+        #if compiler(>=6.4)   // Xcode 27+ only: the iOS 26 SDK marks activate/deactivate(options:) unavailable, so Xcode 26 must not see them.
         if #available(iOS 27, *) {
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
                 session.deactivate(options: [.notifyOthersOnDeactivation]) { _, _ in cont.resume() }
             }
-        } else {
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            return
         }
+        #endif
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     /// First wait is long enough to start a sentence. Later waits end the take after a real pause.

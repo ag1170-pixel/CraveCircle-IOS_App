@@ -68,13 +68,15 @@ final class SpeechReader: NSObject, AVSpeechSynthesizerDelegate {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playAndRecord, mode: .default,
                                  options: [.duckOthers, .defaultToSpeaker, .allowBluetoothA2DP])
+        #if compiler(>=6.4)   // Xcode 27+ only: the iOS 26 SDK marks activate/deactivate(options:) unavailable, so Xcode 26 must not see them.
         if #available(iOS 27, *) {
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
                 session.activate(options: []) { _, _ in cont.resume() }
             }
-        } else {
-            try? session.setActive(true)
+            return
         }
+        #endif
+        try? session.setActive(true)
     }
 
     func stop() {
