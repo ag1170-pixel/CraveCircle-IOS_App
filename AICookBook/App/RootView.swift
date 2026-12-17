@@ -856,8 +856,12 @@ struct ImportToastBanner: View {
         return false
     }
 
+    /// Not an error: the reel waits for a server and imports on its own.
+    private var savedForLater: Bool { isError && environment.lastImportSavedForLater }
+
     private var borderStrokeColor: Color {
         if isDone { return AppTheme.accent }
+        if savedForLater { return AppTheme.hairline }
         if isError { return AppTheme.destructive }
         return AppTheme.hairline
     }
@@ -878,6 +882,7 @@ struct ImportToastBanner: View {
         case .done:
             return environment.lastImportWasDuplicate ? "Already saved" : "Recipe Plated! ✨"
         case .failed(let msg):
+            if savedForLater { return "Saved for later" }
             return noContent(msg) ? "No recipe found" : "Import didn't finish"
         case .idle:
             return ""
@@ -914,6 +919,10 @@ struct ImportToastBanner: View {
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(AppTheme.accentInk)
+        case .failed where savedForLater:
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(AppTheme.textSecondary)
         case .failed(let msg):
             Image(systemName: noContent(msg) ? "text.magnifyingglass" : "exclamationmark.triangle.fill")
                 .font(.system(size: 18, weight: .bold))

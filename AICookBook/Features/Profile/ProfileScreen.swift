@@ -25,6 +25,7 @@
 //
 
 import SwiftUI
+import Translation
 #if !XTOOL_WSL
 import PhotosUI
 #endif
@@ -50,6 +51,8 @@ struct ProfileScreen: View {
     }
 
     @State private var showLanguagePicker = false
+    /// The picked language, downloaded to the phone (iOS asks) for when no server answers.
+    @State private var languageDownload: TranslationSession.Configuration?
     @State private var showPreferences = false
     @State private var showTranscribeTest = false
     @State private var showServerPicker = false
@@ -95,9 +98,13 @@ struct ProfileScreen: View {
         .tint(AppTheme.accentInk)
         // Mirror the Recipe Language into the App Group so the Share Extension (separate process)
         // imports shared reels in this language instead of always English.
+        .translationTask(languageDownload) { session in
+            try? await session.prepareTranslation()
+        }
         .onChange(of: langCode) { _, newValue in
             UserDefaults(suiteName: AppEnvironment.appGroupID)?.set(newValue, forKey: "shared_recipe_language")
             environment.ensureLibraryLanguage()   // every Library recipe follows, in the background
+            languageDownload = AppLanguage(rawValue: newValue).flatMap(OnDeviceTranslator.configuration(for:))
             if let lang = AppLanguage(rawValue: newValue) {
                 Task { try? await OnDeviceTranscriber.installAssetIfNeeded(localeID: lang.localeID) }
             }
