@@ -1716,6 +1716,9 @@ final class RecipeLanguageTests: XCTestCase {
         XCTAssertNil(LibraryLanguage.overlay([hindi], ["r1": entry]))            // already Hindi: nothing to do
         XCTAssertTrue(LibraryLanguage.isDone(hindi, entry: entry, language: "hi"))
         XCTAssertFalse(LibraryLanguage.isDone(hindi, entry: entry, language: "en"))
+        var old = entry
+        old.version = nil                                                          // made by older rules
+        XCTAssertFalse(LibraryLanguage.isDone(hindi, entry: old, language: "hi"))  // so it is redone once
     }
 
     func testLanguageSwitchStartsFromTheOriginalAndKeepsEdits() {
@@ -1735,6 +1738,18 @@ final class RecipeLanguageTests: XCTestCase {
         let entry = LibraryTranslation(language: "hi", original: RecipeText(english), translated: RecipeText(hindi))
         XCTAssertEqual(LibraryLanguage.uploadCopy(hindi, entry: entry).title, "Onion toast")
         XCTAssertEqual(LibraryLanguage.uploadCopy(english, entry: nil).title, "Onion toast")
+    }
+
+    func testTheSameReelSharedTwiceIsOneImport() {
+        let key = Recipe.importKey("https://www.instagram.com/reel/DcX4bjdwnSf/?stkn=MW9kcXdhaW8")
+        XCTAssertEqual(key, "ig:DcX4bjdwnSf")
+        XCTAssertEqual(Recipe.importKey("https://instagram.com/reels/DcX4bjdwnSf"), key)
+        XCTAssertEqual(Recipe.importKey("https://youtu.be/abc123?si=x"), Recipe.importKey("https://www.youtube.com/watch?v=abc123"))
+        XCTAssertEqual(Recipe.importKey("https://www.youtube.com/shorts/abc123"), "yt:abc123")
+        XCTAssertEqual(Recipe.importKey("https://www.indianhealthyrecipes.com/aloo-paratha/?utm=x"),
+                       "indianhealthyrecipes.com/aloo-paratha")
+        XCTAssertNotEqual(Recipe.importKey("https://www.instagram.com/reel/AAA/"), key)   // another reel
+        XCTAssertNil(Recipe.importKey("cravecircle://import/reel/123x"))
     }
 
     func testGroceryShoppingNameIsEnglish() {

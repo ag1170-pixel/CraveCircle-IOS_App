@@ -42,9 +42,15 @@ struct LibraryTranslation: Codable, Hashable {
     var language: String        // AppLanguage raw value of `translated`
     var original: RecipeText
     var translated: RecipeText
+    /// Which translator rules made `translated` (nil = before versions). Older ones are redone once.
+    var version: Int? = LibraryLanguage.translatorVersion
 }
 
 enum LibraryLanguage {
+    /// Bump when the server's translation improves, so every Library recipe is redone once.
+    /// 2: food glossary (2026-12-17): "toast" is toast, not "to roast"; sage, stock, mint, bay leaf.
+    static let translatorVersion = 2
+
     /// The server refresh and the built-in catalog put a saved recipe's original text back. When a
     /// recipe shows exactly its original again, put the stored translation back (no network).
     /// Nil when nothing changed.
@@ -72,7 +78,7 @@ enum LibraryLanguage {
 
     /// Already in `language` and untouched since: nothing to do.
     static func isDone(_ recipe: Recipe, entry: LibraryTranslation?, language: String) -> Bool {
-        guard let entry, entry.language == language else { return false }
+        guard let entry, entry.language == language, entry.version == translatorVersion else { return false }
         return RecipeText(recipe) == entry.translated
     }
 
