@@ -1255,6 +1255,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         b = self.bridge
         url = urllib.parse.urlparse(self.path)
+        if url.path == "/health":
+            # Public, for an outside uptime monitor. Says only that the bridge is running.
+            return self._send(200, {"ok": True})
         if url.path == "/status":
             if not self._authorized():
                 return self._send(401, {"error": "Missing or wrong bridge key."})
