@@ -2,9 +2,13 @@
 //
 // DEVELOPMENT_TEAM: Xcode -> Settings -> Accounts -> (your team) -> Team ID.
 //   Aditya's personal team: AGCD6X7P8Z   ·   Gowtham's team: 4NTTDLCVY9
+//   Shreyasi's personal team: CY292DRS53 (CRAVE_BUNDLE_ID = com.shreyasi.cravecircle)
 //
 // CRAVE_BUNDLE_ID: only needed on a FREE personal team, which can't register
 //   com.anassyed.cravecircle. Use a unique id you own, e.g. com.<you>.cravecircle.
 //   (A paid team that owns com.anassyed.* can omit this and use the default.)
+//   A free team also can't use App Groups: remove the App Groups capability on the
+//   AICookBook and ShareExtension targets on your Mac only (don't commit that change).
+//   Sharing a reel into the app won't work on that build; everything else does.
 DEVELOPMENT_TEAM = YOUR_TEAM_ID_HERE
 CRAVE_BUNDLE_ID = com.yourname.cravecircle
