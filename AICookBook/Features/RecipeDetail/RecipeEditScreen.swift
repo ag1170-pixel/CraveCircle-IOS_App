@@ -60,21 +60,7 @@ struct RecipeEditScreen: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    photoStrip
-                    if photos.count < maxPhotos {
-                        PhotosPicker(selection: $pickedItems,
-                                     maxSelectionCount: maxPhotos - photos.count,
-                                     matching: .images) {
-                            Label(photos.isEmpty ? "Add photos" : "Add more",
-                                  systemImage: "photo.on.rectangle.angled")
-                        }
-                    }
-                } header: {
-                    Text("Photos")
-                } footer: {
-                    Text("Add up to \(maxPhotos). The first is the cover.")
-                }
+                photosSection
                 Section("Details") {
                     TextField("Recipe Name", text: $draft.title)
                     Stepper("Servings: \(draft.servings ?? 1)", value: servingsBinding, in: 1...30)
@@ -87,96 +73,19 @@ struct RecipeEditScreen: View {
                 // The draft.visibility field is kept (defaults to .everyone) so publishing still works.
 
                 ForEach(draft.ingredients.indices, id: \.self) { i in
-                    Section(i == 0 ? "Ingredients" : "") {
-                        TextField("Group name (optional)", text: $draft.ingredients[i].groupName.orEmpty())
-                            .font(.subheadline.weight(.semibold))
-                        ForEach(draft.ingredients[i].items.indices, id: \.self) { j in
-                            HStack(spacing: 8) {
-                                TextField("Ingredient", text: $draft.ingredients[i].items[j])
-                                Button(role: .destructive) {
-                                    draft.ingredients[i].items.remove(at: j)
-                                } label: {
-                                    Image(systemName: "minus.circle.fill").foregroundStyle(AppTheme.destructive)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Remove ingredient")
-                            }
-                        }
-                        Button { draft.ingredients[i].items.append("") } label: {
-                            Label("Add ingredient", systemImage: "plus.circle")
-                        }
-                        if draft.ingredients.count > 1 {
-                            Button(role: .destructive) { draft.ingredients.remove(at: i) } label: {
-                                Label("Remove group", systemImage: "trash")
-                            }
-                        }
-                    }
+                    ingredientSection(i)
                 }
                 Button {
                     draft.ingredients.append(IngredientGroup(groupName: "", items: [""]))
                 } label: { Label("Add ingredient group", systemImage: "plus.square") }
 
-                Section("Steps") {
-                    ForEach(draft.directions.indices, id: \.self) { k in
-                        HStack(alignment: .top, spacing: 8) {
-                            Text(String(format: "%02d", k + 1))
-                                .font(.system(.subheadline, design: .monospaced).weight(.bold))
-                                .foregroundStyle(AppTheme.textTertiary)
-                                .padding(.top, 8)
-                            TextField("Step", text: $draft.directions[k].text, axis: .vertical)
-                            Button(role: .destructive) {
-                                draft.directions.remove(at: k)
-                            } label: {
-                                Image(systemName: "minus.circle.fill").foregroundStyle(AppTheme.destructive)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Remove step")
-                            .padding(.top, 6)
-                        }
-                    }
-                    Button {
-                        draft.directions.append(DirectionStep(stepIndex: draft.directions.count + 1, text: ""))
-                    } label: { Label("Add step", systemImage: "plus.circle") }
-                }
+                stepsSection
             }
             .scrollContentBackground(.hidden)
             .background(AppScreenBackground())
             .navigationTitle("Edit recipe")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        Haptics.tap()
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(AppTheme.textSecondary)
-                            .frame(width: 30, height: 30)
-                            .background(AppTheme.surfaceElevated, in: Circle())
-                            .overlay(Circle().stroke(AppTheme.hairline, lineWidth: 0.8))
-                    }
-                    .buttonStyle(PressableStyle())
-                    .accessibilityLabel("Close")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Haptics.success()
-                        save()
-                    } label: {
-                        Text("Save")
-                            .font(AppFont.body(14, weight: .bold))
-                            .foregroundStyle(AppTheme.onBrand)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 7)
-                            .frame(minWidth: 64, minHeight: 32)
-                            .background(AppTheme.brand, in: Capsule())
-                            .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(PressableStyle())
-                }
-            }
+            .toolbar { editToolbar }
             .tint(AppTheme.accentInk)
             .onChange(of: pickedItems) { _, items in loadPicked(items) }
             .onChange(of: draft) { _, _ in scheduleAutosave() }
@@ -203,6 +112,113 @@ struct RecipeEditScreen: View {
             } message: { _ in
                 Text("We saved what you were typing before this editor closed. Restore it, or start from the current recipe?")
             }
+        }
+    }
+
+    // The form is split into small pieces so older compilers (Xcode 26) can type-check it.
+
+    @ViewBuilder private var photosSection: some View {
+        Section {
+            photoStrip
+            if photos.count < maxPhotos {
+                PhotosPicker(selection: $pickedItems,
+                             maxSelectionCount: maxPhotos - photos.count,
+                             matching: .images) {
+                    Label(photos.isEmpty ? "Add photos" : "Add more",
+                          systemImage: "photo.on.rectangle.angled")
+                }
+            }
+        } header: {
+            Text("Photos")
+        } footer: {
+            Text("Add up to \(maxPhotos). The first is the cover.")
+        }
+    }
+
+    @ViewBuilder private func ingredientSection(_ i: Int) -> some View {
+        Section(i == 0 ? "Ingredients" : "") {
+            TextField("Group name (optional)", text: $draft.ingredients[i].groupName.orEmpty())
+                .font(.subheadline.weight(.semibold))
+            ForEach(draft.ingredients[i].items.indices, id: \.self) { j in
+                HStack(spacing: 8) {
+                    TextField("Ingredient", text: $draft.ingredients[i].items[j])
+                    Button(role: .destructive) {
+                        draft.ingredients[i].items.remove(at: j)
+                    } label: {
+                        Image(systemName: "minus.circle.fill").foregroundStyle(AppTheme.destructive)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove ingredient")
+                }
+            }
+            Button { draft.ingredients[i].items.append("") } label: {
+                Label("Add ingredient", systemImage: "plus.circle")
+            }
+            if draft.ingredients.count > 1 {
+                Button(role: .destructive) { draft.ingredients.remove(at: i) } label: {
+                    Label("Remove group", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var stepsSection: some View {
+        Section("Steps") {
+            ForEach(draft.directions.indices, id: \.self) { k in
+                HStack(alignment: .top, spacing: 8) {
+                    Text(String(format: "%02d", k + 1))
+                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                        .foregroundStyle(AppTheme.textTertiary)
+                        .padding(.top, 8)
+                    TextField("Step", text: $draft.directions[k].text, axis: .vertical)
+                    Button(role: .destructive) {
+                        draft.directions.remove(at: k)
+                    } label: {
+                        Image(systemName: "minus.circle.fill").foregroundStyle(AppTheme.destructive)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove step")
+                    .padding(.top, 6)
+                }
+            }
+            Button {
+                draft.directions.append(DirectionStep(stepIndex: draft.directions.count + 1, text: ""))
+            } label: { Label("Add step", systemImage: "plus.circle") }
+        }
+    }
+
+    @ToolbarContentBuilder private var editToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                Haptics.tap()
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .frame(width: 30, height: 30)
+                    .background(AppTheme.surfaceElevated, in: Circle())
+                    .overlay(Circle().stroke(AppTheme.hairline, lineWidth: 0.8))
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("Close")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                Haptics.success()
+                save()
+            } label: {
+                Text("Save")
+                    .font(AppFont.body(14, weight: .bold))
+                    .foregroundStyle(AppTheme.onBrand)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
+                    .frame(minWidth: 64, minHeight: 32)
+                    .background(AppTheme.brand, in: Capsule())
+                    .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressableStyle())
         }
     }
 
