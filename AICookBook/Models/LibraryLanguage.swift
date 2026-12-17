@@ -51,7 +51,8 @@ enum LibraryLanguage {
     /// 2: food glossary (2026-12-17): "toast" is toast, not "to roast"; sage, stock, mint, bay leaf.
     /// 3: "caramelised"/"sauteed" no longer left in English on short lines (Marathi, Tamil, Bengali, Telugu).
     /// 4: Indian names in English letters ("kasuri methi", "rajma") no longer left in English.
-    static let translatorVersion = 4
+    /// 5: Telugu "tsp" translated. (Server code: tools/translator; see its README.)
+    static let translatorVersion = 5
 
     /// The server refresh and the built-in catalog put a saved recipe's original text back. When a
     /// recipe shows exactly its original again, put the stored translation back (no network).
@@ -82,6 +83,25 @@ enum LibraryLanguage {
     static func isDone(_ recipe: Recipe, entry: LibraryTranslation?, language: String) -> Bool {
         guard let entry, entry.language == language, entry.version == translatorVersion else { return false }
         return RecipeText(recipe) == entry.translated
+    }
+
+    /// Fixes left by older imports, applied to a recipe's original text once: a leading "- ", "•"
+    /// or "2." on a step, and an empty ingredient list next to steps that name the food. Steps are
+    /// never shortened. Ingredients are only read back from English steps (other scripts would
+    /// guess wrong, and an empty list is better than a wrong one).
+    static func repaired(_ text: RecipeText, on recipe: Recipe) -> RecipeText {
+        var r = text.applied(to: recipe)
+        r.directions = r.directions.compactMap { step in
+            var s = step
+            s.text = step.text.replacingOccurrences(of: #"^\s*(?:[-–—•*]|\d+[.)])\s+"#, with: "", options: .regularExpression)
+            return s.text.trimmingCharacters(in: .whitespaces).isEmpty ? nil : s
+        }
+        let steps = r.directions.map(\.text).joined(separator: " ")
+        let letters = steps.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+        if !letters.isEmpty, Double(letters.filter(\.isASCII).count) / Double(letters.count) > 0.9 {
+            r = RecipeExtractor.withIngredientsFromSteps(r)
+        }
+        return RecipeText(r)
     }
 
     /// The copy that may leave the phone: the original text, so a language change on this phone
