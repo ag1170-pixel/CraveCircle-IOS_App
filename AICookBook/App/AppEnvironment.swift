@@ -74,12 +74,27 @@ final class AppEnvironment {
     private var deletedRecipeIdsRaw: String = ""
     var recipes: [Recipe] = [] {
         didSet {
+            // A server or catalog refresh can put a saved recipe's original text back: keep it in
+            // the chosen recipe language (local, no network). The flag stops a second pass.
+            if !overlayingLibraryLanguage, let kept = LibraryLanguage.overlay(recipes, libraryLanguage) {
+                overlayingLibraryLanguage = true
+                recipes = kept
+                overlayingLibraryLanguage = false
+            }
             persist(recipes, "recipes.json")
             RecipeMemo.prewarm(recipes)   // meal and cuisine answers ready before Home asks
             prewarmHealthFlags()          // diet and allergy checks too
         }
     }
     private(set) var selectedRecipe: Recipe?
+    /// Library recipes in the chosen recipe language, with their original text (this phone only).
+    private(set) var libraryLanguage: [String: LibraryTranslation] = [:] {
+        didSet { persist(libraryLanguage, "library_language.json") }
+    }
+    /// While the Library is being put into a new language: how far it got. Nil when idle.
+    private(set) var libraryLanguageProgress: (done: Int, total: Int)?
+    @ObservationIgnored private var libraryLanguageTask: Task<Void, Never>?
+    @ObservationIgnored private var overlayingLibraryLanguage = false
     private(set) var importState: ImportFlowState = .idle {
         didSet {
             reflectImportInLiveActivity()
@@ -320,6 +335,7 @@ final class AppEnvironment {
         let localDeleted = deletedRecipeIds
 
         let saved = loadScoped([Recipe].self, "recipes.json", userId: userId) ?? []
+        libraryLanguage = loadScoped([String: LibraryTranslation].self, "library_language.json", userId: userId) ?? [:]
         nutritionCache = loadScoped([String: CachedRecipeNutrition].self, "nutrition_cache.json", userId: userId) ?? [:]
         healthProfile = loadScoped(HealthProfile.self, "health_profile.json", userId: userId) ?? HealthProfile()
         var merged = saved.filter { !localDeleted.contains($0.id) }
@@ -382,10 +398,14 @@ final class AppEnvironment {
 
         hydrated = true
         if restoredCatalog { persist(recipes, "recipes.json") }
+        ensureLibraryLanguage()
     }
 
     /// Drop the previous account's in-memory setup without writing empty files over their store.
     private func clearPersonalState() {
+        libraryLanguageTask?.cancel()
+        libraryLanguageProgress = nil
+        libraryLanguage = [:]
         recipes = []
         healthProfile = HealthProfile()
         savedRecipeIds = []
@@ -1231,7 +1251,7 @@ final class AppEnvironment {
             // (see publishDraft).
             var dirty = recipes.filter {
                 unsyncedRecipeIds.contains($0.id) && $0.ownerId == uid && !$0.staysOnThisPhone
-            }
+            }.map { LibraryLanguage.uploadCopy($0, entry: libraryLanguage[$0.id]) }
             if !dirty.isEmpty {
                 // Make each cover shareable (device-local file -> public Storage URL) BEFORE it hits the
                 // cloud, and mirror the rewritten URL locally so every surface uses the http cover.
@@ -1353,7 +1373,7 @@ final class AppEnvironment {
         let handle = AppConfig.shareHandle(username)
         guard !handle.isEmpty, let toId = await supabase.resolveProfileId(username: handle) else { return false }
         if let uid = currentUser?.id, isOwner(of: recipe) {
-            _ = await supabase.upsertRecipes([recipe], ownerId: uid)
+            _ = await supabase.upsertRecipes([LibraryLanguage.uploadCopy(recipe, entry: libraryLanguage[recipe.id])], ownerId: uid)
         }
         let ok = await supabase.recordShare(recipeId: recipeId, toUserId: toId, channel: "in-app",
                                             title: recipe.title, thumbnail: recipe.thumbnailUrl)
@@ -2048,18 +2068,31 @@ final class AppEnvironment {
     /// time the recipe is kept as it came, rather than stalling the import.
     func translateToPreferredLanguage(_ recipe: Recipe) async -> Recipe {
         let target = AppLanguage.preferred
+        guard let out = await translate(recipe, to: target) else {
+            // No answer in time: keep the recipe as it came (English copy kept for shopping).
+            return Self.applyingTranslation(recipe, translated: nil, english: nil, target: target)
+        }
+        // Remember the text it came with, so a later language change starts from it.
+        libraryLanguage[recipe.id] = LibraryTranslation(language: target.rawValue,
+                                                        original: RecipeText(recipe), translated: RecipeText(out))
+        return out
+    }
+
+    /// `recipe` in `target`, or nil when the server didn't answer (time-boxed to 30 s).
+    func translate(_ recipe: Recipe, to target: AppLanguage) async -> Recipe? {
         let strings = Self.translatableStrings(recipe)
         let ingredientLines = recipe.ingredients.flatMap(\.items)
+        let needEnglish = target != .english && !ingredientLines.isEmpty && recipe.englishIngredients == nil
         let api = apiClient
         let (translated, english): ([String]?, [String]?) = await withTaskGroup(of: (Int, [String]?).self) { group in
             group.addTask { (0, try? await api.translateTexts(strings, target: target.rawValue)) }
-            if target != .english, !ingredientLines.isEmpty {
+            if needEnglish {
                 group.addTask { (1, try? await api.translateTexts(ingredientLines, target: AppLanguage.english.rawValue)) }
             }
-            // A full recipe is many strings and the server translates them one by one, so allow time.
+            // A full recipe is many strings, so allow time.
             group.addTask { try? await Task.sleep(for: .seconds(30)); return (-1, nil) }
             var results: [Int: [String]] = [:]
-            let wanted = (target != .english && !ingredientLines.isEmpty) ? 2 : 1
+            let wanted = needEnglish ? 2 : 1
             while let (key, value) = await group.next() {
                 if key == -1 { break }
                 if let value { results[key] = value }
@@ -2068,7 +2101,43 @@ final class AppEnvironment {
             group.cancelAll()
             return (results[0], results[1])
         }
+        guard let translated, translated.count == strings.count else { return nil }
         return Self.applyingTranslation(recipe, translated: translated, english: english, target: target)
+    }
+
+    /// Puts every Library recipe (imported, written here or saved) into the chosen recipe language,
+    /// one at a time in the background. Starts from each recipe's original text; skips what is
+    /// already done; a recipe edited meanwhile is left alone; offline means it tries again next
+    /// launch. Only Library recipes change, and only on this phone.
+    func ensureLibraryLanguage() {
+        libraryLanguageTask?.cancel()
+        let target = AppLanguage.preferred
+        libraryLanguageTask = Task { [weak self] in
+            guard let self else { return }
+            let todo = self.myLibraryRecipes.filter {
+                !LibraryLanguage.isDone($0, entry: self.libraryLanguage[$0.id], language: target.rawValue)
+            }.map(\.id)
+            guard !todo.isEmpty else { self.libraryLanguageProgress = nil; return }
+            self.libraryLanguageProgress = (0, todo.count)
+            for (n, id) in todo.enumerated() {
+                if Task.isCancelled { return }
+                await self.putInLanguage(recipeId: id, target: target)
+                self.libraryLanguageProgress = (n + 1, todo.count)
+            }
+            self.libraryLanguageProgress = nil
+        }
+    }
+
+    private func putInLanguage(recipeId id: String, target: AppLanguage) async {
+        guard let recipe = recipes.first(where: { $0.id == id }) else { return }
+        let entry = libraryLanguage[id]
+        let base = LibraryLanguage.base(of: recipe, entry: entry)
+        guard let out = await translate(base.applied(to: recipe), to: target), !Task.isCancelled else { return }
+        // Apply only if nothing changed while it was translating (an edit wins).
+        guard let i = recipes.firstIndex(where: { $0.id == id }), RecipeText(recipes[i]) == RecipeText(recipe) else { return }
+        libraryLanguage[id] = LibraryTranslation(language: target.rawValue, original: base, translated: RecipeText(out))
+        recipes[i] = RecipeText(out).applied(to: recipes[i])
+        if selectedRecipe?.id == id { selectedRecipe = recipes[i] }
     }
 
     /// Title, description, every ingredient line, every step: the order `applyingTranslation` reads back.
@@ -2582,6 +2651,7 @@ final class AppEnvironment {
             }
             savedRecipeIds.insert(id)
             logInteraction(recipeId: id, eventType: "save")
+            ensureLibraryLanguage()
             if let title = (recipe ?? recipes.first(where: { $0.id == id }))?.title {
                 scheduleCookNudge(recipeId: id, title: title)
             }
@@ -3283,6 +3353,7 @@ final class AppEnvironment {
 
         // How recipes read. Learning to cook turns on read-aloud in cook mode.
         UserDefaults.standard.set(a.language, forKey: LanguagePrefs.key)
+        ensureLibraryLanguage()
         UserDefaults(suiteName: Self.appGroupID)?.set(a.language, forKey: "shared_recipe_language")
         UserDefaults.standard.set(a.indianNames, forKey: IndianIngredientNames.key)
         if a.goals.contains(.improve) { UserDefaults.standard.set(true, forKey: Self.readAloudDefaultKey) }

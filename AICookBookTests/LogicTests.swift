@@ -1471,6 +1471,45 @@ final class RecipeLanguageTests: XCTestCase {
         XCTAssertEqual(RecipeExtractor.clean("2 eggs go in."), "2 eggs go in.")       // an amount is kept
     }
 
+    // MARK: Library follows the recipe language
+
+    private func libRecipe(_ title: String, _ items: [String], _ steps: [String]) -> Recipe {
+        Recipe(id: "r1", ownerId: "me", title: title, servings: 2,
+               ingredients: [IngredientGroup(groupName: nil, items: items)],
+               directions: steps.enumerated().map { DirectionStep(stepIndex: $0.offset + 1, text: $0.element) })
+    }
+
+    func testLibraryTranslationComesBackAfterARefresh() {
+        let english = libRecipe("Onion toast", ["1 onion"], ["Fry the onion."])
+        let hindi = libRecipe("प्याज टोस्ट", ["1 प्याज"], ["प्याज भूनें।"])
+        let entry = LibraryTranslation(language: "hi", original: RecipeText(english), translated: RecipeText(hindi))
+        // The server or catalog put the original back: the Hindi comes back, no network.
+        let kept = LibraryLanguage.overlay([english], ["r1": entry])
+        XCTAssertEqual(kept?.first?.title, "प्याज टोस्ट")
+        XCTAssertNil(LibraryLanguage.overlay([hindi], ["r1": entry]))            // already Hindi: nothing to do
+        XCTAssertTrue(LibraryLanguage.isDone(hindi, entry: entry, language: "hi"))
+        XCTAssertFalse(LibraryLanguage.isDone(hindi, entry: entry, language: "en"))
+    }
+
+    func testLanguageSwitchStartsFromTheOriginalAndKeepsEdits() {
+        let english = libRecipe("Onion toast", ["1 onion"], ["Fry the onion."])
+        let hindi = libRecipe("प्याज टोस्ट", ["1 प्याज"], ["प्याज भूनें।"])
+        let entry = LibraryTranslation(language: "hi", original: RecipeText(english), translated: RecipeText(hindi))
+        XCTAssertEqual(LibraryLanguage.base(of: hindi, entry: entry).title, "Onion toast")   // Hindi -> Tamil starts from English
+        var edited = hindi
+        edited.title = "मेरा टोस्ट"
+        XCTAssertEqual(LibraryLanguage.base(of: edited, entry: entry).title, "मेरा टोस्ट")    // an edit is the new original
+        XCTAssertNil(LibraryLanguage.overlay([edited], ["r1": entry]))                        // and is never overwritten
+    }
+
+    func testOnlyTheOriginalTextLeavesThePhone() {
+        let english = libRecipe("Onion toast", ["1 onion"], ["Fry the onion."])
+        let hindi = libRecipe("प्याज टोस्ट", ["1 प्याज"], ["प्याज भूनें।"])
+        let entry = LibraryTranslation(language: "hi", original: RecipeText(english), translated: RecipeText(hindi))
+        XCTAssertEqual(LibraryLanguage.uploadCopy(hindi, entry: entry).title, "Onion toast")
+        XCTAssertEqual(LibraryLanguage.uploadCopy(english, entry: nil).title, "Onion toast")
+    }
+
     func testGroceryShoppingNameIsEnglish() {
         var item = GroceryItem(id: "g", ingredientName: "1 कप चावल", checked: false)
         XCTAssertEqual(item.shoppingName, "1 कप चावल")

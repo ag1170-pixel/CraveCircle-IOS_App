@@ -97,6 +97,7 @@ struct ProfileScreen: View {
         // imports shared reels in this language instead of always English.
         .onChange(of: langCode) { _, newValue in
             UserDefaults(suiteName: AppEnvironment.appGroupID)?.set(newValue, forKey: "shared_recipe_language")
+            environment.ensureLibraryLanguage()   // every Library recipe follows, in the background
             if let lang = AppLanguage(rawValue: newValue) {
                 Task { try? await OnDeviceTranscriber.installAssetIfNeeded(localeID: lang.localeID) }
             }
@@ -275,7 +276,7 @@ struct ProfileScreen: View {
                 SettingRow(
                     icon: "globe",
                     title: "Recipe language",
-                    detail: language.nativeName,
+                    detail: environment.libraryLanguageProgress.map { "Updating \($0.done)/\($0.total)" } ?? language.nativeName,
                     tint: AppTheme.accent
                 ) { showLanguagePicker = true }
                 Divider().overlay(AppTheme.separator).padding(.leading, 56)
@@ -782,7 +783,7 @@ struct LanguagePickerSheet: View {
                 Text("Recipe language")
                     .font(AppFont.display(24, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
-                Text("Every recipe you save from a reel, website or photo arrives written in this language.")
+                Text("Every recipe you save from a reel, website or photo arrives written in this language. Recipes already in your Library change too, in the background.")
                     .font(AppFont.body(14))
                     .foregroundStyle(AppTheme.textSecondary)
             }
