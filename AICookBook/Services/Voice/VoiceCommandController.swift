@@ -230,6 +230,7 @@ final class VoiceCommandController: NSObject {
                 self.publish { self.available = false; self.lastHeard = "Audio error" }
                 return
             }
+            #if compiler(>=6.4)   // Xcode 27+ only: the iOS 26 SDK marks activate/deactivate(options:) unavailable, so Xcode 26 must not see them.
             if #available(iOS 27, *) {
                 session.activate(options: []) { [weak self] ok, _ in
                     guard let self, ok else {
@@ -241,14 +242,15 @@ final class VoiceCommandController: NSObject {
                         self.startRecognition()
                     }
                 }
-            } else {
-                do { try session.setActive(true, options: .notifyOthersOnDeactivation) } catch {
-                    self.publish { self.available = false; self.lastHeard = "Audio error" }
-                    return
-                }
-                guard self.startEngine() else { return }
-                self.startRecognition()
+                return
             }
+            #endif
+            do { try session.setActive(true, options: .notifyOthersOnDeactivation) } catch {
+                self.publish { self.available = false; self.lastHeard = "Audio error" }
+                return
+            }
+            guard self.startEngine() else { return }
+            self.startRecognition()
         }
     }
 
