@@ -783,7 +783,8 @@ struct RecipeDetailScreen: View {
             if let description = DishBlurb.line(
                 title: recipe.title,
                 stored: recipe.description,
-                items: recipe.ingredients.flatMap(\.items)
+                items: recipe.ingredients.flatMap(\.items),
+                translated: recipe.englishIngredients != nil
             ) {
                 descriptionBlock(IndianIngredientNames.shown(description))
             }

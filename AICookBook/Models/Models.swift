@@ -683,9 +683,12 @@ enum IngredientListFormat {
 /// One short line under the title. Seeded recipes already have one. An import often only has
 /// "Extracted from @…" or nothing, so the page says what the dish is made with.
 enum DishBlurb {
-    static func line(title: String, stored: String?, items: [String]) -> String? {
+    /// `translated`: the recipe was put into another language (it has `englishIngredients`). Then
+    /// there is no English "Made with ..." line: it would mix English words with translated names.
+    static func line(title: String, stored: String?, items: [String], translated: Bool = false) -> String? {
         let kept = stored?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !kept.isEmpty, !isPlaceholder(kept) { return kept }
+        if translated { return nil }
         let names = items.compactMap { readableName($0, title: title) }.reduce(into: [String]()) { acc, name in
             if acc.count < 3, !acc.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
                 acc.append(name)

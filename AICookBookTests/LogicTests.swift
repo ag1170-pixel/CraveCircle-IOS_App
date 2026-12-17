@@ -584,6 +584,14 @@ final class IngredientListFormatTests: XCTestCase {
         XCTAssertEqual(kept, "Velvety restaurant-style tandoori chicken in a tomato gravy.")
     }
 
+    func testTranslatedRecipeGetsNoEnglishMadeWithLine() {
+        // A Hindi recipe read "Made with प्याज and बड़ा चम्मच मक्खन." (English words, Hindi names, a unit as food).
+        XCTAssertNil(DishBlurb.line(title: "कारमेलाइज़्ड प्याज टोस्ट", stored: nil,
+                                    items: ["1 प्याज", "1 बड़ा चम्मच मक्खन"], translated: true))
+        XCTAssertEqual(DishBlurb.line(title: "टोस्ट", stored: "कुरकुरा प्याज टोस्ट।", items: ["1 प्याज"], translated: true),
+                       "कुरकुरा प्याज टोस्ट।")                     // its own (translated) description stays
+    }
+
     func testNameDashAmountReadsAmountThenName() {
         let line = "Chickpeas / kabuli chana — 1¼ cups dried (250g)"
         let parts = IngredientListFormat.displayParts(line)
