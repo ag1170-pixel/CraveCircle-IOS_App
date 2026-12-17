@@ -20,7 +20,7 @@
 //  ContentView.swift
 //  AICookBook
 //
-//  Created by Aniket Anand on 27/04/26.
+//  Created by CraveCircle team.
 //
 
 import SwiftUI
