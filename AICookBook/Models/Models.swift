@@ -286,6 +286,31 @@ struct Recipe: Codable, Identifiable, Hashable {
         return rem == 0 ? "\(h) hr" : "\(h) hr \(rem) min"
     }
 
+    /// The same reel or page whatever the share added: "instagram.com/reel/ABC/?igsh=..." and
+    /// "instagram.com/reels/ABC" are one key. Nil for anything that isn't a web link.
+    static func importKey(_ raw: String?) -> String? {
+        guard let raw, let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased().hasPrefix("http") == true,
+              var host = url.host?.lowercased() else { return nil }
+        for prefix in ["www.", "m.", "mobile."] where host.hasPrefix(prefix) { host.removeFirst(prefix.count) }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        func after(_ markers: [String]) -> String? {
+            guard let i = parts.firstIndex(where: { markers.contains($0.lowercased()) }), i + 1 < parts.count else { return nil }
+            return parts[i + 1]
+        }
+        if host.hasSuffix("instagram.com"), let code = after(["reel", "reels", "p", "tv"]) { return "ig:\(code)" }
+        if host == "youtu.be", let id = parts.first { return "yt:\(id)" }
+        if host.hasSuffix("youtube.com") {
+            if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "v" })?.value {
+                return "yt:\(id)"
+            }
+            if let id = after(["shorts", "embed", "live"]) { return "yt:\(id)" }
+        }
+        if host.hasSuffix("tiktok.com"), let id = after(["video"]) { return "tt:\(id)" }
+        let path = parts.joined(separator: "/").lowercased()
+        return path.isEmpty ? host : "\(host)/\(path)"
+    }
+
     static func isSocialImportURL(_ raw: String?) -> Bool {
         guard let raw, let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               let host = url.host?.lowercased()

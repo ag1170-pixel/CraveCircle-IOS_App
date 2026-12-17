@@ -93,6 +93,8 @@ final class AppEnvironment {
     }
     /// While the Library is being put into a new language: how far it got. Nil when idle.
     private(set) var libraryLanguageProgress: (done: Int, total: Int)?
+    /// The last shared link was already in the Library: the banner says so instead of "Plated".
+    private(set) var lastImportWasDuplicate = false
     @ObservationIgnored private var libraryLanguageTask: Task<Void, Never>?
     @ObservationIgnored private var overlayingLibraryLanguage = false
     private(set) var importState: ImportFlowState = .idle {
@@ -1946,6 +1948,17 @@ final class AppEnvironment {
             await MainActor.run { enqueueImport(instagramURL) }
             return
         }
+        // Already in the Library (same reel, whatever tracking the share added): open that one
+        // instead of making a copy. A copy that came out empty may be imported again.
+        if plainURLCall, let key = Recipe.importKey(instagramURL),
+           let existing = myLibraryRecipes.first(where: {
+               Recipe.importKey($0.sourceUrl) == key && $0.ingredients.contains { !$0.items.isEmpty }
+           }) {
+            lastImportWasDuplicate = true
+            importState = .done(recipeId: existing.id)
+            return
+        }
+        lastImportWasDuplicate = false
         importTask?.cancel()
         importState = .submitting
         let task = Task { [weak self] in

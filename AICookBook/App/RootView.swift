@@ -876,7 +876,7 @@ struct ImportToastBanner: View {
             case .error: return "Import Failed"
             }
         case .done:
-            return "Recipe Plated! ✨"
+            return environment.lastImportWasDuplicate ? "Already saved" : "Recipe Plated! ✨"
         case .failed(let msg):
             return noContent(msg) ? "No recipe found" : "Import didn't finish"
         case .idle:
