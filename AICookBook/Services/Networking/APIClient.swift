@@ -28,6 +28,49 @@ actor APIClient {
         self.tokenStore = tokenStore
     }
 
+    // MARK: Which server
+
+    /// The main server (homelab) first, then the stand-ins. A server that doesn't answer is skipped
+    /// for a minute. A path a stand-in doesn't have just fails there, as it would have anyway.
+    private var servers: [URL] { [config.apiBaseURL] + AppConfig.backupAPIBaseURLs.filter { $0 != config.apiBaseURL } }
+    private var downUntil: [URL: Date] = [:]
+    private var activeBaseURL: URL?
+
+    /// The server that answered last: media it hands out (a reel's audio) is fetched from it.
+    func currentBaseURL() -> URL { activeBaseURL ?? config.apiBaseURL }
+
+    /// True when any server answers /health (and remembers which).
+    func serverReachable() async -> Bool {
+        for base in servers {
+            var request = URLRequest(url: base.appending(path: "health"))
+            request.timeoutInterval = 8
+            if let (_, response) = try? await URLSession.shared.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200 {
+                activeBaseURL = base
+                downUntil[base] = nil
+                return true
+            }
+            downUntil[base] = Date().addingTimeInterval(60)
+        }
+        return false
+    }
+
+    /// No server answered (phone offline, homelab or tunnel down), as opposed to a request the
+    /// server refused. Gateway and tunnel errors count; other server errors don't.
+    nonisolated static func serverUnreachable(_ error: Error) -> Bool {
+        var inner = error
+        if case APIError.networkError(let wrapped) = error { inner = wrapped }
+        if let urlError = inner as? URLError {
+            let down: Set<URLError.Code> = [.notConnectedToInternet, .timedOut, .cannotConnectToHost, .cannotFindHost,
+                                            .networkConnectionLost, .dnsLookupFailed, .badServerResponse]
+            return down.contains(urlError.code)
+        }
+        if case APIError.serverError(let message) = error, let code = Int(message.filter(\.isNumber)) {
+            return [502, 503, 504].contains(code) || (520...530).contains(code)
+        }
+        return false
+    }
+
     func fetchGroceryList() async throws -> [GroceryItem] {
         return try await request(path: "grocery-list")
     }
@@ -139,8 +182,21 @@ actor APIClient {
     }
 
     private func request<T: Decodable>(path: String, method: String = "GET", body: Encodable? = nil) async throws -> T {
-        let url = config.apiBaseURL.appending(path: path)
-        return try await request(url: url, method: method, body: body)
+        let now = Date()
+        let up = servers.filter { (downUntil[$0] ?? .distantPast) <= now }
+        var lastError: Error = APIError.serverError("Server error (503)")
+        for base in up.isEmpty ? servers : up {
+            do {
+                let value: T = try await request(url: base.appending(path: path), method: method, body: body)
+                activeBaseURL = base
+                downUntil[base] = nil
+                return value
+            } catch where Self.serverUnreachable(error) {
+                downUntil[base] = Date().addingTimeInterval(60)   // try the next server
+                lastError = error
+            }
+        }
+        throw lastError
     }
 
     private func requestSingle<T: Decodable>(url: URL) async throws -> T {

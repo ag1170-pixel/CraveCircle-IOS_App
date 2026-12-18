@@ -95,8 +95,18 @@ final class AppEnvironment {
     private(set) var libraryLanguageProgress: (done: Int, total: Int)?
     /// Library recipes still in another language because the server didn't answer. Retried on its own.
     private(set) var libraryLanguageWaiting = 0
+    /// Links shared while no CraveCircle server answered. Imported on their own once one is back.
+    private(set) var offlineImports: [String] = [] {
+        didSet {
+            guard hydrated, let id = currentUser?.id, !id.isEmpty else { return }
+            UserDefaults.standard.set(offlineImports, forKey: AccountScope.defaultsKey(userId: id, key: "offline_import_queue"))
+        }
+    }
+    @ObservationIgnored private var offlineRetryTask: Task<Void, Never>?
     /// The last shared link was already in the Library: the banner says so instead of "Plated".
     private(set) var lastImportWasDuplicate = false
+    /// The last shared link couldn't reach any server and waits to import: the banner says "Saved for later".
+    private(set) var lastImportSavedForLater = false
     @ObservationIgnored private var libraryLanguageTask: Task<Void, Never>?
     @ObservationIgnored private var overlayingLibraryLanguage = false
     private(set) var importState: ImportFlowState = .idle {
@@ -388,6 +398,7 @@ final class AppEnvironment {
         outgoingRequests = loadScoped([FriendRequestItem].self, "friend_requests_out.json", userId: userId) ?? []
 
         savedRecipeIds = Set(defaults.array(forKey: AccountScope.defaultsKey(userId: userId, key: "saved_recipe_ids")) as? [String] ?? [])
+        offlineImports = defaults.stringArray(forKey: AccountScope.defaultsKey(userId: userId, key: "offline_import_queue")) ?? []
         likedRecipeIds = Set(defaults.array(forKey: AccountScope.defaultsKey(userId: userId, key: "liked_recipe_ids")) as? [String] ?? [])
 
         suggestionReasons = [:]
@@ -403,6 +414,7 @@ final class AppEnvironment {
         hydrated = true
         if restoredCatalog { persist(recipes, "recipes.json") }
         ensureLibraryLanguage()
+        scheduleOfflineImportRetry()
     }
 
     /// Drop the previous account's in-memory setup without writing empty files over their store.
@@ -411,6 +423,8 @@ final class AppEnvironment {
         libraryLanguageProgress = nil
         libraryLanguageWaiting = 0
         libraryLanguage = [:]
+        offlineRetryTask?.cancel()
+        offlineRetryTask = nil
         recipes = []
         healthProfile = HealthProfile()
         savedRecipeIds = []
@@ -1963,6 +1977,7 @@ final class AppEnvironment {
             return
         }
         lastImportWasDuplicate = false
+        lastImportSavedForLater = false
         importTask?.cancel()
         importState = .submitting
         let task = Task { [weak self] in
@@ -1980,7 +1995,7 @@ final class AppEnvironment {
             let (localAudio, reel) = try await downloadServerMedia(from: instagramURL, audioOnly: true)
             if Task.isCancelled { try? FileManager.default.removeItem(at: localAudio); return }
 
-            let resolvedThumb = Self.absoluteMediaURL(reel.thumbnail, apiBase: config.apiBaseURL)
+            let resolvedThumb = Self.absoluteMediaURL(reel.thumbnail, apiBase: await apiClient.currentBaseURL())
             // Start the poster download now, while the CDN link is fresh, overlapping the listen.
             let coverTask = Task { await Self.fetchCover(resolvedThumb) }
             let caption = [reel.caption, extraCaption].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
@@ -1991,7 +2006,47 @@ final class AppEnvironment {
         } catch {
             if Task.isCancelled { return }   // a cancelled request throws — don't show "failed"
             print("❌ startImport error: \(error)")
+            if Self.serverUnreachable(error) {
+                // Not the link's fault: keep it and import it by itself once a server is back.
+                if !offlineImports.contains(instagramURL) { offlineImports.append(instagramURL) }
+                lastImportSavedForLater = true
+                importState = .failed(message: "Can't reach CraveCircle right now. This reel will import on its own as soon as it's back.")
+                scheduleOfflineImportRetry()
+                return
+            }
             importState = .failed(message: friendlyImportError(error))
+        }
+    }
+
+    /// No CraveCircle server answered (as opposed to a link that can't be imported).
+    nonisolated static func serverUnreachable(_ error: Error) -> Bool { APIClient.serverUnreachable(error) }
+
+    /// Keeps trying while links wait: 30 s, 1, 2, 4, then every 5 min; also on returning to the app.
+    func scheduleOfflineImportRetry() {
+        guard offlineRetryTask == nil, !offlineImports.isEmpty else { return }
+        offlineRetryTask = Task { [weak self] in
+            var delay = 30
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(delay))
+                delay = min(delay * 2, 300)
+                guard let self, !Task.isCancelled else { return }
+                await self.retryOfflineImports()
+                if self.offlineImports.isEmpty { break }
+            }
+            self?.offlineRetryTask = nil
+        }
+    }
+
+    /// When a server answers again, import every waiting link (one after another, like a queue).
+    func retryOfflineImports() async {
+        guard !offlineImports.isEmpty, await apiClient.serverReachable() else { return }
+        let links = offlineImports
+        offlineImports = []
+        for link in links { enqueueImport(link) }
+        if importState == .idle || importState.isFailed, let first = importQueue.first {
+            importQueue.removeFirst()
+            importState = .idle
+            await startImport(from: first)
         }
     }
 
@@ -1999,7 +2054,7 @@ final class AppEnvironment {
     private func downloadServerMedia(from instagramURL: String, audioOnly: Bool) async throws -> (file: URL, reel: APIClient.ReelDownloadResult) {
         let reel = try await apiClient.downloadReel(url: instagramURL, audioOnly: audioOnly)
         if Task.isCancelled { throw CancellationError() }
-        guard let downloadUrl = Self.absoluteMediaURL(reel.downloadUrl, apiBase: config.apiBaseURL).flatMap(URL.init(string:)) else {
+        guard let downloadUrl = Self.absoluteMediaURL(reel.downloadUrl, apiBase: await apiClient.currentBaseURL()).flatMap(URL.init(string:)) else {
             throw URLError(.badURL)
         }
         let (tempFileUrl, _) = try await URLSession.shared.download(from: downloadUrl)
@@ -2085,18 +2140,21 @@ final class AppEnvironment {
     /// time the recipe is kept as it came, rather than stalling the import.
     func translateToPreferredLanguage(_ recipe: Recipe) async -> Recipe {
         let target = AppLanguage.preferred
-        guard let out = await translate(recipe, to: target) else {
+        guard let (out, onDevice) = await translate(recipe, to: target) else {
             // No answer in time: keep the recipe as it came (English copy kept for shopping).
             return Self.applyingTranslation(recipe, translated: nil, english: nil, target: target)
         }
-        // Remember the text it came with, so a later language change starts from it.
-        libraryLanguage[recipe.id] = LibraryTranslation(language: target.rawValue,
-                                                        original: RecipeText(recipe), translated: RecipeText(out))
+        // Remember the text it came with, so a later language change starts from it. Done on the
+        // phone (no server): no version, so the server redoes it with its food glossary later.
+        libraryLanguage[recipe.id] = LibraryTranslation(language: target.rawValue, original: RecipeText(recipe),
+                                                        translated: RecipeText(out),
+                                                        version: onDevice ? nil : LibraryLanguage.translatorVersion)
         return out
     }
 
-    /// `recipe` in `target`, or nil when the server didn't answer (time-boxed to 30 s).
-    func translate(_ recipe: Recipe, to target: AppLanguage) async -> Recipe? {
+    /// `recipe` in `target`, from a CraveCircle server, else on the phone (Apple's translator, six
+    /// languages). Nil when neither can. `onDevice`: the server should redo it later.
+    func translate(_ recipe: Recipe, to target: AppLanguage, allowDevice: Bool = true) async -> (recipe: Recipe, onDevice: Bool)? {
         let strings = Self.translatableStrings(recipe)
         let ingredientLines = recipe.ingredients.flatMap(\.items)
         let needEnglish = target != .english && !ingredientLines.isEmpty && recipe.englishIngredients == nil
@@ -2122,8 +2180,15 @@ final class AppEnvironment {
             group.cancelAll()
             return (results[0], results[1])
         }
-        guard let translated, translated.count == strings.count else { return nil }
-        return Self.applyingTranslation(recipe, translated: translated, english: english, target: target)
+        if let translated, translated.count == strings.count {
+            return (Self.applyingTranslation(recipe, translated: translated, english: english, target: target), false)
+        }
+        // No server answered: the phone can do six of the ten languages itself.
+        guard allowDevice, let local = await OnDeviceTranslator.translate(strings, to: target), local.count == strings.count else {
+            return nil
+        }
+        let localEnglish = needEnglish ? await OnDeviceTranslator.translate(ingredientLines, to: .english) : nil
+        return (Self.applyingTranslation(recipe, translated: local, english: localEnglish, target: target), true)
     }
 
     /// Puts every Library recipe (imported, written here or saved) into the chosen recipe language,
@@ -2136,9 +2201,14 @@ final class AppEnvironment {
         let target = AppLanguage.preferred
         libraryLanguageTask = Task { [weak self] in
             guard let self else { return }
-            let todo = self.myLibraryRecipes.filter {
+            let pending = self.myLibraryRecipes.filter {
                 !LibraryLanguage.isDone($0, entry: self.libraryLanguage[$0.id], language: target.rawValue)
-            }.map(\.id)
+            }
+            // Recipes still in another language first; upgrades of ones already in it after.
+            let upgrades = Set(pending.filter {
+                LibraryLanguage.needsServerOnly($0, entry: self.libraryLanguage[$0.id], language: target.rawValue)
+            }.map(\.id))
+            let todo = pending.map(\.id).filter { !upgrades.contains($0) } + pending.map(\.id).filter { upgrades.contains($0) }
             guard !todo.isEmpty else {
                 self.libraryLanguageProgress = nil
                 self.libraryLanguageWaiting = 0
@@ -2146,8 +2216,18 @@ final class AppEnvironment {
             }
             self.libraryLanguageProgress = (0, todo.count)
             var waiting = 0
+            var serverDown = false
             for (n, id) in todo.enumerated() {
                 if Task.isCancelled { return }
+                if upgrades.contains(id) {
+                    // Already readable in this language: only a server can improve it. Skip quietly
+                    // while no server answers; the next launch or language change tries again.
+                    if !serverDown, !(await self.putInLanguage(recipeId: id, target: target, allowDevice: false)) {
+                        serverDown = true
+                    }
+                    self.libraryLanguageProgress = (n + 1, todo.count)
+                    continue
+                }
                 guard await self.putInLanguage(recipeId: id, target: target) else {
                     // The server didn't answer: it is down for the rest too. Stop and try again later.
                     waiting = todo.count - n
@@ -2194,15 +2274,16 @@ final class AppEnvironment {
 
     /// False only when the server didn't answer (so the run should wait and retry).
     @discardableResult
-    private func putInLanguage(recipeId id: String, target: AppLanguage) async -> Bool {
+    private func putInLanguage(recipeId id: String, target: AppLanguage, allowDevice: Bool = true) async -> Bool {
         guard let recipe = recipes.first(where: { $0.id == id }) else { return true }
         let entry = libraryLanguage[id]
         let base = LibraryLanguage.base(of: recipe, entry: entry)
-        guard let out = await translate(base.applied(to: recipe), to: target) else { return false }
+        guard let (out, onDevice) = await translate(base.applied(to: recipe), to: target, allowDevice: allowDevice) else { return false }
         if Task.isCancelled { return true }
         // Apply only if nothing changed while it was translating (an edit wins).
         guard let i = recipes.firstIndex(where: { $0.id == id }), RecipeText(recipes[i]) == RecipeText(recipe) else { return true }
-        libraryLanguage[id] = LibraryTranslation(language: target.rawValue, original: base, translated: RecipeText(out))
+        libraryLanguage[id] = LibraryTranslation(language: target.rawValue, original: base, translated: RecipeText(out),
+                                                 version: onDevice ? nil : LibraryLanguage.translatorVersion)
         recipes[i] = RecipeText(out).applied(to: recipes[i])
         if selectedRecipe?.id == id { selectedRecipe = recipes[i] }
         return true
@@ -2564,7 +2645,7 @@ final class AppEnvironment {
             covered = true
         }
         if !covered, let serverFrame,
-           let data = await Self.fetchCover(Self.absoluteMediaURL(serverFrame, apiBase: config.apiBaseURL)),
+           let data = await Self.fetchCover(Self.absoluteMediaURL(serverFrame, apiBase: await apiClient.currentBaseURL())),
            LocalStore.saveData(data, to: "thumb-\(recipe.id).jpg") != nil {
             recipe.thumbnailUrl = "thumb-\(recipe.id).jpg"
             covered = true
@@ -4164,4 +4245,5 @@ enum ImportFlowState: Equatable {
     case failed(message: String)
 
     var isDone: Bool { if case .done = self { return true }; return false }
+    var isFailed: Bool { if case .failed = self { return true }; return false }
 }

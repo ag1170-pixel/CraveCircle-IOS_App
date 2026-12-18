@@ -1752,6 +1752,19 @@ final class RecipeLanguageTests: XCTestCase {
         XCTAssertEqual(LibraryLanguage.uploadCopy(english, entry: nil).title, "Onion toast")
     }
 
+    func testOnlyAMissingServerCountsAsUnreachable() {
+        // These try the next server, or keep the reel and import it once a server is back.
+        XCTAssertTrue(APIClient.serverUnreachable(URLError(.cannotConnectToHost)))
+        XCTAssertTrue(APIClient.serverUnreachable(APIError.networkError(URLError(.timedOut))))
+        XCTAssertTrue(APIClient.serverUnreachable(APIError.serverError("Server error (530)")))   // Cloudflare tunnel down
+        XCTAssertTrue(APIClient.serverUnreachable(APIError.serverError("Server error (503)")))   // backup without yt-dlp
+        // These are about the request itself: shown as a normal error.
+        XCTAssertFalse(APIClient.serverUnreachable(APIError.serverError("Server error (500)")))
+        XCTAssertFalse(APIClient.serverUnreachable(APIError.serverError("Server error (422)")))
+        XCTAssertFalse(APIClient.serverUnreachable(APIError.notFound))
+        XCTAssertFalse(APIClient.serverUnreachable(URLError(.badURL)))
+    }
+
     func testTheSameReelSharedTwiceIsOneImport() {
         let key = Recipe.importKey("https://www.instagram.com/reel/DcX4bjdwnSf/?stkn=MW9kcXdhaW8")
         XCTAssertEqual(key, "ig:DcX4bjdwnSf")

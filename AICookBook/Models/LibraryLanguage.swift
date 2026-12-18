@@ -79,6 +79,13 @@ enum LibraryLanguage {
         return now
     }
 
+    /// Already shown in `language` but made by older rules or on the phone: only the server's
+    /// better version is worth getting, so it is never redone on the phone.
+    static func needsServerOnly(_ recipe: Recipe, entry: LibraryTranslation?, language: String) -> Bool {
+        guard let entry, entry.language == language, entry.version != translatorVersion else { return false }
+        return RecipeText(recipe) == entry.translated
+    }
+
     /// Already in `language` and untouched since: nothing to do.
     static func isDone(_ recipe: Recipe, entry: LibraryTranslation?, language: String) -> Bool {
         guard let entry, entry.language == language, entry.version == translatorVersion else { return false }

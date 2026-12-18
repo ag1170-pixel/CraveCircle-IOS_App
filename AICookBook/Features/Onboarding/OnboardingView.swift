@@ -22,6 +22,7 @@
 //
 
 import SwiftUI
+import Translation
 
 struct OnboardingView: View {
     @Environment(AppEnvironment.self) private var environment
@@ -487,6 +488,11 @@ struct OnboardingView: View {
                 indianNamesCard
                     .transition(.opacity)
             }
+        }
+        // Download the picked language to the phone (iOS asks), so recipes can still be put in it
+        // when no CraveCircle server answers.
+        .translationTask(OnDeviceTranslator.configuration(for: AppLanguage(rawValue: answers.language) ?? .english)) { session in
+            try? await session.prepareTranslation()
         }
     }
 
