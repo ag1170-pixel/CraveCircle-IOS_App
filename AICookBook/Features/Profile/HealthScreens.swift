@@ -2,7 +2,7 @@
 //  HealthScreens.swift
 //  CraveCircle (AICookBook)
 //
-//  Profile → Health & diet: Diet & allergies, Health conditions, Daily targets.
+//  Profile → Diet & health: Diet & allergies, Health conditions, Daily targets.
 //  Everything here edits `AppEnvironment.healthProfile`, which stays on this phone.
 //
 
@@ -17,7 +17,7 @@ struct HealthProfileSection: View {
     var body: some View {
         let profile = environment.healthProfile
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Health & diet").sectionLabelStyle()
+            Text("Checked on every recipe").sectionLabelStyle()
             // Plain NavigationLinks, like the rest of Profile. `.navigationDestination` here sat
             // inside the tab's lazily built content, which SwiftUI flags as unreliable.
             VStack(spacing: 0) {
@@ -811,52 +811,73 @@ private extension View {
 /// A small capsule beside the cook time when a recipe clashes with the user's health & diet
 /// settings: red for hard clashes (allergy, diet, faith, intolerance), amber for heads-ups.
 /// Tapping it shows the reasons in a popover, so the page itself stays uncluttered.
+/// The flag next to a recipe's meta line. It must help, not scare: most recipes match some
+/// goal-level note (onion, sugar), and a red wall of flags would make people stop cooking.
+/// So the pill carries one calm word underneath ("Tip" for goal notes, "Check" for diet and
+/// allergy rules), and the details are one optional tap away.
 struct HealthAlertPill: View {
     let flags: [HealthFlag]
     @State private var showing = false
 
+    private var hard: Bool { flags.contains(where: \.hard) }
+    private var tint: Color { hard ? Color(hex: "E5484D") : Color(hex: "D9961A") }
+    /// One word under the flag: what it is, and that tapping is optional.
+    private var word: String { hard ? "Check" : "Tip" }
+
     var body: some View {
-        let hard = flags.contains(where: \.hard)
-        let tint = hard ? Color(hex: "E5484D") : Color(hex: "D9961A")
         Button {
             Haptics.tap()
             showing = true
         } label: {
-            Image(systemName: "flag.fill")
-                .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 13)
-            .frame(height: 28)
-            .background(tint, in: Capsule())
+            VStack(spacing: 3) {
+                Image(systemName: "flag.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 13)
+                    .frame(height: 28)
+                    .background(tint, in: Capsule())
+                Text(word)
+                    .font(AppFont.body(11, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(hard ? "Health alert" : "Health heads-up")
+        .accessibilityLabel(hard ? "Check before cooking" : "Tip for your goals")
         .accessibilityValue(flags.map(\.text).joined(separator: ", "))
-        .popover(isPresented: $showing, arrowEdge: .top) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(hard ? "Health alerts" : "Health heads-up")
-                    .font(AppFont.body(15, weight: .bold))
-                    .foregroundStyle(AppTheme.textPrimary)
-                ForEach(flags, id: \.self) { flag in
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(flag.hard ? Color(hex: "E5484D") : Color(hex: "D9961A"))
-                            .frame(width: 7, height: 7)
-                        Text(flag.text)
-                            .font(AppFont.body(14))
-                            .foregroundStyle(AppTheme.textPrimary)
-                    }
+        .accessibilityHint("Shows what to look out for")
+        .popover(isPresented: $showing, arrowEdge: .top) { details }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(hard ? "Check before cooking" : "A tip for your goals")
+                .font(AppFont.body(15, weight: .bold))
+                .foregroundStyle(AppTheme.textPrimary)
+            ForEach(flags, id: \.self) { flag in
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(flag.hard ? Color(hex: "E5484D") : Color(hex: "D9961A"))
+                        .frame(width: 7, height: 7)
+                    Text(flag.text)
+                        .font(AppFont.body(14))
+                        .foregroundStyle(AppTheme.textPrimary)
                 }
-                Text("From your Health & diet settings.")
-                    .font(AppFont.body(12))
-                    .foregroundStyle(AppTheme.textTertiary)
             }
-            .padding(AppSpacing.md)
-            .frame(minWidth: 220, alignment: .leading)
-            .presentationCompactAdaptation(.popover)
+            Text(hard
+                 ? "Something here goes against your diet or allergy settings. Check the marked ingredients before you cook."
+                 : "Still fine to cook. Go easy on these, or swap them if you like.")
+                .font(AppFont.body(13))
+                .foregroundStyle(AppTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("From your Diet & health settings in Profile.")
+                .font(AppFont.body(12))
+                .foregroundStyle(AppTheme.textTertiary)
         }
+        .padding(AppSpacing.md)
+        .frame(minWidth: 220, maxWidth: 300, alignment: .leading)
+        .presentationCompactAdaptation(.popover)
     }
 }
 
