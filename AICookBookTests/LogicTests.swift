@@ -1853,3 +1853,13 @@ final class OwnerCallsTests: XCTestCase {
         XCTAssertTrue(recipe.staysOnThisPhone, "a link is never a Studio upload")
     }
 }
+
+final class GuestImportAllowanceTests: XCTestCase {
+    func testAGuestGetsFiveImportsThenSignsIn() {
+        XCTAssertEqual(GuestImportAllowance.limit, 5)
+        XCTAssertTrue(GuestImportAllowance.canImport(used: 0))
+        XCTAssertTrue(GuestImportAllowance.canImport(used: 4), "the 5th import is still free")
+        XCTAssertFalse(GuestImportAllowance.canImport(used: 5), "the 6th asks them to sign in")
+        XCTAssertEqual(GuestImportAllowance.remaining(used: 7), 0)
+    }
+}

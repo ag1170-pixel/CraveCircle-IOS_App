@@ -58,6 +58,10 @@ struct StudioScreen: View {
     ]
 
     var body: some View {
+        if environment.canPublish { studio } else { StudioLockedView() }
+    }
+
+    private var studio: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 statsRow
@@ -438,5 +442,38 @@ struct StudioScreen: View {
             Spacer()
         }
         .padding(.horizontal, 2)
+    }
+}
+
+/// Studio for anyone the CraveCircle team hasn't confirmed yet (or a guest): it says why, and
+/// never shows the upload tiles.
+private struct StudioLockedView: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checkmark.shield")
+                .font(.system(size: 40, weight: .light))
+                .foregroundStyle(AppTheme.accentInk)
+            Text(environment.hasPendingCreatorRequest ? "We're checking your ID" : "Studio is for confirmed creators")
+                .font(AppFont.display(22, weight: .bold))
+                .foregroundStyle(AppTheme.textPrimary)
+                .multilineTextAlignment(.center)
+            Text(environment.hasPendingCreatorRequest
+                 ? "The CraveCircle team will confirm your ID, then you can start uploading your recipes here."
+                 : "Send us your social media ID from + › Become a Creator. Once the CraveCircle team confirms it, Studio opens.")
+                .font(AppFont.body(15))
+                .foregroundStyle(AppTheme.textSecondary)
+                .multilineTextAlignment(.center)
+            Button("Close") { dismiss() }
+                .font(AppFont.body(16, weight: .semibold))
+                .foregroundStyle(AppTheme.accentInk)
+                .padding(.top, 8)
+        }
+        .padding(AppSpacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppScreenBackground())
+        .navigationTitle("Studio")
     }
 }

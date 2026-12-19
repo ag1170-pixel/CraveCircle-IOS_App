@@ -48,7 +48,7 @@
 - [x] Submitting a creator request → "pending" is local only; no polling for approval. — the status is read from the server on Profile and (2026-12-19) when the + sheet opens; the profile is re-read on every foreground.
 - [~] Approval doesn't push a notification to the requester. — in-app "You're a creator!" note; since 2026-12-19 the foreground refresh posts it too. **Open:** a real push needs a server-side send (backend).
 - [x] Approval doesn't change `AccountRole` on the device until next `fetchMyProfile` … — the profile is re-read on foreground, and (2026-12-19) every time the + sheet opens.
-- [x] "Open Studio" assumes `canPublish` is true, no server round-trip to confirm. — Studio and the + sheet re-read the role on open (2026-12-19); the server's RLS still decides every write.
+- [x] "Open Studio" assumes `canPublish` is true, no server round-trip to confirm. — Studio and the + sheet re-read the role on open (2026-12-19); the server's RLS still decides every write. 2026-12-20: `canPublish` had also let guests and unconfirmed accounts into Studio since the guest walls went off (88eebba); now only a creator the team confirmed (or an admin). Guests sign in before requesting; a pending request shows "The CraveCircle team will confirm your ID" (guardrail G12). Guests get 5 free imports, then sign in (`GuestImportAllowance`, tested).
 
 **Notifications bell**
 - [x] Bell count = unread + incoming requests; stale requests inflate the badge indefinitely. — 2026-12-19: the dot lights for unread rows or a request not yet seen on the page (`ActivityFeed.bellIsLit`, tested).

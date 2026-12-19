@@ -38,6 +38,9 @@ if [ "${1:-}" = "--list" ]; then
 # G11 Studio publishes only the creator's own media picked from their phone: no link field, paste
 #     or link import in Studio (owner call 2026-12-19: a pasted reel is someone else's content).
 #     Link imports belong in the + sheet, and stay private to the importer.
+# G12 Studio is only for creators the CraveCircle team confirmed: `canPublish` never lets a guest
+#     in. Turning guest walls off (88eebba) also opened Studio to guests and unconfirmed accounts
+#     through `guestHasFullAccess` (found 2026-12-19).
 # END RULES/p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 fi
@@ -142,6 +145,10 @@ if [ -z "$out" ]; then pass; else fail 'Add the binding to showsPushedPage in Ho
 rule G11 "Studio never imports from a link"
 out=$(grep -nE 'TextField|PasteButton|UIPasteboard|startImport\(|importFromSharedURL|reelLink' AICookBook/Features/Profile/StudioScreen.swift)
 if [ -z "$out" ]; then pass; else fail 'Studio takes only photos and videos from the phone. Put link imports in the + sheet.' "$out"; fi
+
+rule G12 "Studio needs a confirmed creator, never guest access"
+out=$(grep -nE 'var canPublish: Bool.*(guestHasFullAccess|guestRestrictionsEnabled|isGuest \|\|)' AICookBook/App/AppEnvironment.swift)
+if [ -z "$out" ]; then pass; else fail 'canPublish must come from the approved role only (creator / admin).' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then

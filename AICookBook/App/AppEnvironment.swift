@@ -988,6 +988,10 @@ final class AppEnvironment {
     /// Without an account nothing reaches the server, so guest activity stays on this phone.
     static let guestRestrictionsEnabled = false
     /// True when guest sign-in walls are switched off and this user is a guest.
+    /// True when this person may start another import (a guest has GuestImportAllowance.limit).
+    var canStartImport: Bool {
+        (!isGuest && hasRealSession) || GuestImportAllowance.canImport(used: GuestImportAllowance.used)
+    }
     var guestHasFullAccess: Bool { !Self.guestRestrictionsEnabled && (isGuest || !hasRealSession) }
     private var guestViewedIdsRaw: String = AppEnvironment.storedDefault("guest_viewed_ids", "") { didSet { UserDefaults.standard.set(guestViewedIdsRaw, forKey: "guest_viewed_ids") } }
     /// Timestamp of the most recent app-active transition. Used by the daily-nudge scheduler to
@@ -1047,7 +1051,7 @@ final class AppEnvironment {
     var guestPaywallMessage: String = GuestPromptReason.generic.copy
 
     enum GuestPromptReason {
-        case generic, importRecipe, publishRecipe, follow, like, save, comment, share
+        case generic, importRecipe, importLimit, publishRecipe, follow, like, save, comment, share
 
         /// Owner call (2026-12-19): a like or a comment is something other people see, so a guest
         /// is always asked to sign in for these, even while the other guest walls are off.
@@ -1059,6 +1063,8 @@ final class AppEnvironment {
                 return "You're exploring as a guest — sign in to use the full app."
             case .importRecipe:
                 return "You're a guest. Sign in to import this recipe into your library."
+            case .importLimit:
+                return "You've used your \(GuestImportAllowance.limit) free imports as a guest. Sign in to keep importing recipes."
             case .publishRecipe:
                 return "You're a guest. Sign in to publish a recipe on CraveCircle."
             case .follow:
@@ -1378,7 +1384,10 @@ final class AppEnvironment {
 
     /// Admin OR creator can publish. Prior build hard-coded this to admin only, so friends who
      /// got approved as creators still saw Publish disabled — defer to the role's own capability.
-    var canPublish: Bool { currentUser?.canPublish == true || guestHasFullAccess }
+    /// Studio and publishing: only an account the CraveCircle team approved (creator) or an admin.
+    /// Never a guest, even while the other guest walls are off: the approval of a creator's
+    /// social ID is the gate (owner call, 2026-12-19).
+    var canPublish: Bool { !isGuest && currentUser?.canPublish == true }
 
     /// Pull the latest profile row (role, bio, links, onboarded_at). Called on foreground so a
     /// creator-request approval made while the app was backgrounded unlocks Studio / Publish on
@@ -2430,6 +2439,7 @@ final class AppEnvironment {
         var saved = recipe
         saved.visibility = .followers
         saved.ownerId = currentUser?.id ?? saved.ownerId
+        if isGuest || !hasRealSession { GuestImportAllowance.recordImport() }
         let remote = saved.thumbnailUrl
         let referer = saved.sourceUrl
         recipes.insert(saved, at: 0)
@@ -2785,6 +2795,12 @@ final class AppEnvironment {
     /// was blocked. `reason` picks the paywall copy so the user sees context for what they tried.
     @discardableResult
     func requireRealSessionOrPrompt(reason: GuestPromptReason = .generic) -> Bool {
+        // Imports: a guest gets GuestImportAllowance.limit of them, then signs in.
+        if reason == .importRecipe, isGuest || !hasRealSession {
+            if GuestImportAllowance.canImport(used: GuestImportAllowance.used) { return true }
+            promptGuestToSignIn(reason: .importLimit)
+            return false
+        }
         guard Self.guestRestrictionsEnabled || reason.alwaysNeedsAccount else { return true }
         if isGuest || !hasRealSession {
             promptGuestToSignIn(reason: reason)
@@ -4094,6 +4110,7 @@ final class AppEnvironment {
     private func notifyImportDone(recipeId: String, recipeTitle: String) {
         guard !importDoneNotified.contains(recipeId) else { return }
         importDoneNotified.insert(recipeId)
+        if isGuest || !hasRealSession { GuestImportAllowance.recordImport() }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             if granted {
                 let content = UNMutableNotificationContent()

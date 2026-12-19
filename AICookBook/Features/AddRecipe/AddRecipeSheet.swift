@@ -106,6 +106,10 @@ struct AddRecipeSheet: View {
 
                 optionGrid
 
+                if environment.hasPendingCreatorRequest && !environment.canPublish {
+                    pendingCreatorNote
+                }
+
                 if showLink {
                     linkField
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -123,18 +127,23 @@ struct AddRecipeSheet: View {
             spacing: AppSpacing.sm
         ) {
             optionCard("Write from scratch", systemImage: "square.and.pencil") { startWrite() }
-            optionCard("Import from web", systemImage: "globe") { showWeb = true }
+            optionCard("Import from web", systemImage: "globe") {
+                if environment.canStartImport { showWeb = true } else { askToSignIn(.importLimit) }
+            }
             photoCard
             // Always four tiles (2 × 2), whatever the role: the fourth is Studio, the creator
             // request, or the request waiting on approval.
             if environment.canPublish {
                 optionCard("Open Studio", systemImage: "sparkles") { showStudio = true }
             } else if environment.hasPendingCreatorRequest {
-                cardBody("Creator request sent", "hourglass")
-                    .accessibilityHint("Waiting on approval. You can publish once an admin approves it.")
+                cardBody("ID being checked", "hourglass")
+                    .accessibilityHint("The CraveCircle team is confirming your ID.")
             } else {
+                // Studio is for creators the team has confirmed. A guest signs in first; then they
+                // send their social ID with the request.
                 optionCard("Become a Creator", systemImage: "person.badge.plus") {
-                    showCreatorRequest = true
+                    if environment.isGuest || !environment.hasRealSession { askToSignIn(.publishRecipe) }
+                    else { showCreatorRequest = true }
                 }
             }
         }
@@ -177,6 +186,32 @@ struct AddRecipeSheet: View {
                     .overlay(Circle().stroke(AppTheme.hairline, lineWidth: 1))
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    /// Shown while the creator request waits: Studio opens only after the team confirms the ID.
+    private var pendingCreatorNote: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "checkmark.shield")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(AppTheme.accentInk)
+                .accessibilityHidden(true)
+            Text("Thanks for applying! The CraveCircle team will confirm your ID, then you can start uploading your recipes in Studio.")
+                .font(AppFont.body(13))
+                .foregroundStyle(AppTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+    }
+
+    /// The sign-in sheet is shown by the tab view, so this sheet closes first.
+    private func askToSignIn(_ reason: AppEnvironment.GuestPromptReason) {
+        showing = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            environment.promptGuestToSignIn(reason: reason)
         }
     }
 
