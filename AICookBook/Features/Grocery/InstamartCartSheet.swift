@@ -278,8 +278,7 @@ struct InstamartCartSheet: View {
         }
 
         if !cart.lines.isEmpty {
-            (Text("Note: ").foregroundStyle(AppTheme.destructive).bold()
-                + Text("Swiggy orders can't be cancelled once they're packed for delivery."))
+            Text("\(Text("Note:").foregroundStyle(AppTheme.destructive).bold()) Swiggy orders can't be cancelled once they're packed for delivery.")
                 .font(AppFont.body(13))
                 .foregroundStyle(AppTheme.textSecondary)
                 .padding(AppSpacing.md)
@@ -378,8 +377,7 @@ struct InstamartCartSheet: View {
                 withAnimation(AppMotion.snappy) { addingMore = true }
                 addFieldFocused = true
             } label: {
-                (Text("Forgot something? ").foregroundStyle(AppTheme.textSecondary)
-                    + Text("Add more items").foregroundStyle(AppTheme.textPrimary).bold())
+                Text("\(Text("Forgot something?").foregroundStyle(AppTheme.textSecondary)) \(Text("Add more items").foregroundStyle(AppTheme.textPrimary).bold())")
                     .font(AppFont.body(14))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, AppSpacing.md)
