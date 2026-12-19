@@ -13,6 +13,9 @@
 //
 
 import AuthenticationServices
+#if XTOOL_WSL
+import _AuthenticationServices_SwiftUI // Xcode loads this overlay itself
+#endif
 import Foundation
 import Observation
 import Security
