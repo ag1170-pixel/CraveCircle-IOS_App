@@ -34,13 +34,11 @@ import PhotosUI
 struct ProfileScreen: View {
     @Environment(AppEnvironment.self) private var environment
     @AppStorage(LanguagePrefs.key) private var langCode = LanguagePrefs.default.rawValue
-    @AppStorage("custom_api_url") private var customApiUrl = AppConfig.defaultAPIBaseURL
-    @AppStorage("kitchen_cat_enabled") private var kitchenCatEnabled = true   // the playful chef-cat on Home
-    @AppStorage(IndianIngredientNames.key) private var indianNames = false   // badam, haldi, bhindi
     @AppStorage("last_opened_shared_screen") private var lastOpenedSharedScreen: Double = 0
 
-
-
+    @State private var showNotifications = false
+    @State private var showAccountSheet = false
+    @State private var showEditProfile = false
 
     private var unreadSharedCount: Int {
         let lastDate = Date(timeIntervalSince1970: lastOpenedSharedScreen)
@@ -50,41 +48,25 @@ struct ProfileScreen: View {
         }.count
     }
 
-    @State private var showLanguagePicker = false
-    /// The picked language, downloaded to the phone (iOS asks) for when no server answers.
-    @State private var languageDownload: TranslationSession.Configuration?
-    @State private var showPreferences = false
-    @State private var showTranscribeTest = false
-    @State private var showServerPicker = false
-    @State private var showNotifications = false
-    @State private var showAccountSheet = false
-    @State private var showFeedbackForm = false
-    @State private var showShared = false
-    @State private var cacheCleared = false
-    @State private var showEditProfile = false
-    @State private var showContactOptions = false
-    @State private var activeSafariURL: IdentifiableURL? = nil
-    @State private var activeLegalDocument: LocalLegalDocument? = nil
-
-    /// "Vegetarian · 3 cuisines" — what the feed is built on right now.
-    private var preferencesSummary: String? {
-        let a = environment.onboardingAnswers
-        var parts: [String] = []
-        if let eating = a.eating { parts.append(eating.title) }
-        if !a.cuisines.isEmpty { parts.append("\(a.cuisines.count) cuisine\(a.cuisines.count == 1 ? "" : "s")") }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    private var languageDetail: String {
+        if let progress = environment.libraryLanguageProgress { return "Updating \(progress.done)/\(progress.total)" }
+        if environment.libraryLanguageWaiting > 0 { return "Waiting…" }
+        return (AppLanguage(rawValue: langCode) ?? LanguagePrefs.default).nativeName
     }
 
-    private var language: AppLanguage {
-        AppLanguage(rawValue: langCode) ?? LanguagePrefs.default
+    private var dietDetail: String? {
+        let on = environment.healthProfile.dietCount + environment.healthProfile.conditionCount
+        return on == 0 ? nil : "\(on) on"
     }
 
+    // Profile is a short menu of groups (like Instagram's settings): each row opens a screen
+    // with that group's options, in ProfileMenus.swift.
     var body: some View {
         ScrollView {
             VStack(spacing: AppSpacing.xl) {
                 header
-                HealthProfileSection()
-                settings
+                menu
+                logOutButton
             }
             .padding(.horizontal, AppSpacing.md)
             .padding(.top, AppSpacing.lg)
@@ -96,20 +78,9 @@ struct ProfileScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .tint(AppTheme.accentInk)
-        // Mirror the Recipe Language into the App Group so the Share Extension (separate process)
-        // imports shared reels in this language instead of always English.
-        .translationTask(languageDownload) { session in
-            try? await session.prepareTranslation()
-        }
-        .onChange(of: langCode) { _, newValue in
-            UserDefaults(suiteName: AppEnvironment.appGroupID)?.set(newValue, forKey: "shared_recipe_language")
-            environment.ensureLibraryLanguage()   // every Library recipe follows, in the background
-            languageDownload = AppLanguage(rawValue: newValue).flatMap(OnDeviceTranslator.configuration(for:))
-            if let lang = AppLanguage(rawValue: newValue) {
-                Task { try? await OnDeviceTranscriber.installAssetIfNeeded(localeID: lang.localeID) }
-            }
-        }
         .task {
+            // Mirror the Recipe Language into the App Group so the Share Extension (separate
+            // process) imports shared reels in this language instead of always English.
             UserDefaults(suiteName: AppEnvironment.appGroupID)?.set(langCode, forKey: "shared_recipe_language")
             await environment.loadFriendships()
             await environment.syncShares()
@@ -125,23 +96,6 @@ struct ProfileScreen: View {
                 .presentationDragIndicator(.visible)
                 .presentationBackground { AppScreenBackground() }
         }
-        .fullScreenCover(isPresented: $showPreferences) {
-            OnboardingView(editing: true,
-                           onCompletion: { showPreferences = false },
-                           onCancel: { showPreferences = false })
-        }
-        .sheet(isPresented: $showLanguagePicker) {
-            LanguagePickerSheet(selection: $langCode)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { AppScreenBackground() }
-        }
-        .sheet(isPresented: $showTranscribeTest) {
-            TranscribeTestView()
-        }
-        .sheet(isPresented: $showShared) {
-            SharedScreen()
-        }
         .sheet(isPresented: $showNotifications) {
             CircleNotificationsSheet()
                 .presentationDetents([.medium, .large])
@@ -151,20 +105,6 @@ struct ProfileScreen: View {
             AccountSheet()
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
-        }
-        .sheet(item: $activeSafariURL) { item in
-            SafariView(url: item.url)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-                .ignoresSafeArea()
-        }
-        .sheet(item: $activeLegalDocument) { document in
-            LocalLegalDocumentView(document: document)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showFeedbackForm) {
-            FeedbackFormView()
         }
     }
 
@@ -213,7 +153,7 @@ struct ProfileScreen: View {
                 spacing: AppSpacing.xs
             ) {
                 NavigationLink { LibraryScreen() } label: { statTile("\(environment.myLibraryRecipes.count)", "Recipes") }
-                NavigationLink { LibraryScreen() } label: { statTile("\(environment.likedRecipes.count)", "Liked") }
+                NavigationLink { LibraryScreen(filter: .liked) } label: { statTile("\(environment.likedRecipes.count)", "Liked") }
                 NavigationLink { FriendsScreen() } label: { statTile("\(environment.circleFriends.count)", "Friends") }
                 NavigationLink { CollectionsScreen() } label: { statTile("\(environment.ownedCollections.count + environment.sharedCollections.count)", "Collections") }
             }
@@ -266,387 +206,73 @@ struct ProfileScreen: View {
         .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
     }
 
-    // MARK: Settings
+    // MARK: Menu
 
-
-    private var settings: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Preferences").sectionLabelStyle()
-
-            VStack(spacing: 0) {
-                // The onboarding questions again, filled in: diet, cuisines, goals, sources, language.
-                SettingRow(icon: "slider.horizontal.3", title: "Your cooking preferences",
-                           detail: preferencesSummary, tint: Color(hex: "C2410C")) {
-                    showPreferences = true
+    private var menu: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            SettingsGroup(title: "Your kitchen") {
+                SettingLinkRow(icon: "clock.arrow.circlepath", title: "Your activity",
+                               badgeCount: unreadSharedCount, tint: Color(hex: "C2410C")) {
+                    YourActivityScreen()
                 }
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                SettingRow(
-                    icon: "globe",
-                    title: "Recipe language",
-                    detail: environment.libraryLanguageProgress.map { "Updating \($0.done)/\($0.total)" }
-                        ?? (environment.libraryLanguageWaiting > 0 ? "Waiting…" : language.nativeName),
-                    tint: AppTheme.accent
-                ) { showLanguagePicker = true }
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                // Ingredient names Indian home cooks use (badam, haldi, bhindi) instead of the English ones.
-                HStack(spacing: AppSpacing.sm) {
-                    Image(systemName: "character.bubble.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
-                        .background(Color(hex: "2E8B57"), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Indian ingredient names")
-                            .font(AppFont.body(16, weight: .medium))
-                            .foregroundStyle(AppTheme.textPrimary)
-                        Text("Badam, haldi, bhindi instead of almond, turmeric, okra")
-                            .font(AppFont.body(12))
-                            .foregroundStyle(AppTheme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: AppSpacing.xs)
-                    Toggle("", isOn: $indianNames)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(AppTheme.brand)
-                        .accessibilityLabel("Indian ingredient names")
-                }
-                .padding(.horizontal, AppSpacing.md)
-                .padding(.vertical, 11)
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                SettingRow(icon: "bell.badge", title: "Notifications", detail: "On", tint: .orange) {
+                SettingsDivider()
+                SettingRow(icon: "bell.badge.fill", title: "Notifications", tint: .orange) {
                     showNotifications = true
                 }
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                SettingRow(icon: "tray.and.arrow.down", title: "Shared with you", detail: nil, badgeCount: unreadSharedCount, tint: .pink) {
-                    lastOpenedSharedScreen = Date().timeIntervalSince1970
-                    showShared = true
+            }
+            SettingsGroup(title: "Preferences") {
+                SettingLinkRow(icon: "leaf.fill", title: "Diet & health", detail: dietDetail,
+                               tint: Color(hex: "3A9D5D")) {
+                    DietAndHealthScreen()
                 }
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                SettingRow(icon: "person.crop.circle", title: "Account", detail: environment.currentUser?.username, tint: .blue) {
+                SettingsDivider()
+                SettingLinkRow(icon: "globe", title: "Language", detail: languageDetail, tint: AppTheme.accent) {
+                    LanguageSettingsScreen()
+                }
+                SettingsDivider()
+                SettingLinkRow(icon: "iphone", title: "App & storage", tint: .gray) {
+                    AppSettingsScreen()
+                }
+            }
+            SettingsGroup(title: "Account") {
+                SettingRow(icon: "person.crop.circle.fill", title: "Account",
+                           detail: environment.currentUser?.username, tint: .blue) {
                     showAccountSheet = true
                 }
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                // Playful chef-cat that perches on the Home cards — toggle it off if it's distracting.
-                HStack(spacing: AppSpacing.sm) {
-                    Image(systemName: "cat.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
-                        .background(Color(hex: "EA5A38"), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    Text("Kitchen cat")
-                        .font(AppFont.body(16, weight: .medium))
-                        .foregroundStyle(AppTheme.textPrimary)
-                    Spacer()
-                    Toggle("", isOn: $kitchenCatEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(AppTheme.brand)
-                        .accessibilityLabel("Kitchen cat")
-                }
-                .padding(.horizontal, AppSpacing.md)
-                .padding(.vertical, 13)
-
-                #if DEBUG
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                NavigationLink {
-                    DeveloperToolsScreen()
-                } label: {
-                    HStack(spacing: AppSpacing.sm) {
-                        Image(systemName: "speedometer")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 30, height: 30)
-                            .background(.purple, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Text("Developer Tools")
-                            .font(AppFont.body(16, weight: .medium))
-                            .foregroundStyle(AppTheme.textPrimary)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(AppTheme.textTertiary)
-                    }
-                    .padding(.horizontal, AppSpacing.md)
-                    .padding(.vertical, 13)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                #endif
-
-                if environment.isAdmin {
-                    Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                    SettingRow(icon: "server.rack", title: "Kitchen Server", detail: customApiUrl.replacingOccurrences(of: "http://", with: ""), tint: .indigo) {
-                        showServerPicker = true
-                    }
-                    Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                    SettingRow(icon: "waveform", title: "On-device transcription", detail: "Beta", tint: AppTheme.accent) { showTranscribeTest = true }
-                }
-
-                // "Preview cooking island" is a dev-only demo of the Live Activity. Hidden from
-                // end-users because it isn't a feature they'd want; admin-gated so we can still
-                // show the Dynamic Island render during reviews or debugging.
-                if environment.isAdmin {
-                    Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                    NavigationLink {
-                        LiveActivityPreviewScreen()
-                    } label: {
-                        HStack(spacing: AppSpacing.sm) {
-                            Image(systemName: "sparkles.rectangle.stack.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(AppTheme.onBrand)
-                                .frame(width: 30, height: 30)
-                                .background(AppTheme.brand, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            Text("Preview cooking island")
-                                .font(AppFont.body(16, weight: .medium))
-                                .foregroundStyle(AppTheme.textPrimary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(AppTheme.textTertiary)
-                        }
-                        .padding(.horizontal, AppSpacing.md)
-                        .padding(.vertical, 13)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if environment.isAdmin {
-                    Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                    // NavigationLink push → native back button + left-edge swipe-back.
-                    NavigationLink {
-                        AdminRequestsScreen()
-                    } label: {
-                        HStack(spacing: AppSpacing.sm) {
-                            Image(systemName: "checkmark.shield.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 30, height: 30)
-                                .background(Color.green, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            Text("Creator Requests")
-                                .font(AppFont.body(16, weight: .medium))
-                                .foregroundStyle(AppTheme.textPrimary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(AppTheme.textTertiary)
-                        }
-                        .padding(.horizontal, AppSpacing.md)
-                        .padding(.vertical, 13)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                    NavigationLink {
-                        AdminSignalsScreen()
-                    } label: {
-                        HStack(spacing: AppSpacing.sm) {
-                            Image(systemName: "chart.bar.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 30, height: 30)
-                                .background(Color.purple, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            Text("Signals")
-                                .font(AppFont.body(16, weight: .medium))
-                                .foregroundStyle(AppTheme.textPrimary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(AppTheme.textTertiary)
-                        }
-                        .padding(.horizontal, AppSpacing.md)
-                        .padding(.vertical, 13)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                    NavigationLink {
-                        AdminSearchDemandScreen()
-                    } label: {
-                        HStack(spacing: AppSpacing.sm) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 30, height: 30)
-                                .background(Color(hex: "C7362A"), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            Text("Recipes people want")
-                                .font(AppFont.body(16, weight: .medium))
-                                .foregroundStyle(AppTheme.textPrimary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(AppTheme.textTertiary)
-                        }
-                        .padding(.horizontal, AppSpacing.md)
-                        .padding(.vertical, 13)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                    NavigationLink {
-                        AdminRecipeReportsScreen()
-                    } label: {
-                        HStack(spacing: AppSpacing.sm) {
-                            Image(systemName: "exclamationmark.bubble.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 30, height: 30)
-                                .background(AppTheme.brand, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            Text("Recipe Reports")
-                                .font(AppFont.body(16, weight: .medium))
-                                .foregroundStyle(AppTheme.textPrimary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(AppTheme.textTertiary)
-                        }
-                        .padding(.horizontal, AppSpacing.md)
-                        .padding(.vertical, 13)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                SettingsDivider()
+                SettingLinkRow(icon: "questionmark.circle.fill", title: "Help & about", tint: .teal) {
+                    HelpAndAboutScreen()
                 }
             }
-            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
-
             if environment.isAdmin {
-                Text("Connects your phone to your import server for faster reel imports.")
-                    .font(AppFont.body(12))
-                    .foregroundStyle(AppTheme.textTertiary)
-                    .padding(.horizontal, AppSpacing.xs)
+                SettingsGroup(title: "Admin") {
+                    SettingLinkRow(icon: "checkmark.shield.fill", title: "Admin tools", tint: .green) {
+                        AdminToolsScreen()
+                    }
+                }
             }
+            // Hidden 2026-12-19: Developer Tools (DEBUG only), Kitchen Server, On-device transcription
+            // and Preview cooking island. Developer-only and not needed in the app; the lines to bring
+            // them back are at the end of AdminToolsScreen in ProfileMenus.swift.
+        }
+    }
 
-            // Standalone Clear cache button (frees the bounded image cache; confirms so it's visible).
-            Button {
-                URLCache.shared.removeAllCachedResponses()
-                Haptics.success()
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { cacheCleared = true }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
-                    withAnimation { cacheCleared = false }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: cacheCleared ? "checkmark.circle.fill" : "trash")
-                    Text(cacheCleared ? "Cache cleared" : "Clear cache")
-                }
-                .font(AppFont.body(15, weight: .semibold))
-                .foregroundStyle(cacheCleared ? AppTheme.accent : AppTheme.textPrimary)
+    // A guest has nothing to log out of: the same button takes them to sign-in, and their
+    // guest recipes stay on this phone (the guest id is kept) if they come back as a guest.
+    private var logOutButton: some View {
+        let guest = environment.isGuest
+        return Button(role: guest ? nil : .destructive) {
+            Haptics.tap(); environment.signOut()
+        } label: {
+            Text(guest ? "Sign in or create account" : "Log out")
+                .font(AppFont.body(16, weight: .semibold))
+                .foregroundStyle(guest ? AppTheme.textPrimary : AppTheme.destructive)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
+                .padding(.vertical, 15)
                 .background(AppTheme.surface, in: Capsule())
-                .overlay(Capsule().stroke(cacheCleared ? AppTheme.accent.opacity(0.5) : AppTheme.hairline, lineWidth: 1))
-            }
-            .buttonStyle(PressableStyle())
-            .padding(.top, AppSpacing.xs)
-
-            Text("Legal & Support").sectionLabelStyle()
-                .padding(.top, AppSpacing.sm)
-
-            VStack(spacing: 0) {
-                SettingRow(
-                    icon: "star.bubble.fill",
-                    title: "Give Feedback",
-                    tint: .orange
-                ) {
-                    showFeedbackForm = true
-                }
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                SettingRow(
-                    icon: "envelope.fill",
-                    title: "Contact Developer",
-                    detail: "Aditya",
-                    tint: .pink
-                ) {
-                    showContactOptions = true
-                }
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                SettingRow(
-                    icon: "questionmark.circle.fill",
-                    title: "Help & Support",
-                    tint: .teal
-                ) {
-                    activeSafariURL = IdentifiableURL(url: AppConfig.supportURL)
-                }
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                SettingRow(
-                    icon: "hand.raised.fill",
-                    title: "Privacy Policy",
-                    tint: .green
-                ) {
-                    activeLegalDocument = .privacy
-                }
-                Divider().overlay(AppTheme.separator).padding(.leading, 56)
-                SettingRow(
-                    icon: "doc.text.fill",
-                    title: "Terms of Service",
-                    tint: .blue
-                ) {
-                    activeLegalDocument = .terms
-                }
-            }
-            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
-
-            VStack(spacing: 2) {
-                Text("CraveCircle v1.0")
-                    .font(AppFont.body(13, weight: .medium))
-                    .foregroundStyle(AppTheme.textSecondary)
-                Text("Crafted for cooks & food lovers")
-                    .font(AppFont.body(11))
-                    .foregroundStyle(AppTheme.textTertiary)
-                Text("Nutrition data: USDA FoodData Central · IFCT 2017 (NIN/ICMR)")
-                    .font(AppFont.body(10))
-                    .foregroundStyle(AppTheme.textTertiary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 2)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, AppSpacing.xs)
-
-            // A guest has nothing to log out of: the same button takes them to sign-in, and their
-            // guest recipes stay on this phone (the guest id is kept) if they come back as a guest.
-            let guest = environment.isGuest
-            Button(role: guest ? nil : .destructive) {
-                Haptics.tap(); environment.signOut()
-            } label: {
-                Text(guest ? "Sign in or create account" : "Log out")
-                    .font(AppFont.body(16, weight: .semibold))
-                    .foregroundStyle(guest ? AppTheme.textPrimary : AppTheme.destructive)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(AppTheme.surface, in: Capsule())
-                    .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
-            }
-            .buttonStyle(PressableStyle())
-            .padding(.top, AppSpacing.xs)
+                .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
         }
-        .sheet(isPresented: $showServerPicker) {
-            KitchenServerSheet(serverUrl: $customApiUrl)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { AppScreenBackground() }
-        }
-        .confirmationDialog("Contact Developer", isPresented: $showContactOptions, titleVisibility: .visible) {
-            Button("Email: adityagupta2646@gmail.com") {
-                if let url = URL(string: "mailto:adityagupta2646@gmail.com") {
-                    UIApplication.shared.open(url)
-                }
-            }
-            Button("Call: 8218836531") {
-                if let url = URL(string: "tel://8218836531") {
-                    UIApplication.shared.open(url)
-                }
-            }
-            Button("Message: 8218836531") {
-                if let url = URL(string: "sms://8218836531") {
-                    UIApplication.shared.open(url)
-                }
-            }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("How would you like to get in touch with Aditya?")
-        }
+        .buttonStyle(PressableStyle())
     }
 }
 
