@@ -23,10 +23,10 @@
 ## 🔴 P0 — still open
 
 - [ ] **Sample data ships as real published state** — new accounts open to pre-seeded "Weeknight Dinners · 8" collections and sample notifications. User thinks they already have content they never created. _See `CollectionItem.ownedSamples`, `.sharedSamples`, `CircleNotificationItem.samples`._
-- [ ] **No draft autosave in the recipe editor** — close the sheet by accident, lose everything. Needs background persist on every field change.
+- [x] **No draft autosave in the recipe editor** — fixed 2026-12-19: Write from scratch keeps a draft (RecipeWizardDraft), asks Keep/Discard on close, restores with Start over. The edit screen already autosaved.
 - [ ] **Comments success is faked on server timeout** — `addComment` treats a nil reply as success. A timeout silently loses the comment.
-- [ ] **Likes keyed by local recipe id** — after a cloud sync re-id, the like's id no longer matches, so the heart appears to unlike itself.
-- [ ] **Follow/unfollow races** — rapid taps fire async `setFollow` writes; final state can disagree between device and server.
+- [x] **Likes keyed by local recipe id** — sync keeps the recipe id (upsert on id). 2026-12-19: a refresh no longer flips a heart with a write still waiting, and a refused write is undone (ToggleSetMerge, DebouncedToggleWrites).
+- [x] **Follow/unfollow races** — fixed 2026-12-19: taps settle, the final state is sent once, a refused write is undone, a newer tap beats an older reply (DebouncedToggleWrites, tested). Still open: follows are never re-read from the server, so a follow made on another phone doesn't show here.
 
 ## 🟠 P1 — broken flows that need UX
 
