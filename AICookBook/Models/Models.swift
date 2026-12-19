@@ -333,6 +333,14 @@ struct Recipe: Codable, Identifiable, Hashable {
         raw?.lowercased().hasPrefix("cravecircle://import/") == true
     }
 
+    /// Where an on-device video import says it came from. A reel link or a picked video stays on
+    /// this phone (it may be someone else's content). A clip the creator uploads in Studio is
+    /// their own, so it is marked as a Studio upload and can be published.
+    static func videoImportSource(reelLink: String?, studioUpload: Bool, id: String) -> String {
+        if let reelLink { return reelLink }
+        return studioUpload ? "cravecircle://studio/video/\(id)" : "cravecircle://import/reel/\(id)"
+    }
+
     var staysOnThisPhone: Bool {
         Self.isSocialImportURL(sourceUrl)
             || Self.isWebImportURL(sourceUrl)
@@ -899,6 +907,9 @@ struct CircleNotificationItem: Codable, Identifiable, Hashable {
     /// like-bundling logic in AppEnvironment — a single "You liked X and 2 others" row stays
     /// one row even as more likes fire. Optional for back-compat with older saves.
     var bundledRecipeIdsCSV: String? = nil
+    /// What made this row ("like-bundle"). Rows are matched on this, never on their title text.
+    /// Optional so older saves still decode.
+    var kind: String? = nil
 
     /// Convenience: the recipes rolled up into this bundle. Empty for everything except batched likes.
     var bundledRecipeIds: Set<String> {

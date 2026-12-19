@@ -64,12 +64,9 @@ final class AppEnvironment {
     private var preAuthOnboardingDone: Bool = AppEnvironment.storedDefault("pre_auth_onboarding_done", false) { didSet { UserDefaults.standard.set(preAuthOnboardingDone, forKey: "pre_auth_onboarding_done") } }
     /// Device-wide flag so guests also see the first-run flow once. Flipped by `markOnboarded()`.
     private var deviceOnboarded: Bool = AppEnvironment.storedDefault("device_onboarded", false) { didSet { UserDefaults.standard.set(deviceOnboarded, forKey: "device_onboarded") } }
-    // Picks captured by the first-run onboarding flow. Stored for future personalization
-    // (goals → suggestion ranking, decisionTime → when the daily nudge fires, etc.).
+    // Onboarding picks the app uses: goals order the feed, sources pick the how-to (OnboardingAnswers).
     private var onboardingGoalsRaw: String = AppEnvironment.storedDefault("onboarding.goals", "") { didSet { UserDefaults.standard.set(onboardingGoalsRaw, forKey: "onboarding.goals") } }
-    private var onboardingDecisionTimeRaw: String = AppEnvironment.storedDefault("onboarding.decisionTime", "") { didSet { UserDefaults.standard.set(onboardingDecisionTimeRaw, forKey: "onboarding.decisionTime") } }
     private var onboardingSourcesRaw: String = AppEnvironment.storedDefault("onboarding.sources", "") { didSet { UserDefaults.standard.set(onboardingSourcesRaw, forKey: "onboarding.sources") } }
-    private var onboardingHearAboutRaw: String = AppEnvironment.storedDefault("onboarding.hearAbout", "") { didSet { UserDefaults.standard.set(onboardingHearAboutRaw, forKey: "onboarding.hearAbout") } }
     /// Per signed-in user. Not @AppStorage — that key was one list for the whole phone.
     private var deletedRecipeIdsRaw: String = ""
     var recipes: [Recipe] = [] {
@@ -596,7 +593,9 @@ final class AppEnvironment {
         // Move everything the guest did on this device over to the signed-in account BEFORE we
         // hydrate — likes, saves, follows, comments, notifications, drafts, grocery list, picked
         // cuisines, interaction history. Nothing of theirs should get stranded on the guest id.
+        var guestFollows: [String] = []
         if let userId = currentUser?.id, !guestId.isEmpty, userId != guestId {
+            guestFollows = loadScoped([String].self, "followed_creators.json", userId: guestId) ?? []
             migrateGuestDataIfNeeded(fromGuestId: guestId, toUserId: userId)
         }
         hydrateLocal()
@@ -611,7 +610,25 @@ final class AppEnvironment {
             }
         }
         if !guestId.isEmpty { guestUserId = "" }
+        // Answers given before signing in go up to a profile that has none, so the next phone
+        // (or a reinstall) starts with them instead of asking again.
+        if let local = OnboardingAnswers.load(), let p = currentUser,
+           local.shouldUpload(profileCuisines: p.preferredCuisines, profileGoals: p.goals, profileSources: p.recipeSources) {
+            let cuisines = local.cuisines.sorted(), goals = local.goals.map(\.rawValue).sorted()
+            let habits = local.habits.map(\.rawValue).sorted()
+            currentUser?.preferredCuisines = cuisines
+            currentUser?.goals = goals
+            currentUser?.recipeSources = habits
+            Task { _ = await supabase.saveOnboardingAnswers(cuisines: cuisines, goals: goals, sources: habits, hearAbout: nil) }
+        }
         hydrateOnboardingAnswersFromProfile()   // carry recommender state over from the profile
+        // Follows made as a guest only lived on this phone: send them to the account.
+        for handle in guestFollows where !handle.isEmpty {
+            Task {
+                guard let id = await supabase.resolveProfileId(username: handle) else { return }
+                _ = await supabase.setFollow(creatorId: id, following: true)
+            }
+        }
         appState = .signedIn
         // The user is now a real signed-in account — if any guest-era paywall was still raised
         // the sheet would re-present on MainTabView. Drop it unconditionally.
@@ -972,6 +989,10 @@ final class AppEnvironment {
     /// Without an account nothing reaches the server, so guest activity stays on this phone.
     static let guestRestrictionsEnabled = false
     /// True when guest sign-in walls are switched off and this user is a guest.
+    /// True when this person may start another import (a guest has GuestImportAllowance.limit).
+    var canStartImport: Bool {
+        (!isGuest && hasRealSession) || GuestImportAllowance.canImport(used: GuestImportAllowance.used)
+    }
     var guestHasFullAccess: Bool { !Self.guestRestrictionsEnabled && (isGuest || !hasRealSession) }
     private var guestViewedIdsRaw: String = AppEnvironment.storedDefault("guest_viewed_ids", "") { didSet { UserDefaults.standard.set(guestViewedIdsRaw, forKey: "guest_viewed_ids") } }
     /// Timestamp of the most recent app-active transition. Used by the daily-nudge scheduler to
@@ -1031,18 +1052,27 @@ final class AppEnvironment {
     var guestPaywallMessage: String = GuestPromptReason.generic.copy
 
     enum GuestPromptReason {
-        case generic, importRecipe, publishRecipe, follow, like, save, comment, share
+        case generic, importRecipe, importLimit, publishRecipe, follow, like, save, comment, share
+
+        /// Owner call (2026-12-19): a like or a comment is something other people see, so a guest
+        /// is always asked to sign in for these, even while the other guest walls are off.
+        var alwaysNeedsAccount: Bool { self == .like || self == .comment }
+
         var copy: String {
             switch self {
             case .generic:
                 return "You're exploring as a guest — sign in to use the full app."
             case .importRecipe:
                 return "You're a guest. Sign in to import this recipe into your library."
+            case .importLimit:
+                return "You've used your \(GuestImportAllowance.limit) free imports as a guest. Sign in to keep importing recipes."
             case .publishRecipe:
                 return "You're a guest. Sign in to publish a recipe on CraveCircle."
             case .follow:
                 return "You're a guest. Sign in to follow creators and build your feed."
-            case .like, .save:
+            case .like:
+                return "You're a guest. Sign in to like recipes."
+            case .save:
                 return "You're a guest. Sign in to save recipes you love."
             case .comment:
                 return "You're a guest. Sign in to join the conversation."
@@ -1355,7 +1385,10 @@ final class AppEnvironment {
 
     /// Admin OR creator can publish. Prior build hard-coded this to admin only, so friends who
      /// got approved as creators still saw Publish disabled — defer to the role's own capability.
-    var canPublish: Bool { currentUser?.canPublish == true || guestHasFullAccess }
+    /// Studio and publishing: only an account the CraveCircle team approved (creator) or an admin.
+    /// Never a guest, even while the other guest walls are off: the approval of a creator's
+    /// social ID is the gate (owner call, 2026-12-19).
+    var canPublish: Bool { !isGuest && currentUser?.canPublish == true }
 
     /// Pull the latest profile row (role, bio, links, onboarded_at). Called on foreground so a
     /// creator-request approval made while the app was backgrounded unlocks Studio / Publish on
@@ -1364,8 +1397,11 @@ final class AppEnvironment {
         guard appState == .signedIn, !isGuest else { return }
         guard let fresh = await supabase.fetchMyProfile() else { return }
         await MainActor.run {
+            let previousRole = currentUser?.role
             currentUser = fresh
             if fresh.canPublish { myCreatorRequestStatus = nil }
+            // An approval seen here gets its "You're a creator!" note too (not only via Profile).
+            notifyIfRoleBumped(from: previousRole, to: fresh.role)
         }
     }
 
@@ -1409,45 +1445,22 @@ final class AppEnvironment {
         return ok
     }
 
-    /// Mark a Circle notification read (clears its unread dot) — gives every tap visible feedback.
-    /// Likes don't push a fresh row every tap — they merge into a single "You liked X and N others"
-    /// row within a 30-minute window. One like → "You liked 'Pasta'". A second like → "You liked
-    /// 'Pasta' and 1 other". After 30 min a new bundle starts. Keeps the bell quiet; still shows
-    /// the user what they've been saving.
+    /// Likes made close together share one row; unliking takes the dish back out (ActivityFeed, tested).
     private func bundleLikeNotification(for recipe: Recipe) {
-        let window: TimeInterval = 30 * 60
-        let now = Date()
+        circleNotifications = ActivityFeed.liking(recipe.id, title: recipe.title, in: circleNotifications)
+    }
 
-        // Find the most recent like notification; merge if it's inside the window.
-        if let idx = circleNotifications.firstIndex(where: { $0.title == "Liked Recipe" }),
-           let when = circleNotifications[idx].createdAt,
-           now.timeIntervalSince(when) < window {
-            var merged = circleNotifications[idx]
-            // Walk the recipe ids out of the message so repeat likes don't double-count.
-            let seen = merged.bundledRecipeIds.union([recipe.id])
-            let others = seen.count - 1
-            merged.message = others > 0
-                ? "You liked '\(recipe.title)' and \(others) other\(others == 1 ? "" : "s")"
-                : "You liked '\(recipe.title)'"
-            merged.recipeId = recipe.id   // tapping opens the one you most recently liked
-            merged.timeAgo = "Just now"
-            merged.isRead = false
-            merged.bundledRecipeIdsCSV = seen.sorted().joined(separator: ",")
-            circleNotifications.remove(at: idx)
-            circleNotifications.insert(merged, at: 0)
-        } else {
-            var fresh = CircleNotificationItem(
-                title: "Liked Recipe",
-                message: "You liked '\(recipe.title)'",
-                timeAgo: "Just now",
-                symbol: "heart.fill",
-                isRead: false,
-                recipeId: recipe.id,
-                createdAt: now
-            )
-            fresh.bundledRecipeIdsCSV = recipe.id
-            circleNotifications.insert(fresh, at: 0)
-        }
+    private func unbundleLikeNotification(recipeId: String) {
+        let titles = Dictionary(recipes.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        circleNotifications = ActivityFeed.unliking(recipeId, in: circleNotifications) { titles[$0] }
+    }
+
+    func deleteNotification(_ id: UUID) {
+        circleNotifications.removeAll { $0.id == id }
+    }
+
+    func clearNotifications() {
+        circleNotifications = []
     }
 
     /// Opening the bell is proof the person has seen the activity — clear every unread flag so
@@ -2427,6 +2440,7 @@ final class AppEnvironment {
         var saved = recipe
         saved.visibility = .followers
         saved.ownerId = currentUser?.id ?? saved.ownerId
+        if isGuest || !hasRealSession { GuestImportAllowance.recordImport() }
         let remote = saved.thumbnailUrl
         let referer = saved.sourceUrl
         recipes.insert(saved, at: 0)
@@ -2483,7 +2497,10 @@ final class AppEnvironment {
         return data
     }
 
-    func importFromVideo(_ url: URL, caption: String? = nil, title: String? = nil, thumbnailUrl: String? = nil) async {
+    /// `studioUpload`: a creator's own clip picked in Studio. It lands in Studio's drafts and can be
+    /// published. Any other picked video may be someone else's reel, so it stays on this phone.
+    func importFromVideo(_ url: URL, caption: String? = nil, title: String? = nil, thumbnailUrl: String? = nil,
+                         studioUpload: Bool = false) async {
         let performanceStart = PerformanceDiagnostics.start()
         defer { PerformanceDiagnostics.record("On-device video import", since: performanceStart) }
         guard await MainActor.run(body: { requireRealSessionOrPrompt(reason: .importRecipe) }) else { return }
@@ -2491,7 +2508,8 @@ final class AppEnvironment {
         importState = .submitting
         let task = Task { [weak self] in
             guard let self else { return }
-            await self._importFromVideo(url, caption: caption, title: title, thumbnailUrl: thumbnailUrl)
+            await self._importFromVideo(url, caption: caption, title: title, thumbnailUrl: thumbnailUrl,
+                                        studioUpload: studioUpload)
         }
         importTask = task
         await task.value
@@ -2499,7 +2517,8 @@ final class AppEnvironment {
 
     private func _importFromVideo(
         _ url: URL, caption: String? = nil, title: String? = nil, thumbnailUrl: String? = nil,
-        reelLink: String? = nil, coverTask: Task<Data?, Never>? = nil, extraOnScreen: String? = nil
+        reelLink: String? = nil, coverTask: Task<Data?, Never>? = nil, extraOnScreen: String? = nil,
+        studioUpload: Bool = false
     ) async {
         guard await OnDeviceTranscriber.ensureAuthorized() else {
             if Task.isCancelled { return }
@@ -2666,8 +2685,14 @@ final class AppEnvironment {
         }
         if Task.isCancelled { return }
 
-        recipe.sourceUrl = reelLink ?? "cravecircle://import/reel/\(recipe.id)"
+        let ownUpload = studioUpload && reelLink == nil
+        recipe.sourceUrl = Recipe.videoImportSource(reelLink: reelLink, studioUpload: ownUpload, id: recipe.id)
         recipe.visibility = .followers
+        if ownUpload {
+            recipe.ownerId = currentUser?.id ?? recipe.ownerId
+            recipe.ownerUsername = currentUser?.username ?? recipe.ownerUsername
+            studioDraftIds.insert(recipe.id)   // review it in Studio › Drafts, then Publish
+        }
         recipes.insert(recipe, at: 0)
         // Do NOT auto-set selectedRecipe here.
         importState = .done(recipeId: recipe.id)
@@ -2771,7 +2796,13 @@ final class AppEnvironment {
     /// was blocked. `reason` picks the paywall copy so the user sees context for what they tried.
     @discardableResult
     func requireRealSessionOrPrompt(reason: GuestPromptReason = .generic) -> Bool {
-        guard Self.guestRestrictionsEnabled else { return true }
+        // Imports: a guest gets GuestImportAllowance.limit of them, then signs in.
+        if reason == .importRecipe, isGuest || !hasRealSession {
+            if GuestImportAllowance.canImport(used: GuestImportAllowance.used) { return true }
+            promptGuestToSignIn(reason: .importLimit)
+            return false
+        }
+        guard Self.guestRestrictionsEnabled || reason.alwaysNeedsAccount else { return true }
         if isGuest || !hasRealSession {
             promptGuestToSignIn(reason: reason)
             return false
@@ -2864,6 +2895,7 @@ final class AppEnvironment {
         } else {
             likedRecipeIds.remove(id)
             if let n = recipeLikeCounts[id] { recipeLikeCounts[id] = max(0, n - 1) }
+            unbundleLikeNotification(recipeId: id)
         }
         storeRecipeIdSet(likedRecipeIds, key: "liked_recipe_ids")
     }
@@ -2886,6 +2918,7 @@ final class AppEnvironment {
         if likedRecipeIds.contains(id) {
             likedRecipeIds.remove(id)
             if let n = recipeLikeCounts[id] { recipeLikeCounts[id] = max(0, n - 1) }
+            unbundleLikeNotification(recipeId: id)
             Haptics.tap()
         } else {
             likedRecipeIds.insert(id)
@@ -2944,7 +2977,11 @@ final class AppEnvironment {
 
     func acceptFriendRequest(id: UUID) {
         Task {
-            guard await supabase.acceptFriendship(id: id) else { return }
+            // The row only leaves once the server agrees; a refusal says so instead of doing nothing.
+            guard await supabase.acceptFriendship(id: id) else {
+                errorMessage = "Couldn't accept that request. Check your connection and try again."
+                return
+            }
             await loadFriendships()
             let notif = CircleNotificationItem(title: "New friend", message: "You are now connected.", timeAgo: "Just now", symbol: "person.2.fill", isRead: false, createdAt: Date())
             circleNotifications.insert(notif, at: 0)
@@ -2953,7 +2990,10 @@ final class AppEnvironment {
 
     func declineFriendRequest(id: UUID) {
         Task {
-            guard await supabase.deleteFriendship(id: id) else { return }
+            guard await supabase.deleteFriendship(id: id) else {
+                errorMessage = "Couldn't remove that request. Check your connection and try again."
+                return
+            }
             await loadFriendships()
         }
     }
@@ -3021,6 +3061,9 @@ final class AppEnvironment {
               !recipe.staysOnThisPhone
         else { return }
         studioDraftIds.remove(recipeId)
+        // Published means everyone can open it, the same as publishing from the new-recipe wizard.
+        // Imports save as .followers, so a draft could otherwise go "live" to almost no one.
+        if let i = recipes.firstIndex(where: { $0.id == recipeId }) { recipes[i].visibility = .everyone }
         // Publishing must actually push the recipe to the cloud so followers/everyone can see it —
         // not just flip a local draft flag. Mark it dirty and sync now, then refresh the feed.
         markRecipeDirty(recipeId)
@@ -3286,7 +3329,7 @@ final class AppEnvironment {
         // Guests can't post — the comment would never leave the device.
         // With guest walls off, a guest's comment is kept on this phone only.
         let canPost = supabase.hasSession
-        if !canPost, Self.guestRestrictionsEnabled {
+        if !canPost || isGuest {
             await MainActor.run { promptGuestToSignIn(reason: .comment) }
             return "Sign in to post a comment."
         }
@@ -3396,6 +3439,7 @@ final class AppEnvironment {
     }
 
     func toggleCommentLike(recipeId: String, commentId: UUID) {
+        guard requireRealSessionOrPrompt(reason: .like) else { return }
         guard var list = recipeComments[recipeId],
               let idx = list.firstIndex(where: { $0.id == commentId }) else { return }
         let liked = !list[idx].isLiked
@@ -3696,39 +3740,6 @@ final class AppEnvironment {
     /// Set by the "Write to CEO" app-icon quick action → open the feedback form.
     var pendingFeedback = false
 
-    /// Finish onboarding: store the taste picks and refresh the feed against them.
-    func completeOnboarding(cuisines: Set<String>) {
-        completeOnboarding(cuisines: cuisines, goals: [], decisionTime: nil, sources: [], hearAbout: nil)
-    }
-
-    /// Full onboarding completion — the Osta-style flow calls this with every pick it collected.
-    /// Extras (goals / decisionTime / sources / hearAbout) are stored for future personalization
-    /// hooks; today only `cuisines` feeds the recommender.
-    func completeOnboarding(cuisines: Set<String>,
-                            goals: Set<String>,
-                            decisionTime: String?,
-                            sources: Set<String>,
-                            hearAbout: String?) {
-        preferredCuisines = cuisines
-        onboardingGoalsRaw = goals.sorted().joined(separator: ",")
-        onboardingDecisionTimeRaw = decisionTime ?? ""
-        onboardingSourcesRaw = sources.sorted().joined(separator: ",")
-        onboardingHearAboutRaw = hearAbout ?? ""
-        markOnboarded()
-        // Mirror the answers to the profile row so the recommender survives reinstalls / new
-        // devices. Fire-and-forget — the local copy above is the source of truth until the
-        // round-trip lands, and a failed call just means the user re-answers on next install.
-        if !isGuest {
-            Task { _ = await supabase.saveOnboardingAnswers(
-                cuisines: Array(cuisines).sorted(),
-                goals: Array(goals).sorted(),
-                sources: Array(sources).sorted(),
-                hearAbout: hearAbout
-            ) }
-        }
-        Task { await fetchSuggestedFeed() }
-    }
-
     /// Pull server-side onboarding answers into the local recommender inputs. Called after the
     /// profile is fetched on sign-in so a fresh install on a new device inherits the user's
     /// cuisines/goals immediately instead of starting cold.
@@ -3737,7 +3748,6 @@ final class AppEnvironment {
         if !p.preferredCuisines.isEmpty { preferredCuisines = Set(p.preferredCuisines) }
         if !p.goals.isEmpty             { onboardingGoalsRaw = p.goals.sorted().joined(separator: ",") }
         if !p.recipeSources.isEmpty     { onboardingSourcesRaw = p.recipeSources.sorted().joined(separator: ",") }
-        if let h = p.hearAbout, !h.isEmpty { onboardingHearAboutRaw = h }
     }
 
     private let maxPendingInteractions = 200
@@ -4201,6 +4211,7 @@ final class AppEnvironment {
     private func notifyImportDone(recipeId: String, recipeTitle: String) {
         guard !importDoneNotified.contains(recipeId) else { return }
         importDoneNotified.insert(recipeId)
+        if isGuest || !hasRealSession { GuestImportAllowance.recordImport() }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             if granted {
                 let content = UNMutableNotificationContent()

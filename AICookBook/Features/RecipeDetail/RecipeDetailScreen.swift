@@ -53,6 +53,14 @@ struct RecipeDetailScreen: View {
     @State private var showCreatorSheet = false
     @State private var showMealPlanner = false
     @State private var showWatchReel = false
+    @State private var originalPage: IdentifiableURL?
+    @State private var showComments = false
+
+    /// "Comments" or "Comments · 3" in the ⋯ menu.
+    private var commentsMenuTitle: String {
+        let count = environment.comments(for: recipe.id).count
+        return count > 0 ? "Comments · \(count)" : "Comments"
+    }
     @State private var showDeleteConfirm = false
     @AppStorage(LanguagePrefs.key) private var preferredLang = LanguagePrefs.default.rawValue
     @AppStorage(IndianIngredientNames.key) private var indianNames = false   // redraws when Profile switch changes
@@ -297,6 +305,27 @@ struct RecipeDetailScreen: View {
         .fullScreenCover(isPresented: $showEdit) {
             RecipeEditScreen(recipe: $recipe, onSave: { environment.updateRecipe($0) })
                 .environment(environment)
+        }
+        .sheet(isPresented: $showComments) {
+            NavigationStack {
+                ScrollView {
+                    RecipeCommentsSection(recipeId: recipe.id)
+                        .padding(.horizontal, AppSpacing.md)
+                        .padding(.top, AppSpacing.md)
+                        .padding(.bottom, AppSpacing.xl)
+                }
+                .background(AppScreenBackground())
+                .navigationTitle("Comments")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+            .presentationDetents([.fraction(0.75), .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $originalPage) { page in
+            SafariView(url: page.url)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .ignoresSafeArea()
         }
         .sheet(isPresented: $showWatchReel) {
             SafariView(url: recipe.reelUrl)
@@ -558,10 +587,11 @@ struct RecipeDetailScreen: View {
                       let raw = recipe.sourceUrl,
                       let webURL = URL(string: raw) {
                 // Imported from a food-blog page — the "Original" badge opens the saved source URL
-                // so the person can jump back to the original recipe on the web.
+                // in an in-app browser, so a page that's gone shows over the recipe and Done
+                // brings them straight back (it used to throw them out to Safari).
                 Button {
                     Haptics.tap()
-                    UIApplication.shared.open(webURL)
+                    originalPage = IdentifiableURL(url: webURL)
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "safari")
@@ -595,7 +625,7 @@ struct RecipeDetailScreen: View {
                 .buttonStyle(PressableStyle())
                 .contextMenu {
                     Button {
-                        UIApplication.shared.open(webURL)
+                        originalPage = IdentifiableURL(url: webURL)
                     } label: {
                         Label("Open Original Page", systemImage: "safari")
                     }
@@ -736,6 +766,14 @@ struct RecipeDetailScreen: View {
                         environment.toggleSaveRecipe(id: recipe.id)
                     } label: {
                         Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
+                    }
+
+                    // Comments sit at the very bottom of the page; this opens them from the top.
+                    Button {
+                        Haptics.tap()
+                        showComments = true
+                    } label: {
+                        Label(commentsMenuTitle, systemImage: "bubble.left.and.bubble.right")
                     }
 
                     Button {

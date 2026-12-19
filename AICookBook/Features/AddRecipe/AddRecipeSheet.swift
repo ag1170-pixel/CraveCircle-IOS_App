@@ -90,6 +90,11 @@ struct AddRecipeSheet: View {
                 .environment(environment)
             }
             .onChange(of: pickedPhotos) { _, items in importPicked(items) }
+            // Studio vs Become a Creator follows the server's role, not the one cached at launch.
+            .task {
+                await environment.refreshMyProfile()
+                if environment.hasRealSession, !environment.canPublish { await environment.loadMyCreatorRequestStatus() }
+            }
     }
 
     private var sheetContent: some View {
@@ -97,16 +102,13 @@ struct AddRecipeSheet: View {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 header
 
-                // Pending creator request keeps its "Thanks, waiting on approval" banner.
-                // Approved creators / admins get Studio as a tile in the grid (not a top banner)
-                // so the layout stays uniform at any iPhone width.
-                if environment.hasPendingCreatorRequest && !environment.canPublish {
-                    studioBanner
-                }
-
                 socialBanner
 
                 optionGrid
+
+                if environment.hasPendingCreatorRequest && !environment.canPublish {
+                    pendingCreatorNote
+                }
 
                 if showLink {
                     linkField
@@ -125,14 +127,23 @@ struct AddRecipeSheet: View {
             spacing: AppSpacing.sm
         ) {
             optionCard("Write from scratch", systemImage: "square.and.pencil") { startWrite() }
-            optionCard("Import from web", systemImage: "globe") { showWeb = true }
+            optionCard("Import from web", systemImage: "globe") {
+                if environment.canStartImport { showWeb = true } else { askToSignIn(.importLimit) }
+            }
             photoCard
+            // Always four tiles (2 × 2), whatever the role: the fourth is Studio, the creator
+            // request, or the request waiting on approval.
             if environment.canPublish {
-                // Creator / admin — Studio sits next to Import from photo, same shape.
                 optionCard("Open Studio", systemImage: "sparkles") { showStudio = true }
-            } else if !environment.hasPendingCreatorRequest {
+            } else if environment.hasPendingCreatorRequest {
+                cardBody("ID being checked", "hourglass")
+                    .accessibilityHint("The CraveCircle team is confirming your ID.")
+            } else {
+                // Studio is for creators the team has confirmed. A guest signs in first; then they
+                // send their social ID with the request.
                 optionCard("Become a Creator", systemImage: "person.badge.plus") {
-                    showCreatorRequest = true
+                    if environment.isGuest || !environment.hasRealSession { askToSignIn(.publishRecipe) }
+                    else { showCreatorRequest = true }
                 }
             }
         }
@@ -178,81 +189,30 @@ struct AddRecipeSheet: View {
         }
     }
 
-    // MARK: Studio / Become-a-Creator banner (top of the import sheet)
-
-    @ViewBuilder private var studioBanner: some View {
-        if environment.canPublish {
-            // Approved creator / admin — straight to the Studio.
-            Button {
-                Haptics.tap()
-                showStudio = true
-            } label: {
-                studioCard(
-                    icon: "sparkles",
-                    title: "Open Studio",
-                    subtitle: "Publish a new recipe · Share a photo · Share a video",
-                    accent: true
-                )
-            }
-            .buttonStyle(PressableStyle())
-        } else if environment.hasPendingCreatorRequest {
-            // Submitted — thank-you waiting card. Non-interactive by design.
-            studioCard(
-                icon: "hourglass",
-                title: "Thanks for applying!",
-                subtitle: "Your creator request is with our team. You'll be able to publish once an admin approves.",
-                accent: false
-            )
-        } else {
-            // Regular user — invite them in.
-            Button {
-                Haptics.tap()
-                showCreatorRequest = true
-            } label: {
-                studioCard(
-                    icon: "person.badge.plus",
-                    title: "Become a Creator",
-                    subtitle: "Share your own recipes with everyone on CraveCircle.",
-                    accent: true
-                )
-            }
-            .buttonStyle(PressableStyle())
+    /// Shown while the creator request waits: Studio opens only after the team confirms the ID.
+    private var pendingCreatorNote: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "checkmark.shield")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(AppTheme.accentInk)
+                .accessibilityHidden(true)
+            Text("Thanks for applying! The CraveCircle team will confirm your ID, then you can start uploading your recipes in Studio.")
+                .font(AppFont.body(13))
+                .foregroundStyle(AppTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private func studioCard(icon: String, title: String, subtitle: String, accent: Bool) -> some View {
-        // Charcoal (accent) tile, not coral — the brand/coral is logo-only per Design-Philosophy.md.
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(accent ? AppTheme.onAccent : AppTheme.accentInk)
-                .frame(width: 40, height: 40)
-                .background(accent ? AppTheme.accent : AppTheme.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(AppFont.body(15, weight: .bold))
-                    .foregroundStyle(AppTheme.textPrimary)
-                Text(subtitle)
-                    .font(AppFont.body(12))
-                    .foregroundStyle(AppTheme.textSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-            }
-            Spacer(minLength: 4)
-            if accent {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(AppTheme.textTertiary)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
-                .stroke(accent ? AppTheme.accent.opacity(0.35) : AppTheme.hairline, lineWidth: 1)
-        )
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+    }
+
+    /// The sign-in sheet is shown by the tab view, so this sheet closes first.
+    private func askToSignIn(_ reason: AppEnvironment.GuestPromptReason) {
+        showing = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            environment.promptGuestToSignIn(reason: reason)
+        }
     }
 
     // MARK: Social banner (paste a reel link)
@@ -324,6 +284,16 @@ struct AddRecipeSheet: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .focused($linkFocused)
+            if link.isEmpty {
+                // Reads the clipboard only when tapped, so iOS doesn't ask for permission.
+                PasteButton(payloadType: String.self) { strings in
+                    guard let pasted = strings.first else { return }
+                    Task { @MainActor in link = pasted.trimmingCharacters(in: .whitespacesAndNewlines) }
+                }
+                .labelStyle(.titleOnly)
+                .buttonBorderShape(.capsule)
+                .tint(AppTheme.accent)
+            } else {
             Button {
                 Haptics.tap()
                 let url = link
@@ -338,11 +308,29 @@ struct AddRecipeSheet: View {
             }
             .buttonStyle(.plain)
             .disabled(!canImportLink)
+            }
         }
         .padding(.horizontal, AppSpacing.md)
         .frame(height: 52)
         .background(AppTheme.surface, in: Capsule())
         .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+        .overlay(alignment: .bottomLeading) { linkHint }
+        .padding(.bottom, linkLooksWrong ? 22 : 0)
+    }
+
+    /// Something typed that isn't a reel link: say so while they type, not after Import.
+    private var linkLooksWrong: Bool {
+        !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !canImportLink
+    }
+
+    @ViewBuilder private var linkHint: some View {
+        if linkLooksWrong {
+            Text("Paste an Instagram reel, TikTok or YouTube Shorts link.")
+                .font(AppFont.body(12))
+                .foregroundStyle(AppTheme.textSecondary)
+                .padding(.leading, AppSpacing.md)
+                .offset(y: 20)
+        }
     }
 
     // MARK: Reveal + focus the paste-link field (from the social-media option)

@@ -72,6 +72,8 @@ struct HomeScreen: View {
     @FocusState private var searchFocused: Bool
     @State private var catHeld = false                   // true while dragging the chef-cat → freeze scroll
     @AppStorage("last_opened_shared_screen") private var lastOpenedSharedScreen: Double = 0
+    /// Follow requests already seen on the Notifications page (ids are unique, so one key is fine).
+    @AppStorage("bell_seen_request_ids") private var seenRequestsRaw: String = ""
 
     private var unreadSharedCount: Int {
         let lastDate = Date(timeIntervalSince1970: lastOpenedSharedScreen)
@@ -181,7 +183,8 @@ struct HomeScreen: View {
             .navigationDestination(isPresented: $showMealPlan) {
                 MealPlanScreen()
             }
-            .onChange(of: showMealPlan) { _, open in environment.hidesImportFAB = open }
+            // The + button belongs to Home itself: any page pushed on top hides it (guardrail G10).
+            .onChange(of: showsPushedPage) { _, pushed in environment.hidesImportFAB = pushed }
             .navigationDestination(item: $libraryFilter) { filter in
                 LibraryScreen(filter: filter)
             }
@@ -196,7 +199,10 @@ struct HomeScreen: View {
                     .onDisappear {
                         // Opening the page is proof they've seen the activity — clear the badge
                         // so the bell on home stops saying "new" the moment they come back.
+                        // Requests seen here stop lighting the dot until a new one arrives.
                         environment.markAllNotificationsRead()
+                        seenRequestsRaw = ActivityFeed.seenRequestsValue(
+                            incomingRequestIds: environment.incomingRequests.map(\.id))
                     }
             }
             .sheet(isPresented: $showShared) {
@@ -204,6 +210,12 @@ struct HomeScreen: View {
             }
         }
         .tint(AppTheme.accentInk)
+    }
+
+    /// True while any page is pushed on Home's stack. Every `navigationDestination` above must be
+    /// listed here, or the + button floats over that page (guardrail G10 checks it).
+    private var showsPushedPage: Bool {
+        showMealPlan || libraryFilter != nil || showCommunity || seeAll != nil || showNotifications
     }
 
     // MARK: Top bar (brand)
@@ -225,9 +237,11 @@ struct HomeScreen: View {
             iconButton("calendar", label: "Meal plan") {
                 Haptics.tap(); showMealPlan = true
             }
-            // A single red dot when there's anything new (unread activity or a follow request).
-            let unread = environment.circleNotifications.contains { !$0.isRead }
-                        || !environment.incomingRequests.isEmpty
+            // A single red dot when there's anything new (unread activity or an unseen follow request).
+            let unread = ActivityFeed.bellIsLit(
+                hasUnread: environment.circleNotifications.contains { !$0.isRead },
+                incomingRequestIds: environment.incomingRequests.map(\.id),
+                seenRequestIds: ActivityFeed.seenRequestIds(seenRequestsRaw))
             iconButton("bell", label: "Notifications", showsDot: unread) {
                 Haptics.tap(); showNotifications = true
             }

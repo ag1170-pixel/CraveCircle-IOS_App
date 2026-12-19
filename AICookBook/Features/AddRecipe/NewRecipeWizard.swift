@@ -44,6 +44,9 @@ struct NewRecipeWizard: View {
     /// We mutate the draft locally and hand it back on Save. The caller supplies a blank
     /// recipe (see `AddRecipeSheet.newBlank()`).
     @State var draft: Recipe
+    /// Photo-first (Studio › Share a photo): the dish photo is already picked, so the wizard opens
+    /// on Basics with it as the cover instead of restoring an older draft.
+    var initialPhoto: UIImage? = nil
     var onSave: (Recipe) -> Void
 
     @State private var step: Step = .photo
@@ -191,6 +194,16 @@ struct NewRecipeWizard: View {
 
     /// Opens a kept draft if there is one; otherwise fills the rows from the recipe passed in.
     private func restoreOrSeed() {
+        if let initialPhoto, pickedImage == nil {
+            seedRowsFromDraft()
+            pickedImage = initialPhoto
+            let name = RecipeWizardDraft.photoName(userId: userId)
+            if initialPhoto.jpegData(compressionQuality: 0.8).flatMap({ LocalStore.saveData($0, to: name) }) != nil {
+                photoFile = name
+            }
+            step = .basics
+            return
+        }
         guard ingredientRows.isEmpty, directionRows.isEmpty,
               let saved = RecipeWizardDraft.load(userId: userId) else {
             seedRowsFromDraft()

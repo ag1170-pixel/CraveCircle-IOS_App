@@ -43,6 +43,14 @@ struct StudioScreen: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var pickedVideo: PhotosPickerItem?
     @State private var isLoadingMedia = false
+    @State private var mediaError: String?
+    @State private var photoFirst: PhotoFirstDraft?
+
+    private struct PhotoFirstDraft: Identifiable {
+        let recipe: Recipe
+        let photo: UIImage
+        var id: String { recipe.id }
+    }
 
     private let gridColumns = [
         GridItem(.flexible(), spacing: AppSpacing.sm),
@@ -50,6 +58,10 @@ struct StudioScreen: View {
     ]
 
     var body: some View {
+        if environment.canPublish { studio } else { StudioLockedView() }
+    }
+
+    private var studio: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 statsRow
@@ -66,6 +78,22 @@ struct StudioScreen: View {
         .background(AppScreenBackground())
         .navigationTitle("Studio")
         .navigationBarTitleDisplayMode(.large)
+        .alert("Couldn't add that", isPresented: Binding(get: { mediaError != nil }, set: { if !$0 { mediaError = nil } })) {
+            Button("OK", role: .cancel) { mediaError = nil }
+        } message: {
+            Text(mediaError ?? "")
+        }
+        .fullScreenCover(item: $photoFirst) { start in
+            NewRecipeWizard(draft: start.recipe, initialPhoto: start.photo) { saved in
+                environment.updateRecipe(saved)
+                // Not published from the wizard: keep it in Drafts to publish from here.
+                if saved.visibility != .everyone { environment.promoteToStudio(recipe: saved) }
+                photoFirst = nil
+            }
+            .environment(environment)
+        }
+        // Role changes made on the server (approval, removal) apply before anything is published.
+        .task { await environment.refreshMyProfile() }
         .toolbar(.hidden, for: .tabBar)
         // Studio opens as a full-screen cover from the + sheet. A cover doesn't give you a
         // back arrow for free — we add an explicit Close so the user is never trapped.
@@ -144,16 +172,18 @@ struct StudioScreen: View {
             .buttonStyle(.plain)
 
             #if !XTOOL_WSL
-            PhotosPicker(selection: $pickedPhotos, maxSelectionCount: 6, matching: .images) {
+            PhotosPicker(selection: $pickedPhotos, maxSelectionCount: 1, matching: .images) {
                 shareTile(icon: "photo.on.rectangle", title: "Share a photo",
-                          subtitle: "Pick up to 6 photos — we'll pull the ingredients and steps.")
+                          subtitle: "Start with a photo of your dish. It becomes the cover, then add the recipe.")
             }
             .buttonStyle(.plain)
             .disabled(isLoadingMedia)
 
+            // Studio takes only the creator's own clips from their phone, never a link: a pasted
+            // reel would be someone else's content (owner call, 2026-12-19).
             PhotosPicker(selection: $pickedVideo, matching: .videos) {
                 shareTile(icon: "video", title: "Share a video",
-                          subtitle: "Pick a short cooking clip — we'll transcribe it.")
+                          subtitle: "Upload your own cooking video from your phone. We write the recipe from it.")
             }
             .buttonStyle(.plain)
             .disabled(isLoadingMedia)
@@ -214,44 +244,37 @@ struct StudioScreen: View {
     }
 
     #if !XTOOL_WSL
+    /// Photo-first: the creator's own dish photo opens the recipe wizard with it as the cover.
     @MainActor
     private func handlePickedPhotos(_ items: [PhotosPickerItem]) async {
         isLoadingMedia = true
         defer { isLoadingMedia = false; pickedPhotos = [] }
-        var images: [UIImage] = []
-        for item in items.prefix(6) {
-            if let data = try? await item.loadTransferable(type: Data.self),
-               let img = UIImage(data: data) {
-                images.append(img)
-            }
+        guard let item = items.first,
+              let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data) else {
+            mediaError = "Couldn't open that photo. Try again, or pick a different one."
+            return
         }
-        guard !images.isEmpty else { return }
-        Haptics.success()
-        // Dismiss Studio first so the live import banner on Home isn't hidden behind the cover,
-        // then kick off the import after a short beat for the dismiss animation.
-        dismiss()
-        environment.requestTabSwitch(.home)
-        try? await Task.sleep(for: .milliseconds(250))
-        await environment.importFromPhotos(images)
+        Haptics.tap()
+        photoFirst = PhotoFirstDraft(recipe: AddRecipeSheet.newBlank(), photo: image)
     }
 
     @MainActor
     private func handlePickedVideo(_ item: PhotosPickerItem) async {
         isLoadingMedia = true
         defer { isLoadingMedia = false; pickedVideo = nil }
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-        let tempDir = FileManager.default.temporaryDirectory
-        let url = tempDir.appendingPathComponent("studio-\(UUID().uuidString).mov")
-        do {
-            try data.write(to: url, options: .atomic)
-        } catch {
+        // Copied as a file with its own extension, never read into memory (VideoFile).
+        guard let file = try? await item.loadTransferable(type: VideoFile.self) else {
+            mediaError = "Couldn't open that video. Try again, or pick a different clip."
             return
         }
         Haptics.success()
+        // Progress and any failure show on Home's import banner.
         dismiss()
         environment.requestTabSwitch(.home)
         try? await Task.sleep(for: .milliseconds(250))
-        await environment.importFromVideo(url)
+        await environment.importFromVideo(file.url, studioUpload: true)
+        file.discard()
     }
     #endif
 
@@ -419,5 +442,38 @@ struct StudioScreen: View {
             Spacer()
         }
         .padding(.horizontal, 2)
+    }
+}
+
+/// Studio for anyone the CraveCircle team hasn't confirmed yet (or a guest): it says why, and
+/// never shows the upload tiles.
+private struct StudioLockedView: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checkmark.shield")
+                .font(.system(size: 40, weight: .light))
+                .foregroundStyle(AppTheme.accentInk)
+            Text(environment.hasPendingCreatorRequest ? "We're checking your ID" : "Studio is for confirmed creators")
+                .font(AppFont.display(22, weight: .bold))
+                .foregroundStyle(AppTheme.textPrimary)
+                .multilineTextAlignment(.center)
+            Text(environment.hasPendingCreatorRequest
+                 ? "The CraveCircle team will confirm your ID, then you can start uploading your recipes here."
+                 : "Send us your social media ID from + › Become a Creator. Once the CraveCircle team confirms it, Studio opens.")
+                .font(AppFont.body(15))
+                .foregroundStyle(AppTheme.textSecondary)
+                .multilineTextAlignment(.center)
+            Button("Close") { dismiss() }
+                .font(AppFont.body(16, weight: .semibold))
+                .foregroundStyle(AppTheme.accentInk)
+                .padding(.top, 8)
+        }
+        .padding(AppSpacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppScreenBackground())
+        .navigationTitle("Studio")
     }
 }
