@@ -155,6 +155,7 @@ struct ImportSheet: View {
                 if let file = try? await item?.loadTransferable(type: VideoFile.self) {
                     showing = false
                     await environment.importFromVideo(file.url)
+                    file.discard()
                 }
             }
         }

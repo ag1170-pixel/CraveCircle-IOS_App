@@ -53,6 +53,7 @@ struct RecipeDetailScreen: View {
     @State private var showCreatorSheet = false
     @State private var showMealPlanner = false
     @State private var showWatchReel = false
+    @State private var originalPage: IdentifiableURL?
     @State private var showDeleteConfirm = false
     @AppStorage(LanguagePrefs.key) private var preferredLang = LanguagePrefs.default.rawValue
     @AppStorage(IndianIngredientNames.key) private var indianNames = false   // redraws when Profile switch changes
@@ -269,6 +270,12 @@ struct RecipeDetailScreen: View {
         .fullScreenCover(isPresented: $showEdit) {
             RecipeEditScreen(recipe: $recipe, onSave: { environment.updateRecipe($0) })
                 .environment(environment)
+        }
+        .sheet(item: $originalPage) { page in
+            SafariView(url: page.url)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .ignoresSafeArea()
         }
         .sheet(isPresented: $showWatchReel) {
             SafariView(url: recipe.reelUrl)
@@ -531,10 +538,11 @@ struct RecipeDetailScreen: View {
                       let raw = recipe.sourceUrl,
                       let webURL = URL(string: raw) {
                 // Imported from a food-blog page — the "Original" badge opens the saved source URL
-                // so the person can jump back to the original recipe on the web.
+                // in an in-app browser, so a page that's gone shows over the recipe and Done
+                // brings them straight back (it used to throw them out to Safari).
                 Button {
                     Haptics.tap()
-                    UIApplication.shared.open(webURL)
+                    originalPage = IdentifiableURL(url: webURL)
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "safari")
@@ -568,7 +576,7 @@ struct RecipeDetailScreen: View {
                 .buttonStyle(PressableStyle())
                 .contextMenu {
                     Button {
-                        UIApplication.shared.open(webURL)
+                        originalPage = IdentifiableURL(url: webURL)
                     } label: {
                         Label("Open Original Page", systemImage: "safari")
                     }

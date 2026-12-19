@@ -28,6 +28,7 @@
 
 import SwiftUI
 import Contacts
+import ContactsUI
 
 // MARK: - SwiftUI View Component
 struct FriendsScreen: View {
@@ -41,6 +42,7 @@ struct FriendsScreen: View {
     @State private var contactsStatus: CNAuthorizationStatus = CNContactStore.authorizationStatus(for: .contacts)
     @State private var contactsRows: [ContactRow] = []
     @State private var isReadingContacts = false
+    @State private var showContactPicker = false
 
     private enum Segment: String, CaseIterable, Identifiable {
         case suggested = "Suggested"
@@ -293,6 +295,7 @@ struct FriendsScreen: View {
                 }
             )
         case .authorized, .limited:
+            if contactsStatus == .limited { chooseMoreContactsButton }
             if isReadingContacts {
                 ProgressView("Reading your contacts…")
                     .padding(.vertical, 40)
@@ -343,7 +346,8 @@ struct FriendsScreen: View {
                 } else {
                     ContactInviteRow(contactName: row.name,
                                      subtitle: row.subtitle,
-                                     initials: row.initials)
+                                     initials: row.initials,
+                                     inviteMessage: CircleInvite.message(inviterUsername: environment.currentUser?.username))
                 }
                 if row.id != contactsRows.last?.id {
                     Divider().overlay(AppTheme.separator).padding(.leading, 74)
@@ -355,6 +359,24 @@ struct FriendsScreen: View {
             RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
                 .stroke(AppTheme.hairline, lineWidth: 1)
         )
+    }
+
+    /// iOS gave the app only some contacts: let the person add more without going to Settings.
+    private var chooseMoreContactsButton: some View {
+        Button {
+            Haptics.tap()
+            showContactPicker = true
+        } label: {
+            Label("Choose more contacts", systemImage: "person.crop.circle.badge.plus")
+                .font(AppFont.body(14, weight: .semibold))
+                .foregroundStyle(AppTheme.accentInk)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .contactAccessPicker(isPresented: $showContactPicker) { _ in
+            contactsRows = []
+            readContactsAndMatch()
+        }
     }
 
     private func requestContactsAccess() {
@@ -401,9 +423,8 @@ struct FriendsScreen: View {
                 .sorted { $0.fullName.localizedCaseInsensitiveCompare($1.fullName) == .orderedAscending }
 
             let rows: [ContactRow] = unique.map { raw in
-                let match = known.first { person in
-                    let p = person.name.lowercased(); let c = raw.fullName.lowercased()
-                    return p == c || p.contains(c) || c.contains(p)
+                let match = known.first {
+                    ContactMatch.isSamePerson(contactName: raw.fullName, creatorName: $0.name)
                 }
                 return ContactRow(
                     id: raw.fullName.lowercased(),
@@ -476,9 +497,9 @@ struct FriendsScreen: View {
     // MARK: Invite banner (safe-area inset at the bottom)
 
     private var inviteBanner: some View {
-        ShareLink(item: URL(string: "https://cravecircle.cc")!,
+        ShareLink(item: CircleInvite.link,
                   subject: Text("CraveCircle"),
-                  message: Text("Cook with me on CraveCircle — my living cookbook.")) {
+                  message: Text(CircleInvite.message(inviterUsername: environment.currentUser?.username))) {
             HStack(spacing: 8) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 15, weight: .bold))
@@ -713,6 +734,7 @@ private struct ContactInviteRow: View {
     let contactName: String
     let subtitle: String
     let initials: String
+    let inviteMessage: String
 
     var body: some View {
         HStack(spacing: 12) {
@@ -737,9 +759,9 @@ private struct ContactInviteRow: View {
                 }
             }
             Spacer(minLength: 4)
-            ShareLink(item: URL(string: "https://cravecircle.cc")!,
+            ShareLink(item: CircleInvite.link,
                       subject: Text("CraveCircle"),
-                      message: Text("Cook with me on CraveCircle — my living cookbook.")) {
+                      message: Text(inviteMessage)) {
                 Text("Invite")
                     .font(AppFont.body(13, weight: .bold))
                     .foregroundStyle(AppTheme.accentInk)

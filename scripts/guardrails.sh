@@ -32,7 +32,10 @@ swift_grep() { # extended regex over app Swift files
 }
 
 if [ "${1:-}" = "--list" ]; then
-    sed -n '/^# RULES/,/^# END RULES/p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '/^# RULES/,/^# G10 The + button stays off pages pushed from Home: it floated over Notifications, Library and
+#     See all (2026-12-19). Each `navigationDestination` binding in HomeScreen must be listed in
+#     `showsPushedPage`, which hides the button.
+# END RULES/p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 fi
 
@@ -53,6 +56,12 @@ fi
 #     the compiler: scripts/verify.sh fails on ANY compiler warning, so no grep rule is needed.
 # G7  Every test file in AICookBookTests is in the Xcode project -- the test target lists files one
 #     by one, so a new test file is silently never compiled or run (2026-12-19).
+# G8  Rows are never matched by their title text (`.title == "Liked Recipe"`): any future row
+#     with that title merged into the like bundle (2026-12-19). Give the row a `kind` and match on
+#     that (see ActivityFeed). Only ActivityFeed may read the old title, to upgrade older saves.
+# G9  Picked videos go through VideoFile: copied as a file with their own extension. Studio read a
+#     whole clip into memory as Data (out of memory on long clips) and saved every clip as .mov
+#     (2026-12-19). No ".mov" names typed in, and any screen picking `.videos` uses VideoFile.
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -106,6 +115,26 @@ for f in $(git ls-files 'AICookBookTests/*.swift') $(git ls-files --others --exc
     grep -q "path = $(basename "$f");" AICookBook.xcodeproj/project.pbxproj || out="$out$f"$'\n'
 done
 if [ -z "$out" ]; then pass; else fail 'Add the file to the AICookBookTests target in Xcode (or put the tests in LogicTests.swift).' "$out"; fi
+
+rule G8 "rows are matched by kind, not by title text"
+out=$(swift_grep '\.title == "' | grep -v '^AICookBook/Services/Notifications/ActivityFeed.swift:')
+if [ -z "$out" ]; then pass; else fail 'Match on a stable field (a kind or id), not the title shown to people.' "$out"; fi
+
+rule G9 "picked videos are copied as files (VideoFile)"
+out=$(swift_grep '\.mov"'); [ -n "$out" ] && out="$out"$'\n'
+for f in $(grep -rlE 'matching: \.videos' AICookBook --include='*.swift'); do
+    grep -q 'VideoFile' "$f" || out="$out$f: picks .videos without VideoFile"$'\n'
+done
+if [ -z "$out" ]; then pass; else fail 'Load picked videos with loadTransferable(type: VideoFile.self); keep the file extension.' "$out"; fi
+
+rule G10 "pages pushed from Home hide the + button"
+home=AICookBook/Features/Home/HomeScreen.swift
+pushed=$(sed -n '/var showsPushedPage: Bool {/,/^    }/p' "$home")
+out=""
+for b in $(grep -oE 'navigationDestination\((isPresented|item): \$[A-Za-z]+' "$home" | sed 's/.*\$//'); do
+    printf '%s' "$pushed" | grep -qw "$b" || out="$out$home: $b is pushed but not in showsPushedPage"$'\n'
+done
+if [ -z "$out" ]; then pass; else fail 'Add the binding to showsPushedPage in HomeScreen.swift.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then

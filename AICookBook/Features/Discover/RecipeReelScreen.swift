@@ -246,6 +246,14 @@ private struct ReelCell: View {
     var body: some View {
         // No nested horizontal pager: it fought the outer vertical pager and hung scrolling.
         recipeContent
+            // The bubble's count comes from the shared thread, not just this phone's copy. Waits
+            // until the reel has settled on screen, so a fast scroll doesn't fire a fetch per card.
+            .task(id: recipe.id) {
+                guard !recipe.staysOnThisPhone else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                await environment.refreshComments(for: recipe.id)
+            }
             .sheet(isPresented: $showMenu, onDismiss: {
                 menuPage = .actions
                 if reportAfterMenu {

@@ -44,7 +44,23 @@ struct CircleNotificationsScreen: View {
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
+            .toolbar {
+                if !environment.circleNotifications.isEmpty {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Clear all") { Haptics.tap(); confirmClearAll = true }
+                    }
+                }
+            }
+            .confirmationDialog("Clear all notifications?", isPresented: $confirmClearAll, titleVisibility: .visible) {
+                Button("Clear all", role: .destructive) {
+                    withAnimation(AppMotion.snappy) { environment.clearNotifications() }
+                }
+            } message: {
+                Text("Follow requests stay until you answer them.")
+            }
     }
+
+    @State private var confirmClearAll = false
 
     @ViewBuilder private var content: some View {
         let sections = buildSections()
@@ -79,6 +95,13 @@ struct CircleNotificationsScreen: View {
                     NotificationRow(item: item,
                                     recipe: recipe(for: item.recipeId),
                                     onTap: { tap(item) })
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                withAnimation(AppMotion.snappy) { environment.deleteNotification(item.id) }
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
                     if item.id != section.items.last?.id {
                         Divider().overlay(AppTheme.separator).padding(.leading, 60)
                     }
@@ -215,7 +238,7 @@ private struct NotificationRow: View {
                     .foregroundStyle(AppTheme.textPrimary)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
-                    Text(item.timeAgo)
+                    Text(ActivityFeed.timeLabel(item))
                         .font(AppFont.body(12))
                         .foregroundStyle(AppTheme.textTertiary)
                 }

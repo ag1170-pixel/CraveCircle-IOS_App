@@ -1737,3 +1737,101 @@ final class RecipeWizardDraftTests: XCTestCase {
         XCTAssertNil(RecipeWizardDraft.load(userId: uid))
     }
 }
+
+final class ActivityFeedTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    func testLikesCloseTogetherShareOneRowAndUnlikeTakesTheDishOut() {
+        var feed = ActivityFeed.liking("a", title: "Dal", in: [], now: t0)
+        feed = ActivityFeed.liking("b", title: "Poha", in: feed, now: t0.addingTimeInterval(60))
+        XCTAssertEqual(feed.count, 1)
+        XCTAssertEqual(feed[0].message, "You liked 'Poha' and 1 other")
+        let titles = ["a": "Dal", "b": "Poha"]
+        feed = ActivityFeed.unliking("b", in: feed) { titles[$0] }
+        XCTAssertEqual(feed[0].message, "You liked 'Dal'", "an unliked dish must leave the row")
+        XCTAssertEqual(feed[0].recipeId, "a")
+        feed = ActivityFeed.unliking("a", in: feed) { titles[$0] }
+        XCTAssertTrue(feed.isEmpty, "nothing left to say: the row goes")
+    }
+
+    func testASeenRowIsNotBroughtBackAsUnread() {
+        var feed = ActivityFeed.liking("a", title: "Dal", in: [], now: t0)
+        feed[0].isRead = true
+        let seenTime = feed[0].createdAt
+        feed = ActivityFeed.liking("b", title: "Poha", in: feed, now: t0.addingTimeInterval(60))
+        XCTAssertEqual(feed.count, 2, "a new like after the row was seen starts a new row")
+        XCTAssertTrue(feed[1].isRead)
+        XCTAssertEqual(feed[1].createdAt, seenTime)
+    }
+
+    func testARowThatOnlySharesTheTitleIsNeverMerged() {
+        var other = CircleNotificationItem(title: "Liked Recipe", message: "Priya liked your recipe",
+                                           timeAgo: "Just now", symbol: "person.fill", isRead: false,
+                                           recipeId: "x", createdAt: t0)
+        other.kind = "someone-liked-yours"
+        let feed = ActivityFeed.liking("a", title: "Dal", in: [other], now: t0.addingTimeInterval(10))
+        XCTAssertEqual(feed.count, 2)
+        XCTAssertEqual(feed[1].message, "Priya liked your recipe")
+    }
+
+    func testLikesFarApartGetTheirOwnRows() {
+        var feed = ActivityFeed.liking("a", title: "Dal", in: [], now: t0)
+        feed = ActivityFeed.liking("b", title: "Poha", in: feed, now: t0.addingTimeInterval(ActivityFeed.likeWindow + 1))
+        XCTAssertEqual(feed.count, 2)
+    }
+
+    func testBellIgnoresRequestsAlreadySeen() {
+        let r1 = UUID(), r2 = UUID()
+        let seen = ActivityFeed.seenRequestIds(ActivityFeed.seenRequestsValue(incomingRequestIds: [r1]))
+        XCTAssertFalse(ActivityFeed.bellIsLit(hasUnread: false, incomingRequestIds: [r1], seenRequestIds: seen))
+        XCTAssertTrue(ActivityFeed.bellIsLit(hasUnread: false, incomingRequestIds: [r1, r2], seenRequestIds: seen))
+        XCTAssertTrue(ActivityFeed.bellIsLit(hasUnread: true, incomingRequestIds: [], seenRequestIds: seen))
+    }
+
+    func testTimeLabelComesFromTheRealTime() {
+        let item = CircleNotificationItem(title: "x", message: "y", timeAgo: "Just now", symbol: "s",
+                                          isRead: false, recipeId: nil, createdAt: t0)
+        XCTAssertEqual(ActivityFeed.timeLabel(item, now: t0.addingTimeInterval(20)), "Just now")
+        XCTAssertNotEqual(ActivityFeed.timeLabel(item, now: t0.addingTimeInterval(3 * 3600)), "Just now",
+                          "a row from hours ago must not keep saying Just now")
+    }
+}
+
+final class CircleInviteTests: XCTestCase {
+    func testContactMatchNeedsTheWholeName() {
+        XCTAssertFalse(ContactMatch.isSamePerson(contactName: "Mom", creatorName: "Mom's Kitchen Diaries"),
+                       "a short contact name must not match every creator containing it")
+        XCTAssertFalse(ContactMatch.isSamePerson(contactName: "Priya", creatorName: "Priya Sharma"))
+        XCTAssertTrue(ContactMatch.isSamePerson(contactName: "priya  SHARMA", creatorName: "Priya Sharma"))
+        XCTAssertTrue(ContactMatch.isSamePerson(contactName: "Priya K. Sharma", creatorName: "Priya Sharma"))
+        XCTAssertTrue(ContactMatch.isSamePerson(contactName: "Zoë Lee", creatorName: "Zoe Lee"))
+        XCTAssertFalse(ContactMatch.isSamePerson(contactName: "", creatorName: ""))
+    }
+
+    func testInviteSaysWhoSentIt() {
+        XCTAssertTrue(CircleInvite.message(inviterUsername: "@aditya").hasSuffix("@aditya"))
+        XCTAssertFalse(CircleInvite.message(inviterUsername: nil).contains("@"))
+        XCTAssertFalse(CircleInvite.message(inviterUsername: "Guest").contains("@"))
+    }
+}
+
+final class VideoFileTests: XCTestCase {
+    func testPickedVideoKeepsItsOwnExtension() {
+        XCTAssertEqual(VideoFile.tempExtension(for: URL(fileURLWithPath: "/x/clip.MP4")), "mp4")
+        XCTAssertEqual(VideoFile.tempExtension(for: URL(fileURLWithPath: "/x/IMG_1.HEVC")), "hevc")
+        XCTAssertEqual(VideoFile.tempExtension(for: URL(fileURLWithPath: "/x/noext")), "mov")
+    }
+}
+
+final class OnboardingCarryOverTests: XCTestCase {
+    func testAnswersGoUpOnlyToAnEmptyProfile() {
+        var answers = OnboardingAnswers()
+        XCTAssertFalse(answers.shouldUpload(profileCuisines: [], profileGoals: [], profileSources: []),
+                       "nothing answered, nothing to send")
+        answers.cuisines = ["north-indian"]
+        answers.goals = [.quick]
+        XCTAssertTrue(answers.shouldUpload(profileCuisines: [], profileGoals: [], profileSources: []))
+        XCTAssertFalse(answers.shouldUpload(profileCuisines: ["italian"], profileGoals: [], profileSources: []),
+                       "answers from another phone are never overwritten")
+    }
+}

@@ -892,6 +892,9 @@ struct CircleNotificationItem: Codable, Identifiable, Hashable {
     /// like-bundling logic in AppEnvironment — a single "You liked X and 2 others" row stays
     /// one row even as more likes fire. Optional for back-compat with older saves.
     var bundledRecipeIdsCSV: String? = nil
+    /// What made this row ("like-bundle"). Rows are matched on this, never on their title text.
+    /// Optional so older saves still decode.
+    var kind: String? = nil
 
     /// Convenience: the recipes rolled up into this bundle. Empty for everything except batched likes.
     var bundledRecipeIds: Set<String> {

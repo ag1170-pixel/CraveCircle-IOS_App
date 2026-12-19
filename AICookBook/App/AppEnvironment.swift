@@ -64,12 +64,9 @@ final class AppEnvironment {
     private var preAuthOnboardingDone: Bool = AppEnvironment.storedDefault("pre_auth_onboarding_done", false) { didSet { UserDefaults.standard.set(preAuthOnboardingDone, forKey: "pre_auth_onboarding_done") } }
     /// Device-wide flag so guests also see the first-run flow once. Flipped by `markOnboarded()`.
     private var deviceOnboarded: Bool = AppEnvironment.storedDefault("device_onboarded", false) { didSet { UserDefaults.standard.set(deviceOnboarded, forKey: "device_onboarded") } }
-    // Picks captured by the first-run onboarding flow. Stored for future personalization
-    // (goals → suggestion ranking, decisionTime → when the daily nudge fires, etc.).
+    // Onboarding picks the app uses: goals order the feed, sources pick the how-to (OnboardingAnswers).
     private var onboardingGoalsRaw: String = AppEnvironment.storedDefault("onboarding.goals", "") { didSet { UserDefaults.standard.set(onboardingGoalsRaw, forKey: "onboarding.goals") } }
-    private var onboardingDecisionTimeRaw: String = AppEnvironment.storedDefault("onboarding.decisionTime", "") { didSet { UserDefaults.standard.set(onboardingDecisionTimeRaw, forKey: "onboarding.decisionTime") } }
     private var onboardingSourcesRaw: String = AppEnvironment.storedDefault("onboarding.sources", "") { didSet { UserDefaults.standard.set(onboardingSourcesRaw, forKey: "onboarding.sources") } }
-    private var onboardingHearAboutRaw: String = AppEnvironment.storedDefault("onboarding.hearAbout", "") { didSet { UserDefaults.standard.set(onboardingHearAboutRaw, forKey: "onboarding.hearAbout") } }
     /// Per signed-in user. Not @AppStorage — that key was one list for the whole phone.
     private var deletedRecipeIdsRaw: String = ""
     var recipes: [Recipe] = [] {
@@ -596,7 +593,9 @@ final class AppEnvironment {
         // Move everything the guest did on this device over to the signed-in account BEFORE we
         // hydrate — likes, saves, follows, comments, notifications, drafts, grocery list, picked
         // cuisines, interaction history. Nothing of theirs should get stranded on the guest id.
+        var guestFollows: [String] = []
         if let userId = currentUser?.id, !guestId.isEmpty, userId != guestId {
+            guestFollows = loadScoped([String].self, "followed_creators.json", userId: guestId) ?? []
             migrateGuestDataIfNeeded(fromGuestId: guestId, toUserId: userId)
         }
         hydrateLocal()
@@ -611,7 +610,25 @@ final class AppEnvironment {
             }
         }
         if !guestId.isEmpty { guestUserId = "" }
+        // Answers given before signing in go up to a profile that has none, so the next phone
+        // (or a reinstall) starts with them instead of asking again.
+        if let local = OnboardingAnswers.load(), let p = currentUser,
+           local.shouldUpload(profileCuisines: p.preferredCuisines, profileGoals: p.goals, profileSources: p.recipeSources) {
+            let cuisines = local.cuisines.sorted(), goals = local.goals.map(\.rawValue).sorted()
+            let habits = local.habits.map(\.rawValue).sorted()
+            currentUser?.preferredCuisines = cuisines
+            currentUser?.goals = goals
+            currentUser?.recipeSources = habits
+            Task { _ = await supabase.saveOnboardingAnswers(cuisines: cuisines, goals: goals, sources: habits, hearAbout: nil) }
+        }
         hydrateOnboardingAnswersFromProfile()   // carry recommender state over from the profile
+        // Follows made as a guest only lived on this phone: send them to the account.
+        for handle in guestFollows where !handle.isEmpty {
+            Task {
+                guard let id = await supabase.resolveProfileId(username: handle) else { return }
+                _ = await supabase.setFollow(creatorId: id, following: true)
+            }
+        }
         appState = .signedIn
         // The user is now a real signed-in account — if any guest-era paywall was still raised
         // the sheet would re-present on MainTabView. Drop it unconditionally.
@@ -1363,8 +1380,11 @@ final class AppEnvironment {
         guard appState == .signedIn, !isGuest else { return }
         guard let fresh = await supabase.fetchMyProfile() else { return }
         await MainActor.run {
+            let previousRole = currentUser?.role
             currentUser = fresh
             if fresh.canPublish { myCreatorRequestStatus = nil }
+            // An approval seen here gets its "You're a creator!" note too (not only via Profile).
+            notifyIfRoleBumped(from: previousRole, to: fresh.role)
         }
     }
 
@@ -1408,45 +1428,22 @@ final class AppEnvironment {
         return ok
     }
 
-    /// Mark a Circle notification read (clears its unread dot) — gives every tap visible feedback.
-    /// Likes don't push a fresh row every tap — they merge into a single "You liked X and N others"
-    /// row within a 30-minute window. One like → "You liked 'Pasta'". A second like → "You liked
-    /// 'Pasta' and 1 other". After 30 min a new bundle starts. Keeps the bell quiet; still shows
-    /// the user what they've been saving.
+    /// Likes made close together share one row; unliking takes the dish back out (ActivityFeed, tested).
     private func bundleLikeNotification(for recipe: Recipe) {
-        let window: TimeInterval = 30 * 60
-        let now = Date()
+        circleNotifications = ActivityFeed.liking(recipe.id, title: recipe.title, in: circleNotifications)
+    }
 
-        // Find the most recent like notification; merge if it's inside the window.
-        if let idx = circleNotifications.firstIndex(where: { $0.title == "Liked Recipe" }),
-           let when = circleNotifications[idx].createdAt,
-           now.timeIntervalSince(when) < window {
-            var merged = circleNotifications[idx]
-            // Walk the recipe ids out of the message so repeat likes don't double-count.
-            let seen = merged.bundledRecipeIds.union([recipe.id])
-            let others = seen.count - 1
-            merged.message = others > 0
-                ? "You liked '\(recipe.title)' and \(others) other\(others == 1 ? "" : "s")"
-                : "You liked '\(recipe.title)'"
-            merged.recipeId = recipe.id   // tapping opens the one you most recently liked
-            merged.timeAgo = "Just now"
-            merged.isRead = false
-            merged.bundledRecipeIdsCSV = seen.sorted().joined(separator: ",")
-            circleNotifications.remove(at: idx)
-            circleNotifications.insert(merged, at: 0)
-        } else {
-            var fresh = CircleNotificationItem(
-                title: "Liked Recipe",
-                message: "You liked '\(recipe.title)'",
-                timeAgo: "Just now",
-                symbol: "heart.fill",
-                isRead: false,
-                recipeId: recipe.id,
-                createdAt: now
-            )
-            fresh.bundledRecipeIdsCSV = recipe.id
-            circleNotifications.insert(fresh, at: 0)
-        }
+    private func unbundleLikeNotification(recipeId: String) {
+        let titles = Dictionary(recipes.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        circleNotifications = ActivityFeed.unliking(recipeId, in: circleNotifications) { titles[$0] }
+    }
+
+    func deleteNotification(_ id: UUID) {
+        circleNotifications.removeAll { $0.id == id }
+    }
+
+    func clearNotifications() {
+        circleNotifications = []
     }
 
     /// Opening the bell is proof the person has seen the activity — clear every unread flag so
@@ -2863,6 +2860,7 @@ final class AppEnvironment {
         } else {
             likedRecipeIds.remove(id)
             if let n = recipeLikeCounts[id] { recipeLikeCounts[id] = max(0, n - 1) }
+            unbundleLikeNotification(recipeId: id)
         }
         storeRecipeIdSet(likedRecipeIds, key: "liked_recipe_ids")
     }
@@ -2885,6 +2883,7 @@ final class AppEnvironment {
         if likedRecipeIds.contains(id) {
             likedRecipeIds.remove(id)
             if let n = recipeLikeCounts[id] { recipeLikeCounts[id] = max(0, n - 1) }
+            unbundleLikeNotification(recipeId: id)
             Haptics.tap()
         } else {
             likedRecipeIds.insert(id)
@@ -2943,7 +2942,11 @@ final class AppEnvironment {
 
     func acceptFriendRequest(id: UUID) {
         Task {
-            guard await supabase.acceptFriendship(id: id) else { return }
+            // The row only leaves once the server agrees; a refusal says so instead of doing nothing.
+            guard await supabase.acceptFriendship(id: id) else {
+                errorMessage = "Couldn't accept that request. Check your connection and try again."
+                return
+            }
             await loadFriendships()
             let notif = CircleNotificationItem(title: "New friend", message: "You are now connected.", timeAgo: "Just now", symbol: "person.2.fill", isRead: false, createdAt: Date())
             circleNotifications.insert(notif, at: 0)
@@ -2952,7 +2955,10 @@ final class AppEnvironment {
 
     func declineFriendRequest(id: UUID) {
         Task {
-            guard await supabase.deleteFriendship(id: id) else { return }
+            guard await supabase.deleteFriendship(id: id) else {
+                errorMessage = "Couldn't remove that request. Check your connection and try again."
+                return
+            }
             await loadFriendships()
         }
     }
@@ -3020,6 +3026,9 @@ final class AppEnvironment {
               !recipe.staysOnThisPhone
         else { return }
         studioDraftIds.remove(recipeId)
+        // Published means everyone can open it, the same as publishing from the new-recipe wizard.
+        // Imports save as .followers, so a draft could otherwise go "live" to almost no one.
+        if let i = recipes.firstIndex(where: { $0.id == recipeId }) { recipes[i].visibility = .everyone }
         // Publishing must actually push the recipe to the cloud so followers/everyone can see it —
         // not just flip a local draft flag. Mark it dirty and sync now, then refresh the feed.
         markRecipeDirty(recipeId)
@@ -3595,39 +3604,6 @@ final class AppEnvironment {
     /// Set by the "Write to CEO" app-icon quick action → open the feedback form.
     var pendingFeedback = false
 
-    /// Finish onboarding: store the taste picks and refresh the feed against them.
-    func completeOnboarding(cuisines: Set<String>) {
-        completeOnboarding(cuisines: cuisines, goals: [], decisionTime: nil, sources: [], hearAbout: nil)
-    }
-
-    /// Full onboarding completion — the Osta-style flow calls this with every pick it collected.
-    /// Extras (goals / decisionTime / sources / hearAbout) are stored for future personalization
-    /// hooks; today only `cuisines` feeds the recommender.
-    func completeOnboarding(cuisines: Set<String>,
-                            goals: Set<String>,
-                            decisionTime: String?,
-                            sources: Set<String>,
-                            hearAbout: String?) {
-        preferredCuisines = cuisines
-        onboardingGoalsRaw = goals.sorted().joined(separator: ",")
-        onboardingDecisionTimeRaw = decisionTime ?? ""
-        onboardingSourcesRaw = sources.sorted().joined(separator: ",")
-        onboardingHearAboutRaw = hearAbout ?? ""
-        markOnboarded()
-        // Mirror the answers to the profile row so the recommender survives reinstalls / new
-        // devices. Fire-and-forget — the local copy above is the source of truth until the
-        // round-trip lands, and a failed call just means the user re-answers on next install.
-        if !isGuest {
-            Task { _ = await supabase.saveOnboardingAnswers(
-                cuisines: Array(cuisines).sorted(),
-                goals: Array(goals).sorted(),
-                sources: Array(sources).sorted(),
-                hearAbout: hearAbout
-            ) }
-        }
-        Task { await fetchSuggestedFeed() }
-    }
-
     /// Pull server-side onboarding answers into the local recommender inputs. Called after the
     /// profile is fetched on sign-in so a fresh install on a new device inherits the user's
     /// cuisines/goals immediately instead of starting cold.
@@ -3636,7 +3612,6 @@ final class AppEnvironment {
         if !p.preferredCuisines.isEmpty { preferredCuisines = Set(p.preferredCuisines) }
         if !p.goals.isEmpty             { onboardingGoalsRaw = p.goals.sorted().joined(separator: ",") }
         if !p.recipeSources.isEmpty     { onboardingSourcesRaw = p.recipeSources.sorted().joined(separator: ",") }
-        if let h = p.hearAbout, !h.isEmpty { onboardingHearAboutRaw = h }
     }
 
     private let maxPendingInteractions = 200

@@ -101,6 +101,7 @@ struct TranscribeTestView: View {
             .onChange(of: pickedItem) { _, item in
                 Task {
                     if let file = try? await item?.loadTransferable(type: VideoFile.self) {
+                        if let old = videoURL { try? FileManager.default.removeItem(at: old) }
                         videoURL = file.url; result = nil; errorText = nil
                     }
                 }
@@ -141,16 +142,29 @@ struct TranscribeTestView: View {
     }
 }
 
-/// Copies a picked video into a temp file we can read.
+/// Copies a picked video into a temp file we can read: streamed as a file, never loaded into
+/// memory (a long clip as `Data` ran the phone out of memory), and it keeps its own extension
+/// (.mp4 / .mov / HEVC). Whoever picks it deletes it when done: `VideoFile.discard`.
 struct VideoFile: Transferable {
     let url: URL
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(contentType: .movie) { SentTransferredFile($0.url) } importing: { received in
             let copy = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString + ".mov")
+                .appendingPathComponent("picked-\(UUID().uuidString)")
+                .appendingPathExtension(tempExtension(for: received.file))
             try? FileManager.default.removeItem(at: copy)
             try FileManager.default.copyItem(at: received.file, to: copy)
             return VideoFile(url: copy)
         }
+    }
+
+    /// The picked file's own extension; "mov" only when it has none.
+    static func tempExtension(for file: URL) -> String {
+        let ext = file.pathExtension.lowercased()
+        return ext.isEmpty ? "mov" : ext
+    }
+
+    func discard() {
+        try? FileManager.default.removeItem(at: url)
     }
 }

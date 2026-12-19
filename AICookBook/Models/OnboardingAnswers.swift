@@ -184,6 +184,14 @@ struct OnboardingAnswers: Codable, Equatable {
         return try? JSONDecoder().decode(OnboardingAnswers.self, from: data)
     }
 
+    /// Answers given before signing in are sent to the account only when its profile has none:
+    /// answers already on the server (from another phone) are never overwritten.
+    func shouldUpload(profileCuisines: [String], profileGoals: [String], profileSources: [String]) -> Bool {
+        let profileEmpty = profileCuisines.isEmpty && profileGoals.isEmpty && profileSources.isEmpty
+        let hasAnswers = !cuisines.isEmpty || !goals.isEmpty || !habits.isEmpty
+        return profileEmpty && hasAnswers
+    }
+
     func save() {
         if let data = try? JSONEncoder().encode(self) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)

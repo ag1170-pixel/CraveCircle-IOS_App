@@ -43,6 +43,7 @@ struct StudioScreen: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var pickedVideo: PhotosPickerItem?
     @State private var isLoadingMedia = false
+    @State private var mediaError: String?
 
     private let gridColumns = [
         GridItem(.flexible(), spacing: AppSpacing.sm),
@@ -66,6 +67,13 @@ struct StudioScreen: View {
         .background(AppScreenBackground())
         .navigationTitle("Studio")
         .navigationBarTitleDisplayMode(.large)
+        .alert("Couldn't add that", isPresented: Binding(get: { mediaError != nil }, set: { if !$0 { mediaError = nil } })) {
+            Button("OK", role: .cancel) { mediaError = nil }
+        } message: {
+            Text(mediaError ?? "")
+        }
+        // Role changes made on the server (approval, removal) apply before anything is published.
+        .task { await environment.refreshMyProfile() }
         .toolbar(.hidden, for: .tabBar)
         // Studio opens as a full-screen cover from the + sheet. A cover doesn't give you a
         // back arrow for free — we add an explicit Close so the user is never trapped.
@@ -225,7 +233,10 @@ struct StudioScreen: View {
                 images.append(img)
             }
         }
-        guard !images.isEmpty else { return }
+        guard !images.isEmpty else {
+            mediaError = "Couldn't open those photos. Try again, or pick different ones."
+            return
+        }
         Haptics.success()
         // Dismiss Studio first so the live import banner on Home isn't hidden behind the cover,
         // then kick off the import after a short beat for the dismiss animation.
@@ -239,19 +250,18 @@ struct StudioScreen: View {
     private func handlePickedVideo(_ item: PhotosPickerItem) async {
         isLoadingMedia = true
         defer { isLoadingMedia = false; pickedVideo = nil }
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-        let tempDir = FileManager.default.temporaryDirectory
-        let url = tempDir.appendingPathComponent("studio-\(UUID().uuidString).mov")
-        do {
-            try data.write(to: url, options: .atomic)
-        } catch {
+        // Copied as a file with its own extension, never read into memory (VideoFile).
+        guard let file = try? await item.loadTransferable(type: VideoFile.self) else {
+            mediaError = "Couldn't open that video. Try again, or pick a different clip."
             return
         }
         Haptics.success()
+        // Progress and any failure show on Home's import banner.
         dismiss()
         environment.requestTabSwitch(.home)
         try? await Task.sleep(for: .milliseconds(250))
-        await environment.importFromVideo(url)
+        await environment.importFromVideo(file.url)
+        file.discard()
     }
     #endif
 
