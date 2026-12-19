@@ -22,68 +22,70 @@
 
 ## 🔴 P0 — still open
 
-- [ ] **Sample data ships as real published state** — new accounts open to pre-seeded "Weeknight Dinners · 8" collections and sample notifications. User thinks they already have content they never created. _See `CollectionItem.ownedSamples`, `.sharedSamples`, `CircleNotificationItem.samples`._
+- [x] **Sample data ships as real published state** — re-checked 2026-12-19: no account is seeded any more (the `samples` lists are unused) and `CircleNotificationItem.withoutSamples` strips demo rows older installs saved. Was: — new accounts open to pre-seeded "Weeknight Dinners · 8" collections and sample notifications. User thinks they already have content they never created. _See `CollectionItem.ownedSamples`, `.sharedSamples`, `CircleNotificationItem.samples`._
 - [x] **No draft autosave in the recipe editor** — fixed 2026-12-19: Write from scratch keeps a draft (RecipeWizardDraft), asks Keep/Discard on close, restores with Start over. The edit screen already autosaved.
-- [ ] **Comments success is faked on server timeout** — `addComment` treats a nil reply as success. A timeout silently loses the comment.
+- [x] **Comments success is faked on server timeout** — re-checked 2026-12-19: `postComment` returns false on a timeout or non-2xx and `addComment` says "Couldn't share that comment. Try again."
 - [x] **Likes keyed by local recipe id** — sync keeps the recipe id (upsert on id). 2026-12-19: a refresh no longer flips a heart with a write still waiting, and a refused write is undone (ToggleSetMerge, DebouncedToggleWrites).
 - [x] **Follow/unfollow races** — fixed 2026-12-19: taps settle, the final state is sent once, a refused write is undone, a newer tap beats an older reply (DebouncedToggleWrites, tested). Still open: follows are never re-read from the server, so a follow made on another phone doesn't show here.
 
 ## 🟠 P1 — broken flows that need UX
 
+> Re-checked against the code 2026-12-19. `[x]` fixed (where), `[~]` partly fixed (what's left), `[ ]` open with the reason.
+
 **Onboarding**
-- [ ] 5 goals = 5 forced explainer cards, no "Skip" button.
-- [ ] Back from `goalDetail` jumps to goalsAffirmation instead of previous goal in the cycle.
-- [ ] No way to exit onboarding other than finishing it.
-- [ ] The 4 captured picks (goals / decisionTime / sources / hearAbout) are written to `@AppStorage` and read by nothing downstream.
-- [ ] `deviceOnboarded` is per-device, so a reinstall shows onboarding again; cuisines picked on another device don't restore.
-- [ ] Three share-sheet coachmark screens are SF-Symbol mockups, don't match any real screen.
+- [x] 5 goals = 5 forced explainer cards, no "Skip" button. — gone in the onboarding redesign: goals are one page with a Skip button (`OnboardingView.goalsStep`).
+- [x] Back from `goalDetail` jumps to goalsAffirmation instead of previous goal in the cycle. — gone: no goalDetail step; Back steps one page back (`OnboardingView.goBack`).
+- [ ] No way to exit onboarding other than finishing it. — still true after sign-in (diet and cuisine need an answer; before sign-in, the welcome's "I have an account" skips). **Needs a product call:** add "Skip for now" on every question?
+- [x] The 4 captured picks (goals / decisionTime / sources / hearAbout) are written to `@AppStorage` and read by nothing downstream. — goals order the feed, sources pick the how-to (`OnboardingAnswers`); the dead decisionTime / hearAbout storage and the unused `completeOnboarding` were deleted 2026-12-19.
+- [x] `deviceOnboarded` is per-device, so a reinstall shows onboarding again; cuisines picked on another device don't restore. — signed-in users go by the server's `onboarded_at`, answers come back from the profile (`hydrateOnboardingAnswersFromProfile`), and since 2026-12-19 answers given before sign-in are sent to an empty profile (`OnboardingAnswers.shouldUpload`, tested).
+- [x] Three share-sheet coachmark screens are SF-Symbol mockups, don't match any real screen. — removed in the redesign; the last page shows a short how-to for the habit picked.
 
 **Guest → sign-in migration**
-- [ ] `carried` only moves recipes owned by the guestId. Likes, saved IDs, comments, bundled notifications, follows, onboarding picks all stay stranded on the guest id.
-- [ ] Guest paywall triggers at 10 recipes viewed but Follow/Like/Save (now blocked) and Comment never incremented the counter — review guest limits now that the writes are blocked.
+- [~] `carried` only moves recipes owned by the guestId. Likes, saved IDs, comments, bundled notifications, follows, onboarding picks all stay stranded on the guest id. — `migrateGuestDataIfNeeded` moves every per-account file; likes/saves are re-sent by `hydrateLikesAndSavesFromServer`; since 2026-12-19 guest follows and onboarding answers go to the account too. **Open:** a guest's comments stay on the phone (posting them publicly after sign-in is a product call).
+- [x] Guest paywall triggers at 10 recipes viewed … — reviewed by the owner (2026-10-28): the view wall and guest walls are off (`guestViewLimitEnabled`, `guestRestrictionsEnabled` = false).
 
 **Admin / Creator requests**
-- [ ] Submitting a creator request → "pending" is local only; no polling for approval.
-- [ ] Approval doesn't push a notification to the requester.
-- [ ] Approval doesn't change `AccountRole` on the device until next `fetchMyProfile` — requester may still see "Become a Creator" after approval.
-- [ ] "Open Studio" assumes `canPublish` is true, no server round-trip to confirm.
+- [x] Submitting a creator request → "pending" is local only; no polling for approval. — the status is read from the server on Profile and (2026-12-19) when the + sheet opens; the profile is re-read on every foreground.
+- [~] Approval doesn't push a notification to the requester. — in-app "You're a creator!" note; since 2026-12-19 the foreground refresh posts it too. **Open:** a real push needs a server-side send (backend).
+- [x] Approval doesn't change `AccountRole` on the device until next `fetchMyProfile` … — the profile is re-read on foreground, and (2026-12-19) every time the + sheet opens.
+- [x] "Open Studio" assumes `canPublish` is true, no server round-trip to confirm. — Studio and the + sheet re-read the role on open (2026-12-19); the server's RLS still decides every write.
 
 **Notifications bell**
-- [ ] Bell count = unread + incoming requests; stale requests inflate the badge indefinitely.
-- [ ] Unliking a recipe doesn't update bundled "You liked X and N others" rows.
-- [ ] Re-liking in a 30-min window resets `isRead = false` and bumps `timeAgo = "Just now"` on a row the user already dismissed.
-- [ ] `bundleLikeNotification` matches by `title == "Liked Recipe"` — fragile key, any future notif with that title would merge.
-- [ ] No swipe-to-delete on individual notifications.
-- [ ] No "Clear all" / "Mark all read" explicit action.
+- [x] Bell count = unread + incoming requests; stale requests inflate the badge indefinitely. — 2026-12-19: the dot lights for unread rows or a request not yet seen on the page (`ActivityFeed.bellIsLit`, tested).
+- [x] Unliking a recipe doesn't update bundled "You liked X and N others" rows. — 2026-12-19: unliking (or a refused like) takes the dish out, and drops an empty row (`ActivityFeed.unliking`, tested).
+- [x] Re-liking in a 30-min window resets `isRead = false` … — 2026-12-19: a seen row is never reopened; a new like starts a new row. Row times now come from `createdAt` (they all said "Just now" forever).
+- [x] `bundleLikeNotification` matches by `title == "Liked Recipe"` … — 2026-12-19: rows carry a `kind`; guardrail G8 stops matching rows by title text.
+- [x] No swipe-to-delete on individual notifications. — 2026-12-19: long-press › Delete (the page is a scroll view, not a List, so no swipe).
+- [x] No "Clear all" / "Mark all read" explicit action. — 2026-12-19: "Clear all" in the toolbar (asks first); leaving the page marks everything read.
 
 **Friends / Circle**
-- [ ] Suggested list is only populated from recipe owners in your catalog. New install → empty forever.
-- [ ] Add-sheet toolbar: guest message says "Sign in to add a friend" but Suggested list still shows Follow buttons (now at least gated by the paywall).
-- [ ] Contacts match is name-contains; "Mom" matches any creator with "mom" in their name.
-- [ ] Invite from Contacts sends the generic cravecircle.cc link with no deep-link / referral back to the inviter.
-- [ ] Granted "Limited" contacts selection has no in-app re-pick UI.
-- [ ] Accept/Decline friend request plays the animation before the backend confirms.
-- [ ] Row avatars are initials disks, not real images.
+- [ ] Suggested list is only populated from recipe owners in your catalog. New install → empty forever. — the catalog loads on open, so creators appear once it does. **Open (backend):** a real people directory / search endpoint.
+- [x] Add-sheet toolbar: guest message … — the Add sheet is username-only now (no Suggested list); a guest gets "Sign in to add a friend." on Send.
+- [x] Contacts match is name-contains … — 2026-12-19: whole name, or first + last name (`ContactMatch`, tested).
+- [~] Invite from Contacts sends the generic cravecircle.cc link … — 2026-12-19: the invite text names the inviter ("Add me in the app: @handle"). **Open:** a referral link needs website / universal-link work (out of the app-only scope).
+- [x] Granted "Limited" contacts selection has no in-app re-pick UI. — 2026-12-19: "Choose more contacts" (system contact-access picker).
+- [x] Accept/Decline friend request plays the animation before the backend confirms. — the row only leaves after the server confirms; since 2026-12-19 a refusal shows an alert instead of nothing.
+- [ ] Row avatars are initials disks, not real images. — **Open (backend):** profile photos are stored on the phone only, so there's no URL to show.
 
 **Studio**
-- [ ] "Share a photo" duplicates "Import from photo" from the + sheet with the same OCR pipeline — inappropriate for a creator sharing their own plated dish.
-- [ ] "Share a video" reads the whole video as `Data` into memory → OOM on a large clip.
-- [ ] Picked video written to `/tmp/studio-<uuid>.mov` with no cleanup; wrong extension on HEVC/.mp4 sources.
-- [ ] `importFromVideo(url:)` was built for a reel-server audio file + caption / title / thumbnailUrl; local pick carries none of those → likely silent failure.
-- [ ] Studio dismisses before import starts; failures surface nowhere.
-- [ ] "Publish a new recipe" opens the blank editor but nothing forces `visibility = .everyone`; a creator can publish a draft to no one.
-- [ ] No "Share a reel link" tile in Studio.
+- [ ] "Share a photo" duplicates "Import from photo" … — **Needs a product call:** drop the tile, or make it a photo-first recipe (photo as the cover, then write)?
+- [x] "Share a video" reads the whole video as `Data` into memory → OOM on a large clip. — 2026-12-19: copied as a file (`VideoFile`); guardrail G9.
+- [x] Picked video written to `/tmp/studio-<uuid>.mov` with no cleanup; wrong extension … — 2026-12-19: keeps its own extension, deleted after the import (Studio and the import sheet); G9.
+- [x] `importFromVideo(url:)` was built for a reel-server audio file … — the on-device import now takes a picked file itself (transcript, then on-screen text, then frames).
+- [x] Studio dismisses before import starts; failures surface nowhere. — import failures show on Home's import banner; since 2026-12-19 a photo/video that can't be opened says so in Studio.
+- [x] "Publish a new recipe" … nothing forces `visibility = .everyone` — the wizard sets it when publishing; since 2026-12-19 `publishDraft` does too.
+- [ ] No "Share a reel link" tile in Studio. — **Needs a product call:** reel imports stay private to the importer (never publishable), so a Studio tile may not fit.
 
 **Recipe detail**
-- [ ] Comments section is below Nutrition — 3+ swipes to reach. No "View N comments" tap-link higher.
-- [ ] Reel rail's bubble-icon count is local `environment.comments(for:)` — stale vs. cloud.
-- [ ] "Original" web badge → Safari 404 with no in-app context when the saved URL is gone.
-- [ ] "Follow to Unlock" gate doesn't rebuild after a follow — user sees the locked screen and backs out.
+- [ ] Comments section is below Nutrition … — **Needs a product call:** a "View N comments" link near the top changes the detail layout.
+- [x] Reel rail's bubble-icon count is local … — 2026-12-19: each reel re-reads its thread once it settles on screen.
+- [x] "Original" web badge → Safari 404 with no in-app context … — 2026-12-19: opens in an in-app browser over the recipe; Done comes straight back.
+- [x] "Follow to Unlock" gate doesn't rebuild after a follow … — the gate reads `canView` in `body`, which follows the observed follow set, so it unlocks on tap.
 
 **Add-a-recipe sheet**
-- [ ] Grid cell count changes based on role (creator = 3 tiles → 2 + 1-with-space; non-creator = 4 tiles → 2×2). Visual asymmetry.
-- [ ] "Import from social media" is a tap-to-reveal field; no paste-from-clipboard shortcut; no sample URL; no live validation.
-- [ ] Share Extension still routes any shared video to recipe import; doesn't know about Studio's video flow.
+- [x] Grid cell count changes based on role … — always 2 × 2 now; since 2026-12-19 a pending request is the 4th tile ("Creator request sent") instead of a banner over 3 tiles.
+- [x] "Import from social media" … no paste shortcut; no live validation — 2026-12-19: Paste button (no clipboard prompt) and a hint while the link isn't a reel link.
+- [ ] Share Extension still routes any shared video to recipe import … — **Needs a product call:** for creators, ask "Import" vs "Publish in Studio"?
 
 ## 🟡 P2 — edge cases that break
 
@@ -91,7 +93,7 @@
 - [ ] Delete + reinstall: onboarding fires fresh but existing Supabase account's recipes don't come back.
 - [ ] Imported web recipe with a `sourceUrl` whose host is nil → `isWebImportURL` false → shows "Handcrafted Recipe" chip (lies).
 - [ ] `ownerUsername` starting with `@@` from a bad import → fuzzy prefix matching produces false positives/negatives everywhere.
-- [ ] The "+" FAB visibility: hides on Discover and Circle but still shows on Grocery / Profile / Home — on Profile it says "Add a grocery item" if `tab == .groceries` due to stale `tab` state.
+- [ ] The "+" FAB visibility: hides on Discover and Circle but still shows on Grocery / Profile / Home — on Profile it says "Add a grocery item" if `tab == .groceries` due to stale `tab` state. — 2026-12-19: hidden on every page pushed from Home (Notifications, Library, See all, Community, Meal plan; guardrail G10) and on Profile. Still check the stale-`tab` copy.
 
 ## ⚪ Missing / incomplete
 
