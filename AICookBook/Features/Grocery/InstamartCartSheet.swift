@@ -650,9 +650,17 @@ struct InstamartCartSheet: View {
         needsAddress = false
         let sync = SwiggyCartSync.shared
         if sync.isReady(for: toBuy, mode: mode), let ready = sync.cart {
-            cart = ready
-            loading = false
-            return
+            // Ask Swiggy what it really holds: a cart kept in memory may never have landed there,
+            // or been emptied since. Only a clear answer that lines are missing forces a rebuild;
+            // if the check itself fails, show the cart as before.
+            if let held = try? await SwiggyBridgeClient.cartSpinIDs(),
+               !Set(ready.lines.map(\.spinId)).isSubset(of: held) {
+                sync.forgetBuiltCart()
+            } else {
+                cart = ready
+                loading = false
+                return
+            }
         }
         loading = cart == nil          // adding one more item keeps the cart on screen
         let started = ContinuousClock.now

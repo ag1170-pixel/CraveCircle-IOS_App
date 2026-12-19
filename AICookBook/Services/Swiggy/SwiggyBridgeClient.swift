@@ -219,6 +219,13 @@ enum SwiggyBridgeClient {
     }
 
     /// The whole cart with new quantities; a line left out (or at 0) is removed.
+    /// The products Swiggy really holds in this person's cart right now.
+    static func cartSpinIDs() async throws -> Set<String> {
+        struct Peek: Decodable { let spinIds: [String] }
+        let peek: Peek = try await post("instamart/peek", body: [:])
+        return Set(peek.spinIds)
+    }
+
     static func updateCart(_ lines: [CartLine]) async throws -> InstamartCart {
         let items: [[String: Any]] = lines.map { ["spinId": $0.spinId, "skuId": $0.skuId, "quantity": $0.quantity] }
         return try await post("instamart/update", body: ["items": items])

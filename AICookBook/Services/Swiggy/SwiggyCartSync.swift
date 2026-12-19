@@ -107,6 +107,15 @@ final class SwiggyCartSync {
         return try await build.value
     }
 
+    /// Swiggy no longer holds what we built (the cart never landed, or was emptied there):
+    /// forget it, so the next `cart(for:)` builds it again instead of showing a cart that isn't real.
+    func forgetBuiltCart() {
+        build?.cancel()
+        build = nil
+        cart = nil
+        phase = .idle
+    }
+
     /// Disconnected (or signed out): forget the cart we built for that account.
     func reset() {
         debounce?.cancel()

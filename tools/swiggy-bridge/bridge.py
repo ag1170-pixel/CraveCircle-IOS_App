@@ -940,6 +940,7 @@ class Swiggy:
                 minutes = _minutes(pick.get("sla"))
                 if minutes:
                     self.etas[pick["spinId"]] = minutes
+            _log(f"  Asked for: {', '.join(wanted)}")
             if not items:
                 return self._empty(not_found, skipped, "Nothing matched on Instamart.")
             # Two different words that still landed on the same product: one line, counts added.
@@ -1030,6 +1031,13 @@ class Swiggy:
     def _remember_ours(self, spins):
         _save_private(self.ours_path, {"ours": sorted(spins)})
 
+    def instamart_peek(self):
+        """What Swiggy really holds right now (one get_cart call): the app compares it with the
+        cart it is showing, so a cart that never reached Swiggy is rebuilt, not trusted."""
+        cart = self.im.call("get_cart", {})
+        spins = [i.get("spinId") for i in cart.get("items") or [] if i.get("spinId")]
+        return {"spinIds": spins, "count": len(spins)}
+
     def instamart_update(self, items):
         """The +/- buttons: the whole cart with new quantities (0 removes a line)."""
         with self.state_lock:
@@ -1061,6 +1069,16 @@ class Swiggy:
                 items = [dict(i, quantity=min(i["quantity"], held.get(i["spinId"], i["quantity"]))) for i in items] + extra
                 cart = self.im.call("update_cart", {"items": items, "selectedAddressId": self.address["id"]})
         asked = {i["spinId"]: i["quantity"] for i in items}
+        # Diagnostics for "sheet shows 10, Swiggy holds 5": what was sent against what Swiggy kept.
+        if not_found:
+            _log(f"  No Instamart match for: {', '.join(map(str, not_found))}")
+        kept = {i.get("spinId") for i in cart.get("items", [])}
+        dropped = [self.queries.get(s, s) for s in asked if s not in kept]
+        _log(f"  Sent {len(asked)} line(s), Swiggy cart has {len(kept)}"
+             f"{'; not in cart: ' + ', '.join(map(str, dropped)) if dropped else ''}"
+             f"; out of stock {len(cart.get('removedOutOfStockItems') or [])},"
+             f" unserviceable {len(cart.get('unserviceableItems') or [])},"
+             f" reduced {len(cart.get('reducedQuantityItems') or [])}")
         lines = []
         for item in cart.get("items", []):
             spin = item.get("spinId")
@@ -1335,6 +1353,8 @@ class Handler(BaseHTTPRequestHandler):
                 _log(f"Instamart cart for {len(names)} item(s), {body.get('mode') or 'value'}, user {user[:8] if user else '-'} [{'live' if live else 'demo'}]")
                 mode = "quality" if body.get("mode") == "quality" else "value"     # "value" = lowest price
                 return self._send(200, sw.instamart_cart(names, needs, mode, people, scale) if live else b.demo.build(names, needs))
+            if path == "/instamart/peek":
+                return self._send(200, sw.instamart_peek() if live else {"spinIds": [], "count": 0, "demo": True})
             if path == "/instamart/update":
                 items = [i for i in body.get("items", []) if isinstance(i, dict)]
                 _log(f"Instamart update, {len(items)} line(s) [{'live' if live else 'demo'}]")
