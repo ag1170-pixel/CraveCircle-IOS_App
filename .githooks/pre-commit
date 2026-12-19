@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Blocks a commit that brings back a known mistake. Bypass only with a reason: git commit --no-verify
+exec "$(git rev-parse --show-toplevel)/scripts/guardrails.sh"

@@ -1021,10 +1021,10 @@ struct HomeScreen: View {
                             .padding(.horizontal, AppSpacing.md)
                             .containerRelativeFrame(.horizontal)
                             // The neighbouring dish sits back a touch while you swipe.
-                            .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                            .scrollTransition(.interactive, axis: .horizontal) { [still = reduceMotion] content, phase in
                                 content
-                                    .scaleEffect(reduceMotion || phase.isIdentity ? 1 : 0.97)
-                                    .opacity(reduceMotion || phase.isIdentity ? 1 : 0.92)
+                                    .scaleEffect(still || phase.isIdentity ? 1 : 0.97)
+                                    .opacity(still || phase.isIdentity ? 1 : 0.92)
                             }
                             .id(recipe.id)
                     }

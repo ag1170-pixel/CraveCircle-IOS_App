@@ -3466,18 +3466,20 @@ final class AppEnvironment {
         let profile = healthProfile
         let list = recipes
         guard !list.isEmpty else { return }
-        Task.detached(priority: .utility) { [weak self] in
-            var found: [String: [HealthFlag]] = [:]
-            for r in list { found[Self.healthFlagKey(r)] = HealthCheck.flags(for: r, profile: profile) }
-            await MainActor.run {
-                guard let self else { return }
-                if self.healthFlagCacheProfile != profile {
-                    guard self.healthProfile == profile else { return }
-                    self.healthFlagCache = [:]
-                    self.healthFlagCacheProfile = profile
-                }
-                self.healthFlagCache.merge(found) { current, _ in current }
+        Task { [weak self] in
+            // The rule checks run off the main thread; only the finished map comes back here.
+            let found = await Task.detached(priority: .utility) {
+                var flags: [String: [HealthFlag]] = [:]
+                for r in list { flags[Self.healthFlagKey(r)] = HealthCheck.flags(for: r, profile: profile) }
+                return flags
+            }.value
+            guard let self else { return }
+            if self.healthFlagCacheProfile != profile {
+                guard self.healthProfile == profile else { return }
+                self.healthFlagCache = [:]
+                self.healthFlagCacheProfile = profile
             }
+            self.healthFlagCache.merge(found) { current, _ in current }
         }
     }
 

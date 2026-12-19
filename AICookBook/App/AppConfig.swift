@@ -26,6 +26,8 @@ struct AppConfig {
     /// Stand-in servers, tried in order only when the main one (homelab) doesn't answer: Aditya's Mac
     /// (and any other replica) behind backup.cravecircle.cc. Info.plist API_BACKUP_URLS (comma
     /// separated) overrides it.
+    /// Public Cloudflare tunnel to the import backend (no Tailscale needed).
+    static let defaultAPIBaseURL = "https://import.cravecircle.cc"
     static var backupAPIBaseURLs: [URL] {
         let raw = (Bundle.main.infoDictionary?["API_BACKUP_URLS"] as? String) ?? "https://backup.cravecircle.cc"
         return raw.split(separator: ",").compactMap { URL(string: $0.trimmingCharacters(in: .whitespaces)) }
@@ -50,7 +52,7 @@ struct AppConfig {
         let env = ProcessInfo.processInfo.environment
 
         // Public Cloudflare tunnel to the import backend so users don't need Tailscale.
-        let defaultHost = "https://import.cravecircle.cc"
+        let defaultHost = Self.defaultAPIBaseURL
         // A stale "Kitchen Server" pick (Homelab Tailscale IP, a LAN IP, or api.cravecircle.cc which
         // has no /reels endpoints) is unreachable for a normal phone and breaks imports with
         // "can't reach the recipe server". Ignore any such host and fall back to the public default.

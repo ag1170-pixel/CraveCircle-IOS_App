@@ -190,7 +190,7 @@ enum IndianIngredientNames {
 
     /// One pattern for the whole list, longest phrase first so it wins at the same spot.
     /// Words may be split by spaces or hyphens ("all purpose", "all-purpose").
-    nonisolated(unsafe) private static let pattern: NSRegularExpression? = {
+    private static let pattern: NSRegularExpression? = {
         let phrases = lookup.keys.sorted { $0.count != $1.count ? $0.count > $1.count : $0 < $1 }
         let alternatives = phrases.map { phrase in
             phrase.split(separator: " ")

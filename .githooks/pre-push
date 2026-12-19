@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Guardrails + SwiftLint + Python tests before anything leaves this Mac (about 10 s).
+# The full app build + tests is scripts/verify.sh; run it before calling a change done.
+exec "$(git rev-parse --show-toplevel)/scripts/verify.sh" --fast
