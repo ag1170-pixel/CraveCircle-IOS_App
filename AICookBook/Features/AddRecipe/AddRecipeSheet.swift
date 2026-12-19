@@ -54,7 +54,45 @@ struct AddRecipeSheet: View {
 
     private var canImportLink: Bool { ReelURL.isValid(link) }
 
+    // body is split into named pieces: one big expression took over 1 s to type-check, which
+    // Xcode 26 rejects ("unable to type-check this expression in reasonable time").
     var body: some View {
+        sheetContent
+            .background(AppTheme.background)
+            .presentationDetents([.height(detentHeight)])
+            .presentationDragIndicator(.visible)
+            .fullScreenCover(isPresented: $showWeb) {
+                WebImportScreen {
+                    showWeb = false
+                    showing = false
+                }
+                .environment(environment)
+            }
+            .sheet(isPresented: $showCreatorRequest) {
+                CreatorRequestSheet()
+                    .environment(environment)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .fullScreenCover(isPresented: $showStudio) {
+                NavigationStack { StudioScreen() }
+                    .environment(environment)
+            }
+            .fullScreenCover(isPresented: $showWrite) {
+                // Figma-aligned 4-step wizard: Photo → Basics → Ingredients → Method.
+                // The old Form-based RecipeEditScreen is still used for the Edit flow from the
+                // recipe detail ⋯ menu — we didn't delete it.
+                NewRecipeWizard(draft: blank) { saved in
+                    environment.updateRecipe(saved)
+                    showWrite = false
+                    showing = false
+                }
+                .environment(environment)
+            }
+            .onChange(of: pickedPhotos) { _, items in importPicked(items) }
+    }
+
+    private var sheetContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 header
@@ -68,22 +106,7 @@ struct AddRecipeSheet: View {
 
                 socialBanner
 
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: AppSpacing.sm), GridItem(.flexible(), spacing: AppSpacing.sm)],
-                    spacing: AppSpacing.sm
-                ) {
-                    optionCard("Write from scratch", systemImage: "square.and.pencil") { startWrite() }
-                    optionCard("Import from web", systemImage: "globe") { showWeb = true }
-                    photoCard
-                    if environment.canPublish {
-                        // Creator / admin — Studio sits next to Import from photo, same shape.
-                        optionCard("Open Studio", systemImage: "sparkles") { showStudio = true }
-                    } else if !environment.hasPendingCreatorRequest {
-                        optionCard("Become a Creator", systemImage: "person.badge.plus") {
-                            showCreatorRequest = true
-                        }
-                    }
-                }
+                optionGrid
 
                 if showLink {
                     linkField
@@ -94,54 +117,44 @@ struct AddRecipeSheet: View {
             .padding(.bottom, AppSpacing.lg)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .background(AppTheme.background)
-        .presentationDetents([.height(detentHeight)])
-        .presentationDragIndicator(.visible)
-        .fullScreenCover(isPresented: $showWeb) {
-            WebImportScreen {
-                showWeb = false
-                showing = false
-            }
-            .environment(environment)
-        }
-        .sheet(isPresented: $showCreatorRequest) {
-            CreatorRequestSheet()
-                .environment(environment)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .fullScreenCover(isPresented: $showStudio) {
-            NavigationStack { StudioScreen() }
-                .environment(environment)
-        }
-        .fullScreenCover(isPresented: $showWrite) {
-            // Figma-aligned 4-step wizard: Photo → Basics → Ingredients → Method.
-            // The old Form-based RecipeEditScreen is still used for the Edit flow from the
-            // recipe detail ⋯ menu — we didn't delete it.
-            NewRecipeWizard(draft: blank) { saved in
-                environment.updateRecipe(saved)
-                showWrite = false
-                showing = false
-            }
-            .environment(environment)
-        }
-        .onChange(of: pickedPhotos) { _, items in
-            guard !items.isEmpty, !importingPhotos else { return }
-            importingPhotos = true
-            Task {
-                var images: [UIImage] = []
-                for item in items.prefix(6) {
-                    if let data = try? await item.loadTransferable(type: Data.self),
-                       let img = UIImage(data: data) {
-                        images.append(img)
-                    }
+    }
+
+    private var optionGrid: some View {
+        LazyVGrid(
+            columns: [GridItem(.flexible(), spacing: AppSpacing.sm), GridItem(.flexible(), spacing: AppSpacing.sm)],
+            spacing: AppSpacing.sm
+        ) {
+            optionCard("Write from scratch", systemImage: "square.and.pencil") { startWrite() }
+            optionCard("Import from web", systemImage: "globe") { showWeb = true }
+            photoCard
+            if environment.canPublish {
+                // Creator / admin — Studio sits next to Import from photo, same shape.
+                optionCard("Open Studio", systemImage: "sparkles") { showStudio = true }
+            } else if !environment.hasPendingCreatorRequest {
+                optionCard("Become a Creator", systemImage: "person.badge.plus") {
+                    showCreatorRequest = true
                 }
-                pickedPhotos = []
-                importingPhotos = false
-                guard !images.isEmpty else { return }
-                showing = false
-                await environment.importFromPhotos(images)
             }
+        }
+    }
+
+    /// Up to 6 picked photos become one recipe import.
+    private func importPicked(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty, !importingPhotos else { return }
+        importingPhotos = true
+        Task {
+            var images: [UIImage] = []
+            for item in items.prefix(6) {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let img = UIImage(data: data) {
+                    images.append(img)
+                }
+            }
+            pickedPhotos = []
+            importingPhotos = false
+            guard !images.isEmpty else { return }
+            showing = false
+            await environment.importFromPhotos(images)
         }
     }
 

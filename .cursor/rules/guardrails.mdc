@@ -1,0 +1,8 @@
+---
+description: CraveCircle engineering rules (guardrails first, verify before done)
+alwaysApply: true
+---
+Follow CLAUDE.md in the repo root. In short: when a mistake is corrected, add a rule to
+scripts/guardrails.sh (or SwiftLint/compiler/test) first, clean up every old case, and prove
+the rule fails on a planted example. A change is done only when scripts/verify.sh prints
+VERIFY PASSED (zero compiler warnings) and it has been checked in the iOS Simulator.

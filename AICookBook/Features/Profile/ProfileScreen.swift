@@ -34,7 +34,7 @@ import PhotosUI
 struct ProfileScreen: View {
     @Environment(AppEnvironment.self) private var environment
     @AppStorage(LanguagePrefs.key) private var langCode = LanguagePrefs.default.rawValue
-    @AppStorage("custom_api_url") private var customApiUrl = "https://import.cravecircle.cc"
+    @AppStorage("custom_api_url") private var customApiUrl = AppConfig.defaultAPIBaseURL
     @AppStorage("kitchen_cat_enabled") private var kitchenCatEnabled = true   // the playful chef-cat on Home
     @AppStorage(IndianIngredientNames.key) private var indianNames = false   // badam, haldi, bhindi
     @AppStorage("last_opened_shared_screen") private var lastOpenedSharedScreen: Double = 0
@@ -863,10 +863,12 @@ struct KitchenServerSheet: View {
     @State private var isChecking: Bool = false
     @State private var isSuccess: Bool = false
 
+    // Only public addresses: AppConfig ignores Tailscale and home-network hosts (a normal phone
+    // can't reach them), so offering them here would look like it worked and do nothing.
     private let presets: [(name: String, icon: String, url: String, desc: String)] = [
-        ("CraveCircle Server", "cloud.fill", "https://import.cravecircle.cc", "Default · works anywhere"),
-        ("Homelab", "server.rack", "http://100.70.151.71:8009", "Tailscale network"),
-        ("Local Wi-Fi", "laptopcomputer", "http://10.9.229.142:8000", "Same-network server")
+        ("CraveCircle Server", "cloud.fill", AppConfig.defaultAPIBaseURL, "Default · works anywhere"),
+        ("Backup Server", "externaldrive.connected.to.line.below",
+         AppConfig.backupAPIBaseURLs.first?.absoluteString ?? AppConfig.defaultAPIBaseURL, "Used when the main one is down")
     ]
 
     var body: some View {
@@ -929,7 +931,7 @@ struct KitchenServerSheet: View {
                         HStack(spacing: 8) {
                             Image(systemName: "link")
                                 .foregroundStyle(AppTheme.textTertiary)
-                            TextField("http://100.70.151.71:8009", text: $inputUrl)
+                            TextField(AppConfig.defaultAPIBaseURL, text: $inputUrl)
                                 .font(AppFont.body(15))
                                 .foregroundStyle(AppTheme.textPrimary)
                                 .textInputAutocapitalization(.never)
