@@ -333,6 +333,14 @@ struct Recipe: Codable, Identifiable, Hashable {
         raw?.lowercased().hasPrefix("cravecircle://import/") == true
     }
 
+    /// Where an on-device video import says it came from. A reel link or a picked video stays on
+    /// this phone (it may be someone else's content). A clip the creator uploads in Studio is
+    /// their own, so it is marked as a Studio upload and can be published.
+    static func videoImportSource(reelLink: String?, studioUpload: Bool, id: String) -> String {
+        if let reelLink { return reelLink }
+        return studioUpload ? "cravecircle://studio/video/\(id)" : "cravecircle://import/reel/\(id)"
+    }
+
     var staysOnThisPhone: Bool {
         Self.isSocialImportURL(sourceUrl)
             || Self.isWebImportURL(sourceUrl)

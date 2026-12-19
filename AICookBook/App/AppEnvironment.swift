@@ -1048,6 +1048,11 @@ final class AppEnvironment {
 
     enum GuestPromptReason {
         case generic, importRecipe, publishRecipe, follow, like, save, comment, share
+
+        /// Owner call (2026-12-19): a like or a comment is something other people see, so a guest
+        /// is always asked to sign in for these, even while the other guest walls are off.
+        var alwaysNeedsAccount: Bool { self == .like || self == .comment }
+
         var copy: String {
             switch self {
             case .generic:
@@ -1058,7 +1063,9 @@ final class AppEnvironment {
                 return "You're a guest. Sign in to publish a recipe on CraveCircle."
             case .follow:
                 return "You're a guest. Sign in to follow creators and build your feed."
-            case .like, .save:
+            case .like:
+                return "You're a guest. Sign in to like recipes."
+            case .save:
                 return "You're a guest. Sign in to save recipes you love."
             case .comment:
                 return "You're a guest. Sign in to join the conversation."
@@ -2479,7 +2486,10 @@ final class AppEnvironment {
         return data
     }
 
-    func importFromVideo(_ url: URL, caption: String? = nil, title: String? = nil, thumbnailUrl: String? = nil) async {
+    /// `studioUpload`: a creator's own clip picked in Studio. It lands in Studio's drafts and can be
+    /// published. Any other picked video may be someone else's reel, so it stays on this phone.
+    func importFromVideo(_ url: URL, caption: String? = nil, title: String? = nil, thumbnailUrl: String? = nil,
+                         studioUpload: Bool = false) async {
         let performanceStart = PerformanceDiagnostics.start()
         defer { PerformanceDiagnostics.record("On-device video import", since: performanceStart) }
         guard await MainActor.run(body: { requireRealSessionOrPrompt(reason: .importRecipe) }) else { return }
@@ -2487,7 +2497,8 @@ final class AppEnvironment {
         importState = .submitting
         let task = Task { [weak self] in
             guard let self else { return }
-            await self._importFromVideo(url, caption: caption, title: title, thumbnailUrl: thumbnailUrl)
+            await self._importFromVideo(url, caption: caption, title: title, thumbnailUrl: thumbnailUrl,
+                                        studioUpload: studioUpload)
         }
         importTask = task
         await task.value
@@ -2495,7 +2506,8 @@ final class AppEnvironment {
 
     private func _importFromVideo(
         _ url: URL, caption: String? = nil, title: String? = nil, thumbnailUrl: String? = nil,
-        reelLink: String? = nil, coverTask: Task<Data?, Never>? = nil, extraOnScreen: String? = nil
+        reelLink: String? = nil, coverTask: Task<Data?, Never>? = nil, extraOnScreen: String? = nil,
+        studioUpload: Bool = false
     ) async {
         guard await OnDeviceTranscriber.ensureAuthorized() else {
             if Task.isCancelled { return }
@@ -2662,8 +2674,14 @@ final class AppEnvironment {
         }
         if Task.isCancelled { return }
 
-        recipe.sourceUrl = reelLink ?? "cravecircle://import/reel/\(recipe.id)"
+        let ownUpload = studioUpload && reelLink == nil
+        recipe.sourceUrl = Recipe.videoImportSource(reelLink: reelLink, studioUpload: ownUpload, id: recipe.id)
         recipe.visibility = .followers
+        if ownUpload {
+            recipe.ownerId = currentUser?.id ?? recipe.ownerId
+            recipe.ownerUsername = currentUser?.username ?? recipe.ownerUsername
+            studioDraftIds.insert(recipe.id)   // review it in Studio › Drafts, then Publish
+        }
         recipes.insert(recipe, at: 0)
         // Do NOT auto-set selectedRecipe here.
         importState = .done(recipeId: recipe.id)
@@ -2767,7 +2785,7 @@ final class AppEnvironment {
     /// was blocked. `reason` picks the paywall copy so the user sees context for what they tried.
     @discardableResult
     func requireRealSessionOrPrompt(reason: GuestPromptReason = .generic) -> Bool {
-        guard Self.guestRestrictionsEnabled else { return true }
+        guard Self.guestRestrictionsEnabled || reason.alwaysNeedsAccount else { return true }
         if isGuest || !hasRealSession {
             promptGuestToSignIn(reason: reason)
             return false
@@ -3194,7 +3212,7 @@ final class AppEnvironment {
         // Guests can't post — the comment would never leave the device.
         // With guest walls off, a guest's comment is kept on this phone only.
         let canPost = supabase.hasSession
-        if !canPost, Self.guestRestrictionsEnabled {
+        if !canPost || isGuest {
             await MainActor.run { promptGuestToSignIn(reason: .comment) }
             return "Sign in to post a comment."
         }
@@ -3304,6 +3322,7 @@ final class AppEnvironment {
     }
 
     func toggleCommentLike(recipeId: String, commentId: UUID) {
+        guard requireRealSessionOrPrompt(reason: .like) else { return }
         guard var list = recipeComments[recipeId],
               let idx = list.firstIndex(where: { $0.id == commentId }) else { return }
         let liked = !list[idx].isLiked

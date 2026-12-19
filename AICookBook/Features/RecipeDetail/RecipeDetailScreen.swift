@@ -54,6 +54,13 @@ struct RecipeDetailScreen: View {
     @State private var showMealPlanner = false
     @State private var showWatchReel = false
     @State private var originalPage: IdentifiableURL?
+    @State private var showComments = false
+
+    /// "Comments" or "Comments · 3" in the ⋯ menu.
+    private var commentsMenuTitle: String {
+        let count = environment.comments(for: recipe.id).count
+        return count > 0 ? "Comments · \(count)" : "Comments"
+    }
     @State private var showDeleteConfirm = false
     @AppStorage(LanguagePrefs.key) private var preferredLang = LanguagePrefs.default.rawValue
     @AppStorage(IndianIngredientNames.key) private var indianNames = false   // redraws when Profile switch changes
@@ -270,6 +277,21 @@ struct RecipeDetailScreen: View {
         .fullScreenCover(isPresented: $showEdit) {
             RecipeEditScreen(recipe: $recipe, onSave: { environment.updateRecipe($0) })
                 .environment(environment)
+        }
+        .sheet(isPresented: $showComments) {
+            NavigationStack {
+                ScrollView {
+                    RecipeCommentsSection(recipeId: recipe.id)
+                        .padding(.horizontal, AppSpacing.md)
+                        .padding(.top, AppSpacing.md)
+                        .padding(.bottom, AppSpacing.xl)
+                }
+                .background(AppScreenBackground())
+                .navigationTitle("Comments")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+            .presentationDetents([.fraction(0.75), .large])
+            .presentationDragIndicator(.visible)
         }
         .sheet(item: $originalPage) { page in
             SafariView(url: page.url)
@@ -702,6 +724,14 @@ struct RecipeDetailScreen: View {
                         environment.toggleSaveRecipe(id: recipe.id)
                     } label: {
                         Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
+                    }
+
+                    // Comments sit at the very bottom of the page; this opens them from the top.
+                    Button {
+                        Haptics.tap()
+                        showComments = true
+                    } label: {
+                        Label(commentsMenuTitle, systemImage: "bubble.left.and.bubble.right")
                     }
 
                     Button {

@@ -103,9 +103,9 @@ struct RecipeCommentsSection: View {
                 }
             }
 
-            // Guests can comment, but only on this phone. Say so, so nobody thinks it went public.
+            // Guests read comments; posting one asks them to sign in (owner call 2026-12-19).
             if environment.isGuest {
-                Text("As a guest, your comments stay on this phone. Sign in to share them with everyone.")
+                Text("Sign in to comment. Anyone can read what others say.")
                     .font(AppFont.body(12))
                     .foregroundStyle(AppTheme.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -35,6 +35,9 @@ if [ "${1:-}" = "--list" ]; then
     sed -n '/^# RULES/,/^# G10 The + button stays off pages pushed from Home: it floated over Notifications, Library and
 #     See all (2026-12-19). Each `navigationDestination` binding in HomeScreen must be listed in
 #     `showsPushedPage`, which hides the button.
+# G11 Studio publishes only the creator's own media picked from their phone: no link field, paste
+#     or link import in Studio (owner call 2026-12-19: a pasted reel is someone else's content).
+#     Link imports belong in the + sheet, and stay private to the importer.
 # END RULES/p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 fi
@@ -135,6 +138,10 @@ for b in $(grep -oE 'navigationDestination\((isPresented|item): \$[A-Za-z]+' "$h
     printf '%s' "$pushed" | grep -qw "$b" || out="$out$home: $b is pushed but not in showsPushedPage"$'\n'
 done
 if [ -z "$out" ]; then pass; else fail 'Add the binding to showsPushedPage in HomeScreen.swift.' "$out"; fi
+
+rule G11 "Studio never imports from a link"
+out=$(grep -nE 'TextField|PasteButton|UIPasteboard|startImport\(|importFromSharedURL|reelLink' AICookBook/Features/Profile/StudioScreen.swift)
+if [ -z "$out" ]; then pass; else fail 'Studio takes only photos and videos from the phone. Put link imports in the + sheet.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then

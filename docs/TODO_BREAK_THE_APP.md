@@ -30,18 +30,18 @@
 
 ## 🟠 P1 — broken flows that need UX
 
-> Re-checked against the code 2026-12-19. `[x]` fixed (where), `[~]` partly fixed (what's left), `[ ]` open with the reason.
+> Re-checked against the code 2026-12-19. Owner calls the same day: guests must sign in to like or comment; no onboarding skip; Studio is upload-only. `[x]` fixed (where), `[~]` partly fixed (what's left), `[ ]` open with the reason.
 
 **Onboarding**
 - [x] 5 goals = 5 forced explainer cards, no "Skip" button. — gone in the onboarding redesign: goals are one page with a Skip button (`OnboardingView.goalsStep`).
 - [x] Back from `goalDetail` jumps to goalsAffirmation instead of previous goal in the cycle. — gone: no goalDetail step; Back steps one page back (`OnboardingView.goBack`).
-- [ ] No way to exit onboarding other than finishing it. — still true after sign-in (diet and cuisine need an answer; before sign-in, the welcome's "I have an account" skips). **Needs a product call:** add "Skip for now" on every question?
+- [x] No way to exit onboarding other than finishing it. — won't do (owner call 2026-12-19): no "Skip for now"; before sign-in, "I have an account" still skips.
 - [x] The 4 captured picks (goals / decisionTime / sources / hearAbout) are written to `@AppStorage` and read by nothing downstream. — goals order the feed, sources pick the how-to (`OnboardingAnswers`); the dead decisionTime / hearAbout storage and the unused `completeOnboarding` were deleted 2026-12-19.
 - [x] `deviceOnboarded` is per-device, so a reinstall shows onboarding again; cuisines picked on another device don't restore. — signed-in users go by the server's `onboarded_at`, answers come back from the profile (`hydrateOnboardingAnswersFromProfile`), and since 2026-12-19 answers given before sign-in are sent to an empty profile (`OnboardingAnswers.shouldUpload`, tested).
 - [x] Three share-sheet coachmark screens are SF-Symbol mockups, don't match any real screen. — removed in the redesign; the last page shows a short how-to for the habit picked.
 
 **Guest → sign-in migration**
-- [~] `carried` only moves recipes owned by the guestId. Likes, saved IDs, comments, bundled notifications, follows, onboarding picks all stay stranded on the guest id. — `migrateGuestDataIfNeeded` moves every per-account file; likes/saves are re-sent by `hydrateLikesAndSavesFromServer`; since 2026-12-19 guest follows and onboarding answers go to the account too. **Open:** a guest's comments stay on the phone (posting them publicly after sign-in is a product call).
+- [x] `carried` only moves recipes owned by the guestId … — every per-account file moves; likes/saves re-sent; guest follows and onboarding answers go to the account (2026-12-19). Guests can no longer like or comment (owner call), so nothing of that kind is left behind.
 - [x] Guest paywall triggers at 10 recipes viewed … — reviewed by the owner (2026-10-28): the view wall and guest walls are off (`guestViewLimitEnabled`, `guestRestrictionsEnabled` = false).
 
 **Admin / Creator requests**
@@ -68,16 +68,16 @@
 - [ ] Row avatars are initials disks, not real images. — **Open (backend):** profile photos are stored on the phone only, so there's no URL to show.
 
 **Studio**
-- [ ] "Share a photo" duplicates "Import from photo" … — **Needs a product call:** drop the tile, or make it a photo-first recipe (photo as the cover, then write)?
+- [x] "Share a photo" duplicates "Import from photo" … — 2026-12-19 (owner call): it's now photo-first. The dish photo opens the recipe wizard as the cover, on Basics; saving keeps it in Studio › Drafts.
 - [x] "Share a video" reads the whole video as `Data` into memory → OOM on a large clip. — 2026-12-19: copied as a file (`VideoFile`); guardrail G9.
 - [x] Picked video written to `/tmp/studio-<uuid>.mov` with no cleanup; wrong extension … — 2026-12-19: keeps its own extension, deleted after the import (Studio and the import sheet); G9.
 - [x] `importFromVideo(url:)` was built for a reel-server audio file … — the on-device import now takes a picked file itself (transcript, then on-screen text, then frames).
 - [x] Studio dismisses before import starts; failures surface nowhere. — import failures show on Home's import banner; since 2026-12-19 a photo/video that can't be opened says so in Studio.
 - [x] "Publish a new recipe" … nothing forces `visibility = .everyone` — the wizard sets it when publishing; since 2026-12-19 `publishDraft` does too.
-- [ ] No "Share a reel link" tile in Studio. — **Needs a product call:** reel imports stay private to the importer (never publishable), so a Studio tile may not fit.
+- [x] No "Share a reel link" tile in Studio. — won't do (owner call 2026-12-19): Studio takes only the creator's own photos and videos from the phone, never a link (guardrail G11). Reel links stay in the + sheet's import, private to the importer.
 
 **Recipe detail**
-- [ ] Comments section is below Nutrition … — **Needs a product call:** a "View N comments" link near the top changes the detail layout.
+- [x] Comments section is below Nutrition … — 2026-12-19: "Comments · N" in the recipe's ⋯ menu opens them in a sheet.
 - [x] Reel rail's bubble-icon count is local … — 2026-12-19: each reel re-reads its thread once it settles on screen.
 - [x] "Original" web badge → Safari 404 with no in-app context … — 2026-12-19: opens in an in-app browser over the recipe; Done comes straight back.
 - [x] "Follow to Unlock" gate doesn't rebuild after a follow … — the gate reads `canView` in `body`, which follows the observed follow set, so it unlocks on tap.
@@ -85,7 +85,7 @@
 **Add-a-recipe sheet**
 - [x] Grid cell count changes based on role … — always 2 × 2 now; since 2026-12-19 a pending request is the 4th tile ("Creator request sent") instead of a banner over 3 tiles.
 - [x] "Import from social media" … no paste shortcut; no live validation — 2026-12-19: Paste button (no clipboard prompt) and a hint while the link isn't a reel link.
-- [ ] Share Extension still routes any shared video to recipe import … — **Needs a product call:** for creators, ask "Import" vs "Publish in Studio"?
+- [x] Share Extension still routes any shared video to recipe import … — that's right (owner call 2026-12-19): shared videos and links are imports. Publishing happens only from Studio, from a video the creator uploads; since 2026-12-19 a Studio upload is marked as their own (`Recipe.videoImportSource`) and lands in Drafts. Before, it was marked as an imported reel and could never be published.
 
 ## 🟡 P2 — edge cases that break
 

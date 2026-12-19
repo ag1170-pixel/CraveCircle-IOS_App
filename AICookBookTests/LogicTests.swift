@@ -1835,3 +1835,21 @@ final class OnboardingCarryOverTests: XCTestCase {
                        "answers from another phone are never overwritten")
     }
 }
+
+final class OwnerCallsTests: XCTestCase {
+    func testGuestsAlwaysSignInToLikeOrComment() {
+        XCTAssertTrue(AppEnvironment.GuestPromptReason.like.alwaysNeedsAccount)
+        XCTAssertTrue(AppEnvironment.GuestPromptReason.comment.alwaysNeedsAccount)
+        XCTAssertFalse(AppEnvironment.GuestPromptReason.save.alwaysNeedsAccount)
+    }
+
+    func testOnlyAStudioUploadCanBePublished() {
+        var recipe = Recipe.placeholderRecipes[0]
+        recipe.sourceUrl = Recipe.videoImportSource(reelLink: nil, studioUpload: true, id: "r1")
+        XCTAssertFalse(recipe.staysOnThisPhone, "a creator's own clip from Studio can be published")
+        recipe.sourceUrl = Recipe.videoImportSource(reelLink: nil, studioUpload: false, id: "r1")
+        XCTAssertTrue(recipe.staysOnThisPhone, "a video picked outside Studio may be someone else's reel")
+        recipe.sourceUrl = Recipe.videoImportSource(reelLink: "https://www.instagram.com/reel/abc", studioUpload: true, id: "r1")
+        XCTAssertTrue(recipe.staysOnThisPhone, "a link is never a Studio upload")
+    }
+}
