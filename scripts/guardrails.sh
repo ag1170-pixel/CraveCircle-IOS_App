@@ -45,7 +45,8 @@ fi
 # G4  No secrets in git: Config/Local.xcconfig, .env files, service_role JWTs, Telegram bot
 #     tokens, private keys. The anon key is public by design and allowed.
 # G5  Swiggy code stays off main: Services/Swiggy, SwiggyConnectSheet, tools/swiggy-bridge and
-#     docs/swiggy-fft live only on feat/swiggy-fft (contest entry, 2026-12).
+#     docs/swiggy-fft live only on feat/swiggy-fft (contest entry, 2026-12). Also checked by content
+#     (SwiggyAccount, SwiggyCartSync, ShopMode...), since new Swiggy screens get new file names.
 # G6  No hard-coded server addresses (tailnet 100.x.x.x or plain http://) in app code -- every
 #     call goes through AppConfig so the homelab -> backup -> phone failover works.
 #     Concurrency mistakes (e.g. Task.detached capturing a weak self, 2026-12-18) are caught by
@@ -86,6 +87,8 @@ upstream=$(git rev-parse --abbrev-ref '@{u}' 2>/dev/null || true)
 pushes_main=$(git config --get "branch.$branch.cc-pushes-to" 2>/dev/null || true)
 if [ "$branch" = "main" ] || [ "$upstream" = "origin/main" ] || [ "$pushes_main" = "main" ]; then
     out=$(git ls-files | grep -E '^(AICookBook/Services/Swiggy/|AICookBook/Features/Grocery/SwiggyConnectSheet\.swift|tools/swiggy-bridge/|docs/swiggy-fft/)')
+    # By content too: a new Swiggy screen with any file name still uses these types (2026-12-19).
+    out="$out$(swift_grep '\b(SwiggyAccount|SwiggyCartSync|SwiggyBridgeClient|ShopMode|InstamartCart[A-Za-z]*|swiggyConnectSheet)\b' | cut -c1-120)"
     if [ -z "$out" ]; then pass; else fail 'This branch publishes to main; Swiggy files belong on feat/swiggy-fft only.' "$out"; fi
 else
     echo "skipped (branch $branch does not publish to main)"
