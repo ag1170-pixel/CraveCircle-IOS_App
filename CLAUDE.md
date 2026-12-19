@@ -17,7 +17,7 @@ Before (or together with) fixing the one case:
 ## 2. Done means verified
 
 - `scripts/verify.sh` must print `VERIFY PASSED`: guardrails, SwiftLint, Python tests, app build
-  and unit tests, **zero compiler warnings**, and nothing slow to type-check (Xcode 26 fails on those).
+  and unit tests, **zero compiler warnings**, and nothing over 1.5 s to type-check (Xcode 26 fails on those).
 - Then look at the change in the iOS Simulator. Tests prove the logic, not what the user sees.
 - Never make a check pass by weakening it (deleting a test, silencing a warning, `--no-verify`)
   without saying so and why.
