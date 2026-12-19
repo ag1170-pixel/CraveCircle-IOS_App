@@ -51,6 +51,11 @@ struct NewRecipeWizard: View {
     @State private var pickedImage: UIImage?
     @State private var ingredientRows: [String] = []
     @State private var directionRows: [String] = []
+    /// Draft kept on the phone while typing (RecipeWizardDraft): survives an accidental close.
+    @State private var photoFile: String?
+    @State private var restoredDraft = false
+    @State private var confirmClose = false
+    @State private var autosaveTask: Task<Void, Never>?
 
     private enum Step: Int, CaseIterable, Identifiable {
         case photo, basics, ingredients, method
@@ -72,6 +77,12 @@ struct NewRecipeWizard: View {
                 stepTracker
                     .padding(.horizontal, AppSpacing.md)
                     .padding(.top, AppSpacing.sm)
+                if restoredDraft {
+                    restoredBanner
+                        .padding(.horizontal, AppSpacing.md)
+                        .padding(.top, AppSpacing.sm)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
 
                 ScrollView {
                     Group {
@@ -94,7 +105,8 @@ struct NewRecipeWizard: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
                         Haptics.tap()
-                        dismiss()
+                        // Something typed: ask. Nothing typed: just close.
+                        if currentDraft.isBlank { dismiss() } else { confirmClose = true }
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 13, weight: .bold))
@@ -129,9 +141,98 @@ struct NewRecipeWizard: View {
             }
             .safeAreaInset(edge: .bottom) { bottomBar }
             .onChange(of: pickedItem) { _, item in loadPicked(item) }
-            .onAppear { seedRowsFromDraft() }
+            .onAppear { restoreOrSeed() }
+            .onChange(of: currentDraft) { _, _ in scheduleAutosave() }
+            .confirmationDialog("Keep this recipe for later?", isPresented: $confirmClose, titleVisibility: .visible) {
+                Button("Keep draft") {
+                    autosaveTask?.cancel()
+                    RecipeWizardDraft.store(currentDraft, userId: userId)
+                    dismiss()
+                }
+                Button("Discard", role: .destructive) {
+                    autosaveTask?.cancel()
+                    RecipeWizardDraft.clear(userId: userId)
+                    dismiss()
+                }
+                Button("Keep editing", role: .cancel) { }
+            } message: {
+                Text("A kept draft opens here next time you write a recipe.")
+            }
         }
         .tint(AppTheme.accentInk)
+    }
+
+    // MARK: - Draft (kept on the phone while typing)
+
+    private var userId: String { environment.currentUser?.id ?? "guest" }
+
+    private var currentDraft: RecipeWizardDraft {
+        RecipeWizardDraft(recipe: draft, ingredientRows: ingredientRows, directionRows: directionRows,
+                          step: step.rawValue, photoFile: photoFile)
+    }
+
+    private var restoredBanner: some View {
+        HStack(spacing: AppSpacing.sm) {
+            Image(systemName: "arrow.uturn.backward.circle.fill")
+                .foregroundStyle(AppTheme.accent)
+            Text("Picked up where you left off")
+                .font(AppFont.body(14, weight: .medium))
+                .foregroundStyle(AppTheme.textPrimary)
+            Spacer(minLength: AppSpacing.xs)
+            Button("Start over", action: startOver)
+                .font(AppFont.body(14, weight: .semibold))
+                .foregroundStyle(AppTheme.accentInk)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+    }
+
+    /// Opens a kept draft if there is one; otherwise fills the rows from the recipe passed in.
+    private func restoreOrSeed() {
+        guard ingredientRows.isEmpty, directionRows.isEmpty,
+              let saved = RecipeWizardDraft.load(userId: userId) else {
+            seedRowsFromDraft()
+            return
+        }
+        draft = saved.recipe   // its id came from an earlier blank recipe that was never saved
+        ingredientRows = saved.ingredientRows.isEmpty ? [""] : saved.ingredientRows
+        directionRows = saved.directionRows.isEmpty ? [""] : saved.directionRows
+        step = Step(rawValue: saved.step) ?? .photo
+        if let file = saved.photoFile, let img = UIImage(contentsOfFile: LocalStore.url(file).path) {
+            pickedImage = img
+            photoFile = file
+        }
+        restoredDraft = true
+    }
+
+    private func startOver() {
+        Haptics.tap()
+        autosaveTask?.cancel()
+        RecipeWizardDraft.clear(userId: userId)
+        draft.title = ""
+        draft.description = nil
+        ingredientRows = [""]
+        directionRows = [""]
+        pickedImage = nil
+        photoFile = nil
+        withAnimation(AppMotion.snappy) {
+            step = .photo
+            restoredDraft = false
+        }
+    }
+
+    /// Saves the draft a moment after typing stops (not on every keystroke).
+    private func scheduleAutosave() {
+        autosaveTask?.cancel()
+        let snapshot = currentDraft
+        let uid = userId
+        autosaveTask = Task {
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            RecipeWizardDraft.store(snapshot, userId: uid)
+        }
     }
 
     // MARK: - Step tracker (the four numbered circles at the top)
@@ -515,7 +616,12 @@ struct NewRecipeWizard: View {
         Task {
             if let data = try? await item.loadTransferable(type: Data.self),
                let img = UIImage(data: data) {
-                await MainActor.run { pickedImage = img }
+                let name = RecipeWizardDraft.photoName(userId: userId)
+                let saved = img.jpegData(compressionQuality: 0.8).flatMap { LocalStore.saveData($0, to: name) }
+                await MainActor.run {
+                    pickedImage = img
+                    if saved != nil { photoFile = name }
+                }
             }
         }
     }
@@ -559,6 +665,8 @@ struct NewRecipeWizard: View {
 
         if publishing { draft.visibility = .everyone }
         Haptics.success()
+        autosaveTask?.cancel()
+        RecipeWizardDraft.clear(userId: userId)
         onSave(draft)
         dismiss()
     }

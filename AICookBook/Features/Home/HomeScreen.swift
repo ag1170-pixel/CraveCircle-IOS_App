@@ -1018,6 +1018,8 @@ struct HomeScreen: View {
                 LazyHStack(spacing: 0) {
                     ForEach(picks) { recipe in
                         tonightsPick(recipe, context: picks, label: Self.pickLabel(for: slot))
+                            // The kitchen cat can climb up onto the big pick at the top too.
+                            .reportsCardFrame(id: "pick-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
                             .padding(.horizontal, AppSpacing.md)
                             .containerRelativeFrame(.horizontal)
                             // The neighbouring dish sits back a touch while you swipe.
@@ -1182,6 +1184,8 @@ struct HomeScreen: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(quick ? "\(recipe.title), quick, \(detail)" : "\(recipe.title), \(detail)")
         .accessibilityAddTraits(.isButton)
+        // A perch for the kitchen cat, so she roams into Suggested for you as well (smaller there).
+        .reportsCardFrame(id: "row-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
     }
 
     // MARK: From your Circle (photo cards)

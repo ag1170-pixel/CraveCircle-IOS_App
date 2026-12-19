@@ -151,58 +151,6 @@ private struct ProfileMenuPage<Content: View>: View {
     }
 }
 
-// MARK: - Your activity
-
-/// Everything you've saved, liked, shared or been sent.
-struct YourActivityScreen: View {
-    @Environment(AppEnvironment.self) private var environment
-    @AppStorage("last_opened_shared_screen") private var lastOpenedSharedScreen: Double = 0
-    @State private var showShared = false
-
-    private var unreadSharedCount: Int {
-        let lastDate = Date(timeIntervalSince1970: lastOpenedSharedScreen)
-        let myId = environment.currentUser?.id ?? "me"
-        return environment.sharedLog.filter {
-            ($0.toUserId == myId || $0.toUserId == "me") && $0.createdAt > lastDate
-        }.count
-    }
-
-    var body: some View {
-        ProfileMenuPage(title: "Your activity") {
-            SettingsGroup(title: "Recipes") {
-                SettingLinkRow(icon: "book.fill", title: "Your recipes",
-                               detail: "\(environment.myLibraryRecipes.count)", tint: Color(hex: "C2410C")) {
-                    LibraryScreen()
-                }
-                SettingsDivider()
-                SettingLinkRow(icon: "heart.fill", title: "Liked",
-                               detail: "\(environment.likedRecipes.count)", tint: .pink) {
-                    LibraryScreen(filter: .liked)
-                }
-                SettingsDivider()
-                SettingLinkRow(icon: "square.stack.fill", title: "Collections",
-                               detail: "\(environment.ownedCollections.count + environment.sharedCollections.count)",
-                               tint: .purple) {
-                    CollectionsScreen()
-                }
-            }
-            SettingsGroup(title: "People") {
-                SettingLinkRow(icon: "person.2.fill", title: "Friends",
-                               detail: "\(environment.circleFriends.count)", tint: .blue) {
-                    FriendsScreen()
-                }
-                SettingsDivider()
-                SettingRow(icon: "tray.and.arrow.down.fill", title: "Shared with you",
-                           badgeCount: unreadSharedCount, tint: .teal) {
-                    lastOpenedSharedScreen = Date().timeIntervalSince1970
-                    showShared = true
-                }
-            }
-        }
-        .sheet(isPresented: $showShared) { SharedScreen() }
-    }
-}
-
 // MARK: - Diet & health
 
 /// What the app checks recipes against, and what Home suggests.
@@ -405,8 +353,14 @@ struct HelpAndAboutScreen: View {
 
 // MARK: - Admin
 
-/// Moderation tools; only admins see the row that opens this.
+/// Everything only the founder account sees (role = admin, granted to adityagupta2646@gmail.com):
+/// moderation, insights and the developer screens. Guests and regular users never see the row
+/// that opens this.
 struct AdminToolsScreen: View {
+    @AppStorage("custom_api_url") private var customApiUrl = AppConfig.defaultAPIBaseURL
+    @State private var showServerPicker = false
+    @State private var showTranscribeTest = false
+
     var body: some View {
         ProfileMenuPage(title: "Admin") {
             SettingsGroup(title: "Moderation") {
@@ -423,11 +377,29 @@ struct AdminToolsScreen: View {
                     AdminSearchDemandScreen()
                 }
             }
-            // Hidden 2026-12-19 (developer-only, not needed in the app). Bring back by uncommenting:
-            // SettingLinkRow(icon: "speedometer", title: "Developer Tools", tint: .purple) { DeveloperToolsScreen() }
-            // SettingLinkRow(icon: "sparkles.rectangle.stack.fill", title: "Preview cooking island") { LiveActivityPreviewScreen() }
-            // SettingLinkRow(icon: "waveform", title: "On-device transcription") { TranscribeTestView() }
-            // Kitchen Server picker: KitchenServerSheet(serverUrl: $customApiUrl) in ProfileScreen.swift
+            SettingsGroup(title: "Developer", footer: "Kitchen Server points this phone at another import server.") {
+                SettingLinkRow(icon: "speedometer", title: "Developer tools", tint: .purple) { DeveloperToolsScreen() }
+                SettingsDivider()
+                SettingRow(icon: "server.rack", title: "Kitchen Server",
+                           detail: customApiUrl.replacingOccurrences(of: "https://", with: ""), tint: .indigo) {
+                    showServerPicker = true
+                }
+                SettingsDivider()
+                SettingRow(icon: "waveform", title: "On-device transcription", detail: "Beta", tint: AppTheme.accent) {
+                    showTranscribeTest = true
+                }
+                SettingsDivider()
+                SettingLinkRow(icon: "sparkles.rectangle.stack.fill", title: "Preview cooking island", tint: AppTheme.brand) {
+                    LiveActivityPreviewScreen()
+                }
+            }
         }
+        .sheet(isPresented: $showServerPicker) {
+            KitchenServerSheet(serverUrl: $customApiUrl)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground { AppScreenBackground() }
+        }
+        .sheet(isPresented: $showTranscribeTest) { TranscribeTestView() }
     }
 }

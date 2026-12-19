@@ -811,18 +811,42 @@ private extension View {
 /// A small capsule beside the cook time when a recipe clashes with the user's health & diet
 /// settings: red for hard clashes (allergy, diet, faith, intolerance), amber for heads-ups.
 /// Tapping it shows the reasons in a popover, so the page itself stays uncluttered.
-/// The flag next to a recipe's meta line. It must help, not scare: most recipes match some
-/// goal-level note (onion, sugar), and a red wall of flags would make people stop cooking.
-/// So the pill carries one calm word underneath ("Tip" for goal notes, "Check" for diet and
-/// allergy rules), and the details are one optional tap away.
+/// The flags next to a recipe's meta line, split by kind so a serious one never hides among tips:
+/// - red "Check": against your diet or allergy settings (meat for a vegetarian, peanuts...).
+/// - yellow "Tip": a note for your goals or conditions (sugar, onion, spice...). Still fine to cook.
+/// Most recipes only get the yellow one, so the screen stays calm; each pill opens only its own list.
 struct HealthAlertPill: View {
     let flags: [HealthFlag]
-    @State private var showing = false
 
-    private var hard: Bool { flags.contains(where: \.hard) }
-    private var tint: Color { hard ? Color(hex: "E5484D") : Color(hex: "D9961A") }
-    /// One word under the flag: what it is, and that tapping is optional.
-    private var word: String { hard ? "Check" : "Tip" }
+    var body: some View {
+        let checks = flags.filter(\.hard)
+        let tips = flags.filter { !$0.hard }
+        HStack(spacing: 6) {
+            if !checks.isEmpty { HealthFlagPill(kind: .check, flags: checks) }
+            if !tips.isEmpty { HealthFlagPill(kind: .tip, flags: tips) }
+        }
+    }
+}
+
+/// One flag pill with one calm word under it, and its list one optional tap away.
+struct HealthFlagPill: View {
+    enum Kind {
+        case check, tip
+
+        var tint: Color { self == .check ? Color(hex: "E5484D") : Color(hex: "D9961A") }
+        /// The one word under the flag: what it is, and that tapping is optional.
+        var word: String { self == .check ? "Check" : "Tip" }
+        var title: String { self == .check ? "Check before cooking" : "A tip for your goals" }
+        var advice: String {
+            self == .check
+                ? "Something here goes against your diet or allergy settings. Check the marked ingredients before you cook."
+                : "Still fine to cook. Go easy on these, or swap them if you like."
+        }
+    }
+
+    let kind: Kind
+    let flags: [HealthFlag]
+    @State private var showing = false
 
     var body: some View {
         Button {
@@ -835,16 +859,16 @@ struct HealthAlertPill: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 13)
                     .frame(height: 28)
-                    .background(tint, in: Capsule())
-                Text(word)
+                    .background(kind.tint, in: Capsule())
+                Text(kind.word)
                     .font(AppFont.body(11, weight: .semibold))
-                    .foregroundStyle(tint)
+                    .foregroundStyle(kind.tint)
             }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(hard ? "Check before cooking" : "Tip for your goals")
+        .accessibilityLabel(kind.title)
         .accessibilityValue(flags.map(\.text).joined(separator: ", "))
         .accessibilityHint("Shows what to look out for")
         .popover(isPresented: $showing, arrowEdge: .top) { details }
@@ -852,22 +876,18 @@ struct HealthAlertPill: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(hard ? "Check before cooking" : "A tip for your goals")
+            Text(kind.title)
                 .font(AppFont.body(15, weight: .bold))
                 .foregroundStyle(AppTheme.textPrimary)
             ForEach(flags, id: \.self) { flag in
                 HStack(spacing: 8) {
-                    Circle()
-                        .fill(flag.hard ? Color(hex: "E5484D") : Color(hex: "D9961A"))
-                        .frame(width: 7, height: 7)
+                    Circle().fill(kind.tint).frame(width: 7, height: 7)
                     Text(flag.text)
                         .font(AppFont.body(14))
                         .foregroundStyle(AppTheme.textPrimary)
                 }
             }
-            Text(hard
-                 ? "Something here goes against your diet or allergy settings. Check the marked ingredients before you cook."
-                 : "Still fine to cook. Go easy on these, or swap them if you like.")
+            Text(kind.advice)
                 .font(AppFont.body(13))
                 .foregroundStyle(AppTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

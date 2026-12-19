@@ -39,6 +39,7 @@ struct ProfileScreen: View {
     @State private var showNotifications = false
     @State private var showAccountSheet = false
     @State private var showEditProfile = false
+    @State private var showShared = false
 
     private var unreadSharedCount: Int {
         let lastDate = Date(timeIntervalSince1970: lastOpenedSharedScreen)
@@ -96,6 +97,7 @@ struct ProfileScreen: View {
                 .presentationDragIndicator(.visible)
                 .presentationBackground { AppScreenBackground() }
         }
+        .sheet(isPresented: $showShared) { SharedScreen() }
         .sheet(isPresented: $showNotifications) {
             CircleNotificationsSheet()
                 .presentationDetents([.medium, .large])
@@ -210,10 +212,13 @@ struct ProfileScreen: View {
 
     private var menu: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            // Recipes, Liked, Friends and Collections live in the stat tiles above; only what isn't
+            // there gets a row here, so nothing appears twice.
             SettingsGroup(title: "Your kitchen") {
-                SettingLinkRow(icon: "clock.arrow.circlepath", title: "Your activity",
-                               badgeCount: unreadSharedCount, tint: Color(hex: "C2410C")) {
-                    YourActivityScreen()
+                SettingRow(icon: "tray.and.arrow.down.fill", title: "Shared with you",
+                           badgeCount: unreadSharedCount, tint: .teal) {
+                    lastOpenedSharedScreen = Date().timeIntervalSince1970
+                    showShared = true
                 }
                 SettingsDivider()
                 SettingRow(icon: "bell.badge.fill", title: "Notifications", tint: .orange) {
@@ -256,9 +261,6 @@ struct ProfileScreen: View {
                     }
                 }
             }
-            // Hidden 2026-12-19: Developer Tools (DEBUG only), Kitchen Server, On-device transcription
-            // and Preview cooking island. Developer-only and not needed in the app; the lines to bring
-            // them back are at the end of AdminToolsScreen in ProfileMenus.swift.
         }
     }
 

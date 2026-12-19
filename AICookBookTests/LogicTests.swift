@@ -1842,3 +1842,125 @@ final class TranscriptStepTests: XCTestCase {
         XCTAssertFalse(toast?.directions.contains { $0.text.contains("Arrange the bread") } ?? true)
     }
 }
+
+// MARK: - Sync and draft (backlog P0s fixed 2026-12-19)
+@MainActor
+final class DebouncedToggleWritesTests: XCTestCase {
+    /// Waits until the writer has nothing pending (or gives up after a second).
+    private func settle(_ writes: DebouncedToggleWrites) async {
+        for _ in 0..<100 where !writes.pendingKeys.isEmpty {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func testRapidTapsSendOnlyTheFinalStateOnce() async {
+        let writes = DebouncedToggleWrites(delay: .milliseconds(30))
+        var following = false
+        var sent: [Bool] = []
+        for _ in 0..<5 {   // follow, unfollow, follow, unfollow, follow
+            following.toggle()
+            writes.schedule("chef", current: { following },
+                            send: { value in sent.append(value); return true },
+                            revert: { following = $0 })
+        }
+        await settle(writes)
+        XCTAssertEqual(sent, [true], "five quick taps must reach the server as one final write")
+        XCTAssertTrue(following)
+    }
+
+    func testRefusedWriteIsUndoneOnThePhone() async {
+        let writes = DebouncedToggleWrites(delay: .milliseconds(10))
+        var liked = true   // the user just tapped the heart
+        writes.schedule("r1", current: { liked }, send: { _ in false }, revert: { liked = $0 })
+        await settle(writes)
+        XCTAssertFalse(liked, "the server refused, so the heart must go back to what the server has")
+    }
+
+    func testAcceptedWriteIsKept() async {
+        let writes = DebouncedToggleWrites(delay: .milliseconds(10))
+        var saved = true
+        writes.schedule("r1", current: { saved }, send: { _ in true }, revert: { saved = $0 })
+        await settle(writes)
+        XCTAssertTrue(saved)
+        XCTAssertTrue(writes.pendingKeys.isEmpty)
+    }
+
+    func testANewerTapWinsOverAnOlderFailedReply() async {
+        let writes = DebouncedToggleWrites(delay: .milliseconds(10))
+        var following = true
+        // First write is slow and fails; meanwhile the user taps again.
+        writes.schedule("chef", current: { following }, send: { _ in
+            try? await Task.sleep(for: .milliseconds(60)); return false
+        }, revert: { following = $0 })
+        try? await Task.sleep(for: .milliseconds(25))   // first write is on its way
+        following = false
+        writes.schedule("chef", current: { following }, send: { _ in true }, revert: { following = $0 })
+        await settle(writes)
+        try? await Task.sleep(for: .milliseconds(80))   // let the old reply arrive
+        XCTAssertFalse(following, "the old failed reply must not undo the newer tap")
+    }
+
+    func testPendingKeysCoverWaitingWrites() {
+        let writes = DebouncedToggleWrites(delay: .seconds(5))
+        writes.schedule("a", current: { true }, send: { _ in true }, revert: { _ in })
+        XCTAssertEqual(writes.pendingKeys, ["a"])
+    }
+}
+
+final class ToggleSetMergeTests: XCTestCase {
+    func testServerOnlyIdsAreAddedAndPhoneOnlyIdsAreResent() {
+        let result = ToggleSetMerge.merge(local: ["a", "b"], server: ["b", "c"], pending: [])
+        XCTAssertEqual(result.merged, ["a", "b", "c"])
+        XCTAssertEqual(result.resend, ["a"])
+    }
+
+    func testAPendingUnlikeIsNotFlippedBackByTheServer() {
+        // The user just un-hearted "b"; the server still has it because the write hasn't gone yet.
+        let result = ToggleSetMerge.merge(local: ["a"], server: ["a", "b"], pending: ["b"])
+        XCTAssertEqual(result.merged, ["a"], "a refresh must not re-light a heart the user just turned off")
+        XCTAssertTrue(result.resend.isEmpty)
+    }
+
+    func testAPendingLikeIsKeptAndNotSentTwice() {
+        let result = ToggleSetMerge.merge(local: ["a", "n"], server: ["a"], pending: ["n"])
+        XCTAssertEqual(result.merged, ["a", "n"])
+        XCTAssertTrue(result.resend.isEmpty, "the waiting write will send it; don't send a second copy")
+    }
+}
+
+final class RecipeWizardDraftTests: XCTestCase {
+    private func draft(title: String = "", ingredients: [String] = [""], steps: [String] = [""],
+                       photo: String? = nil) -> RecipeWizardDraft {
+        var recipe = Recipe.placeholderRecipes[0]
+        recipe.title = title
+        recipe.description = nil
+        return RecipeWizardDraft(recipe: recipe, ingredientRows: ingredients, directionRows: steps,
+                                 step: 0, photoFile: photo)
+    }
+
+    func testEmptyWizardIsBlankAndNotWorthKeeping() {
+        XCTAssertTrue(draft().isBlank)
+        XCTAssertTrue(draft(title: "   ", ingredients: [" "], steps: ["\n"]).isBlank)
+    }
+
+    func testAnythingTypedOrPickedIsKept() {
+        XCTAssertFalse(draft(title: "Maggi").isBlank)
+        XCTAssertFalse(draft(ingredients: ["2 eggs"]).isBlank)
+        XCTAssertFalse(draft(steps: ["Boil water"]).isBlank)
+        XCTAssertFalse(draft(photo: "wizard_draft_x.jpg").isBlank)
+    }
+
+    func testStoredDraftComesBackAndDiscardRemovesIt() async {
+        let uid = "test-\(UUID().uuidString)"
+        let kept = draft(title: "Paneer bhurji", ingredients: ["200 g paneer"], steps: ["Crumble the paneer"])
+        RecipeWizardDraft.store(kept, userId: uid)
+        var loaded: RecipeWizardDraft?
+        for _ in 0..<100 where loaded == nil {   // the store writes in the background
+            try? await Task.sleep(for: .milliseconds(10))
+            loaded = RecipeWizardDraft.load(userId: uid)
+        }
+        XCTAssertEqual(loaded, kept, "closing the wizard by accident must not lose the recipe")
+        RecipeWizardDraft.clear(userId: uid)
+        XCTAssertNil(RecipeWizardDraft.load(userId: uid))
+    }
+}

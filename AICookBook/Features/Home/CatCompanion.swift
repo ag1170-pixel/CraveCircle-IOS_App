@@ -8,6 +8,8 @@
 //   • GRABBED → welded to the finger and hangs from it; drag anywhere (the page can't scroll while
 //               held) and release to throw her: she flies from your finger to the card nearest
 //               where the throw was heading.
+//   • DOUBLE-TAP → she FALLS (the grocery cat's ChefCatFall tumble), then climbs back onto another
+//               recipe in view. A single touch that moves is still a grab.
 //   • SCROLLING → her playground is the part of the feed on screen. When her card scrolls away she
 //               jumps from the screen edge to the nearest card in view, so she follows the user from
 //               Fresh in your Circle to Suggested for You and on down, instead of vanishing.
@@ -62,6 +64,9 @@ struct CatCompanion: View {
     private static let hangH: CGFloat = 112   // full body, dangling from the finger
     private static let grip:  CGFloat = 8     // paws overlap onto the card's top edge
     private static let handGap: CGFloat = 40  // gap below the finger so the held cat isn't hidden by the thumb
+    private static let fallH: CGFloat = 104   // the leaping fall sprite (same as the grocery cat)
+    /// On short perches (the Suggested for you rows) she is drawn smaller so she fits the row.
+    private static let compactScale: CGFloat = 0.75
 
     @AppStorage("kitchen_cat_enabled") private var enabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -89,6 +94,14 @@ struct CatCompanion: View {
     /// Set when the user drops her on a recipe: she stays put (no wandering) until that card
     /// scrolls away or she is picked up again.
     @State private var placedByUser = false
+    /// Double-tap fall (like the grocery cat when an item is checked).
+    @State private var falling = false
+    @State private var fallY: CGFloat = 0
+    @State private var tumble: Double = 0
+    @State private var catOpacity: Double = 1
+    /// A touch only becomes a grab once the finger moves; a still touch is a tap.
+    @State private var pressStart: Date?
+    @State private var lastTap: Date?
 
     private let behavior = Timer.publish(every: 0.35, on: .main, in: .common).autoconnect()
 
@@ -113,11 +126,15 @@ struct CatCompanion: View {
                         .scaledToFit()
                         .frame(height: a.h)
                         .scaleEffect(x: a.flip ? -1 : 1, y: 1)    // face travel direction (side only)
-                        .offset(y: lift)                          // little hop while walking
-                        .rotationEffect(.degrees(held ? swing : 0), anchor: .top)  // dangle from the finger
+                        .offset(y: lift + fallY)                  // little hop while walking / the fall
+                        .rotationEffect(.degrees(held ? swing : (falling ? tumble : 0)),
+                                        anchor: held ? .top : .center)   // dangle from the finger / tumble
+                        .opacity(catOpacity)
                         .contentShape(Rectangle())                // only the sprite is tappable
                         .highPriorityGesture(drag())              // grabbing wins over the scroll
                         .accessibilityLabel("Kitchen cat")
+                        .accessibilityHint("Double-tap to make her fall. Drag to carry her to a recipe.")
+                        .accessibilityAction(named: "Make her fall") { fall() }
                         .position(x: g.x - og.x, y: g.y - og.y)   // global → overlay-local
                         .animation(nil, value: held)              // grabbing snaps (no ghost cross-fade)
                         .transition(.identity)
@@ -142,8 +159,10 @@ struct CatCompanion: View {
 
     private func sprite() -> (name: String, h: CGFloat, flip: Bool) {
         if held   { return ("ChefCatHang", Self.hangH, false) }                 // dangling from the finger
-        if moving { return ("ChefCatWalk", Self.moveH, !facingRight) }          // SIDE walk, faces travel dir
-        return (blink ? "ChefCatPeekHappy" : "ChefCatPeek", Self.peekH, false)  // stopped → peek at the user
+        let scale = (currentCard?.rect.height ?? .infinity) < 140 ? Self.compactScale : 1
+        if falling { return ("ChefCatFall", Self.fallH * scale, false) }        // double-tapped: tumbling down
+        if moving { return ("ChefCatWalk", Self.moveH * scale, !facingRight) }  // SIDE walk, faces travel dir
+        return (blink ? "ChefCatPeekHappy" : "ChefCatPeek", Self.peekH * scale, false)  // stopped → peek
     }
 
     private func anchor(_ c: CardFrame) -> CGPoint { CGPoint(x: c.rect.minX + fx * c.rect.width, y: c.rect.minY) }
@@ -164,7 +183,11 @@ struct CatCompanion: View {
     private func drag() -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { v in
+                if pressStart == nil { pressStart = Date() }
                 if !held {
+                    // Still finger = a tap (maybe the first of a double-tap). Moving = grab her.
+                    let moved = hypot(v.translation.width, v.translation.height)
+                    guard !falling, moved > 6 || Date().timeIntervalSince(pressStart ?? Date()) > 0.25 else { return }
                     held = true; catHeld = true; moving = false; busyUntil = nil; lift = 0; placedByUser = false
                     Haptics.tap(); lastDragX = v.location.x
                 }
@@ -173,6 +196,12 @@ struct CatCompanion: View {
                 swing = max(-24, min(24, Double(dx) * 1.6))
             }
             .onEnded { v in
+                pressStart = nil
+                guard held else {                                      // it was a tap, not a grab
+                    let now = Date()
+                    if let last = lastTap, now.timeIntervalSince(last) < 0.35 { lastTap = nil; fall() } else { lastTap = now }
+                    return
+                }
                 // She lands on the recipe she was let go over, and stays there.
                 let finger = v.location
                 let release = CGPoint(x: dragPoint.x, y: dragPoint.y + Self.hangH / 2 + Self.handGap)
@@ -302,6 +331,29 @@ struct CatCompanion: View {
                 fx = .random(in: 0.25...0.75)
                 runTo(dest, duration: 0.6)
             }
+        }
+    }
+
+    /// Double-tap: she tumbles off her recipe and out of sight (the grocery cat's fall), then climbs
+    /// back onto another recipe in view. With Reduce Motion she just fades out and back in.
+    private func fall() {
+        guard enabled, !falling, !held, currentID != nil else { return }
+        falling = true; moving = false; lift = 0; placedByUser = false
+        Haptics.tap()
+        let duration = reduceMotion ? 0.25 : 0.55
+        withAnimation(.easeIn(duration: duration)) {
+            if !reduceMotion { fallY = 360; tumble = 30 }
+            catOpacity = 0
+        }
+        busyUntil = Date().addingTimeInterval(duration + 1.2)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.05) {
+            falling = false; fallY = 0; tumble = 0; freeCenter = nil
+            let others = perchable().filter { $0.id != currentID }
+            if let dest = others.randomElement() ?? perchable().first {
+                currentID = dest.id
+                fx = .random(in: 0.25...0.75)
+            }
+            withAnimation(.easeOut(duration: 0.35)) { catOpacity = 1 }
         }
     }
 

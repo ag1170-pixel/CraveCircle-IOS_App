@@ -51,6 +51,8 @@ fi
 #     call goes through AppConfig so the homelab -> backup -> phone failover works.
 #     Concurrency mistakes (e.g. Task.detached capturing a weak self, 2026-12-18) are caught by
 #     the compiler: scripts/verify.sh fails on ANY compiler warning, so no grep rule is needed.
+# G7  Every test file in AICookBookTests is in the Xcode project -- the test target lists files one
+#     by one, so a new test file is silently never compiled or run (2026-12-19).
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -97,6 +99,13 @@ fi
 rule G6 "no hard-coded server addresses in app code"
 out=$(swift_grep '"(https?://)?100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+|"http://[A-Za-z0-9]' | grep -v 'localhost\|127\.0\.0\.1' | grep -v '^AICookBook/App/AppConfig\.swift:')
 if [ -z "$out" ]; then pass; else fail 'Use AppConfig (apiBaseURL / backupAPIBaseURLs) so failover keeps working.' "$out"; fi
+
+rule G7 "every test file is part of the test target"
+out=""
+for f in $(git ls-files 'AICookBookTests/*.swift') $(git ls-files --others --exclude-standard 'AICookBookTests/*.swift'); do
+    grep -q "path = $(basename "$f");" AICookBook.xcodeproj/project.pbxproj || out="$out$f"$'\n'
+done
+if [ -z "$out" ]; then pass; else fail 'Add the file to the AICookBookTests target in Xcode (or put the tests in LogicTests.swift).' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then
