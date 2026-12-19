@@ -71,6 +71,14 @@ enum LocalStore {
     /// cache rather than a user-facing object.
     static func remove(_ name: String) { delete(name) }
 
+    /// Deletes now AND again after any background `save` already queued for this file, so a
+    /// write that was on its way can't bring a discarded file back.
+    static func removeIncludingPendingWrites(_ name: String) {
+        delete(name)
+        let target = url(name)
+        ioQueue.async { try? FileManager.default.removeItem(at: target) }
+    }
+
     /// Move a scoped file to a new scoped name, but only if the destination doesn't already
     /// exist. Used by the guest → signed-in migration: if the user has nothing of their own
     /// yet, inherit the guest file; if they do, leave their file alone and the caller is

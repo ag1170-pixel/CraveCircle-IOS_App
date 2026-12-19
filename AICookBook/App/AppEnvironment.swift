@@ -652,16 +652,18 @@ final class AppEnvironment {
         guard hasRealSession else { return }
         guard let (serverLikes, serverSaves) = await supabase.fetchMyLikesAndSaves() else { return }
 
-        let localLikesOnly = likedRecipeIds.subtracting(serverLikes)
-        let localSavesOnly = savedRecipeIds.subtracting(serverSaves)
+        // A tap still waiting to be sent keeps its phone value: the refresh must not flip a heart
+        // the user just changed (ToggleSetMerge, tested in LogicTests).
+        let likes = ToggleSetMerge.merge(local: likedRecipeIds, server: serverLikes, pending: likeWrites.pendingKeys)
+        let saves = ToggleSetMerge.merge(local: savedRecipeIds, server: serverSaves, pending: saveWrites.pendingKeys)
 
         // Re-post the local-only ones to catch up the server. Fire-and-forget — the next
         // hydrate will handle anything that still fails.
-        for id in localLikesOnly { Task { _ = await supabase.setLike(recipeId: id, liked: true) } }
-        for id in localSavesOnly { Task { _ = await supabase.setSave(recipeId: id, saved: true) } }
+        for id in likes.resend { Task { _ = await supabase.setLike(recipeId: id, liked: true) } }
+        for id in saves.resend { Task { _ = await supabase.setSave(recipeId: id, saved: true) } }
 
-        let mergedLikes = likedRecipeIds.union(serverLikes)
-        let mergedSaves = savedRecipeIds.union(serverSaves)
+        let mergedLikes = likes.merged
+        let mergedSaves = saves.merged
         await MainActor.run {
             likedRecipeIds = mergedLikes
             savedRecipeIds = mergedSaves
@@ -2732,7 +2734,7 @@ final class AppEnvironment {
     /// server (two POSTs fighting over which state wins). We debounce by only firing the server
     /// call after the local state has settled for ~400 ms, and we send the FINAL state at that
     /// moment — not every intermediate tap.
-    private var pendingFollowTasks: [String: Task<Void, Never>] = [:]
+    private let followWrites = DebouncedToggleWrites()
 
     func toggleFollow(creatorHandle: String) {
         // Guests have no server identity — the Follow would be local-only and lie to the user.
@@ -2743,19 +2745,24 @@ final class AppEnvironment {
         scheduleFollowSync(creatorHandle: creatorHandle)
     }
 
+    /// Sends the settled Follow state once; if the server refuses, the button goes back so the
+    /// phone never shows "Following" for a follow the server doesn't have.
     private func scheduleFollowSync(creatorHandle: String) {
-        pendingFollowTasks[creatorHandle]?.cancel()
-        pendingFollowTasks[creatorHandle] = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard let self, !Task.isCancelled else { return }
-            // Snapshot the FINAL state after the debounce window closes.
-            let finalFollowing = await MainActor.run { self.followedCreators.contains(creatorHandle) }
-            if let cid = await self.supabase.resolveProfileId(username: creatorHandle) {
-                _ = await self.supabase.setFollow(creatorId: cid, following: finalFollowing)
+        followWrites.schedule(
+            creatorHandle,
+            current: { [weak self] in self?.followedCreators.contains(creatorHandle) ?? false },
+            send: { [weak self] following in
+                guard let self, let cid = await self.supabase.resolveProfileId(username: creatorHandle) else { return false }
+                let accepted = await self.supabase.setFollow(creatorId: cid, following: following)
+                if accepted { await self.syncRecipes() }
+                return accepted
+            },
+            revert: { [weak self] following in
+                guard let self else { return }
+                if following { self.followedCreators.insert(creatorHandle) } else { self.followedCreators.remove(creatorHandle) }
+                Haptics.warning()
             }
-            await self.syncRecipes()
-            await MainActor.run { self.pendingFollowTasks[creatorHandle] = nil }
-        }
+        )
     }
 
     /// Shared guest gate for any write (follow, like, save, comment, import, publish, share).
@@ -2780,15 +2787,13 @@ final class AppEnvironment {
     /// can show the card, not only the id.
     func toggleSaveRecipe(id: String, recipe: Recipe? = nil) {
         guard requireRealSessionOrPrompt(reason: .save) else { return }
-        // Debounced server mirror — same pattern as like/follow.
-        pendingSaveTasks[id]?.cancel()
-        pendingSaveTasks[id] = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard let self, !Task.isCancelled else { return }
-            let finalSaved = await MainActor.run { self.savedRecipeIds.contains(id) }
-            _ = await self.supabase.setSave(recipeId: id, saved: finalSaved)
-            await MainActor.run { self.pendingSaveTasks[id] = nil }
-        }
+        // Debounced server mirror — same rule as like/follow (DebouncedToggleWrites).
+        saveWrites.schedule(
+            id,
+            current: { [weak self] in self?.savedRecipeIds.contains(id) ?? false },
+            send: { [weak self] saved in await self?.supabase.setSave(recipeId: id, saved: saved) ?? false },
+            revert: { [weak self] saved in self?.setSavedLocally(id, saved: saved) }
+        )
         if savedRecipeIds.contains(id) {
             savedRecipeIds.remove(id)
             cancelCookNudge(recipeId: id)
@@ -2847,21 +2852,36 @@ final class AppEnvironment {
         likedRecipeIds.contains(recipeId)
     }
 
-    private var pendingLikeTasks: [String: Task<Void, Never>] = [:]
-    private var pendingSaveTasks: [String: Task<Void, Never>] = [:]
+    private let likeWrites = DebouncedToggleWrites()
+    private let saveWrites = DebouncedToggleWrites()
+
+    /// Undo for a like the server refused: the set, the count and the stored copy.
+    private func setLikedLocally(_ id: String, liked: Bool) {
+        if liked {
+            likedRecipeIds.insert(id)
+            if let n = recipeLikeCounts[id] { recipeLikeCounts[id] = n + 1 }
+        } else {
+            likedRecipeIds.remove(id)
+            if let n = recipeLikeCounts[id] { recipeLikeCounts[id] = max(0, n - 1) }
+        }
+        storeRecipeIdSet(likedRecipeIds, key: "liked_recipe_ids")
+    }
+
+    /// Undo for a save the server refused.
+    private func setSavedLocally(_ id: String, saved: Bool) {
+        if saved { savedRecipeIds.insert(id) } else { savedRecipeIds.remove(id); cancelCookNudge(recipeId: id) }
+        storeRecipeIdSet(savedRecipeIds, key: "saved_recipe_ids")
+    }
 
     func toggleLikeRecipe(id: String) {
         guard requireRealSessionOrPrompt(reason: .like) else { return }
-        // Debounce the server call — see scheduleFollowSync for the same pattern. A rapid
-        // double-tap used to race the server with two POSTs; now we send the final state.
-        pendingLikeTasks[id]?.cancel()
-        pendingLikeTasks[id] = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard let self, !Task.isCancelled else { return }
-            let finalLiked = await MainActor.run { self.likedRecipeIds.contains(id) }
-            _ = await self.supabase.setLike(recipeId: id, liked: finalLiked)
-            await MainActor.run { self.pendingLikeTasks[id] = nil }
-        }
+        // Settled taps are sent once; a refused write is undone (DebouncedToggleWrites).
+        likeWrites.schedule(
+            id,
+            current: { [weak self] in self?.likedRecipeIds.contains(id) ?? false },
+            send: { [weak self] liked in await self?.supabase.setLike(recipeId: id, liked: liked) ?? false },
+            revert: { [weak self] liked in self?.setLikedLocally(id, liked: liked) }
+        )
         if likedRecipeIds.contains(id) {
             likedRecipeIds.remove(id)
             if let n = recipeLikeCounts[id] { recipeLikeCounts[id] = max(0, n - 1) }
