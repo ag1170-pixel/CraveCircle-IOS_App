@@ -80,11 +80,18 @@ struct OnboardingView: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            // Editing starts from what is saved; a first run starts from the phone's settings.
-            answers = environment.onboardingAnswers
-            // Allergies are never pre-ticked on a first run: the person picks each one.
-            // Editing from Profile shows the saved ones so they can be changed.
-            if !editing { answers.allergens = [] }
+            let saved = environment.onboardingAnswers
+            if editing {
+                // Profile › Your cooking preferences shows what is saved so it can be changed.
+                answers = saved
+            } else {
+                // First-run onboarding never pre-ticks past choices (goals, cuisines, habits,
+                // eating style, or allergies) — keep only the phone's language settings.
+                var fresh = OnboardingAnswers()
+                fresh.language = saved.language
+                fresh.indianNames = saved.indianNames
+                answers = fresh
+            }
         }
         .sheet(isPresented: $showConditions) {
             NavigationStack {
