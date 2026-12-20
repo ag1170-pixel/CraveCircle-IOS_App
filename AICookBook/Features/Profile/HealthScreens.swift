@@ -808,27 +808,26 @@ private extension View {
 
 // MARK: - Recipe page alert
 
-/// A small capsule beside the cook time when a recipe clashes with the user's health & diet
-/// settings: red for hard clashes (allergy, diet, faith, intolerance), amber for heads-ups.
-/// Tapping it shows the reasons in a popover, so the page itself stays uncluttered.
-/// The flags next to a recipe's meta line, split by kind so a serious one never hides among tips:
-/// - red "Check": against your diet or allergy settings (meat for a vegetarian, peanuts...).
-/// - yellow "Tip": a note for your goals or conditions (sugar, onion, spice...). Still fine to cook.
-/// Most recipes only get the yellow one, so the screen stays calm; each pill opens only its own list.
+/// A single flag beside the cook time when a recipe clashes with the user's health & diet
+/// settings:
+/// - If there is any hard clash (allergy, diet, faith, intolerance), show ONE red "Check" flag,
+///   and include both check items and goal tips inside its popover.
+/// - Otherwise, if there are only goal/condition tips, show ONE yellow "Tip" flag.
 struct HealthAlertPill: View {
     let flags: [HealthFlag]
 
     var body: some View {
         let checks = flags.filter(\.hard)
         let tips = flags.filter { !$0.hard }
-        HStack(spacing: 6) {
-            if !checks.isEmpty { HealthFlagPill(kind: .check, flags: checks) }
-            if !tips.isEmpty { HealthFlagPill(kind: .tip, flags: tips) }
+        if !checks.isEmpty {
+            HealthFlagPill(kind: .check, checks: checks, tips: tips)
+        } else if !tips.isEmpty {
+            HealthFlagPill(kind: .tip, checks: [], tips: tips)
         }
     }
 }
 
-/// One flag pill with one calm word under it, and its list one optional tap away.
+/// One flag pill with one calm word under it, and its details one optional tap away.
 struct HealthFlagPill: View {
     enum Kind {
         case check, tip
@@ -845,8 +844,11 @@ struct HealthFlagPill: View {
     }
 
     let kind: Kind
-    let flags: [HealthFlag]
+    let checks: [HealthFlag]
+    let tips: [HealthFlag]
     @State private var showing = false
+
+    private var allFlags: [HealthFlag] { checks + tips }
 
     var body: some View {
         Button {
@@ -869,35 +871,67 @@ struct HealthFlagPill: View {
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel(kind.title)
-        .accessibilityValue(flags.map(\.text).joined(separator: ", "))
+        .accessibilityValue(allFlags.map(\.text).joined(separator: ", "))
         .accessibilityHint("Shows what to look out for")
         .popover(isPresented: $showing, arrowEdge: .top) { details }
     }
 
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(kind.title)
-                .font(AppFont.body(15, weight: .bold))
-                .foregroundStyle(AppTheme.textPrimary)
-            ForEach(flags, id: \.self) { flag in
-                HStack(spacing: 8) {
-                    Circle().fill(kind.tint).frame(width: 7, height: 7)
+    private func flagSection(kind: Kind, items: [HealthFlag], isSecondary: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: "flag.fill")
+                    .font(.system(size: isSecondary ? 12 : 13, weight: .bold))
+                    .foregroundStyle(kind.tint)
+                Text(kind.title)
+                    .font(AppFont.body(isSecondary ? 15 : 17, weight: .bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(items, id: \.self) { flag in
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Circle()
+                        .fill(kind.tint)
+                        .frame(width: 8, height: 8)
                     Text(flag.text)
-                        .font(AppFont.body(14))
+                        .font(AppFont.body(15, weight: .medium))
                         .foregroundStyle(AppTheme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Text(kind.advice)
+                .font(AppFont.body(14))
+                .foregroundStyle(AppTheme.textPrimary.opacity(0.88))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if kind == .check {
+                flagSection(kind: .check, items: checks)
+                if !tips.isEmpty {
+                    Divider().overlay(AppTheme.textPrimary.opacity(0.16))
+                    flagSection(kind: .tip, items: tips, isSecondary: true)
+                }
+            } else {
+                flagSection(kind: .tip, items: tips)
+            }
+            Text("From your Diet & health settings in Profile.")
                 .font(AppFont.body(13))
                 .foregroundStyle(AppTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("From your Diet & health settings in Profile.")
-                .font(AppFont.body(12))
-                .foregroundStyle(AppTheme.textTertiary)
         }
-        .padding(AppSpacing.md)
-        .frame(minWidth: 220, maxWidth: 300, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 24)
+        .frame(minWidth: 290, maxWidth: 340, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .presentationCompactAdaptation(.popover)
+        .presentationBackground {
+            ZStack {
+                Rectangle().fill(.regularMaterial)
+                AppTheme.surfaceElevated.opacity(0.88)
+            }
+        }
     }
 }
 
