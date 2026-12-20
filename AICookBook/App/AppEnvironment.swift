@@ -263,6 +263,10 @@ final class AppEnvironment {
     // Comments start empty. Server-synced comments populate per recipe on first open. The sample
     // comments shipped as a default made every recipe look busier than it was.
     private(set) var recipeComments: [String: [RecipeComment]] = [:] { didSet { persist(recipeComments, "comments.json") } }
+    /// Comments just submitted and not yet confirmed back from the server; cleared once seen in `remote`.
+    private var pendingCommentIds: Set<UUID> = []
+    /// Comments currently being deleted so an older in-flight poll cannot restore them mid-request.
+    private var deletingCommentIds: Set<UUID> = []
 
     let config: AppConfig
     private let tokenStore: TokenStore
@@ -438,6 +442,8 @@ final class AppEnvironment {
         preferredCuisines = []
         avatarImageData = nil
         recipeComments = [:]
+        pendingCommentIds = []
+        deletingCommentIds = []
         circleNotifications = []
         circleFriends = []
         incomingRequests = []
@@ -1717,7 +1723,11 @@ final class AppEnvironment {
     /// this user because the server just emptied them out.
     func deleteAllMyComments() async -> Bool {
         guard await supabase.deleteAllMine(from: "comments") else { return false }
-        await MainActor.run { recipeComments = [:] }
+        await MainActor.run {
+            recipeComments = [:]
+            pendingCommentIds = []
+            deletingCommentIds = []
+        }
         return true
     }
 
@@ -3354,6 +3364,9 @@ final class AppEnvironment {
             let posted = await supabase.postComment(newComment)
             if !posted { return "Couldn't share that comment. Try again." }
         }
+        if canPost {
+            pendingCommentIds.insert(newComment.id)
+        }
         var list = recipeComments[recipeId] ?? []
         list.insert(newComment, at: 0)
         recipeComments[recipeId] = list
@@ -3381,9 +3394,10 @@ final class AppEnvironment {
         async let likeRows = supabase.commentLikeCounts(recipeId: recipeId)
         guard let remote = await remoteRows else { return }
         let likes = await likeRows ?? [:]
+        pendingCommentIds.subtract(remote.map(\.id))
         let local = (recipeComments[recipeId] ?? []).filter { !CommentModeration.isBlocked($0.text) }
-        recipeComments[recipeId] = RecipeComment.synced(remote: remote, local: local)
-            .filter { !CommentModeration.isBlocked($0.text) }
+        recipeComments[recipeId] = RecipeComment.synced(remote: remote, local: local, pendingIds: pendingCommentIds)
+            .filter { !CommentModeration.isBlocked($0.text) && !deletingCommentIds.contains($0.id) }
             .map { comment in
                 // Shared counts from the server; a comment not on the server keeps its own.
                 guard let entry = likes[comment.id] else { return comment }
@@ -3396,15 +3410,20 @@ final class AppEnvironment {
 
     /// Delete a comment. Server-side RLS enforces who's allowed (author, recipe owner, admin);
     /// the UI only shows the delete affordance to those three roles so no one else even sees it.
-    /// Optimistic: pop from the local list first, then mirror server-side. On failure we re-sync
-    /// so the comment reappears instead of staying missing on a stale view.
+    /// Optimistic: pop from the local list first, suppress in-flight polls while deleting, then
+    /// always re-sync from the server so the deleter's phone matches Postgres whether the delete
+    /// succeeded, was already deleted elsewhere, or was rejected by RLS.
     func deleteComment(recipeId: String, commentId: UUID) {
+        guard !isGuest, supabase.hasSession else { return }
         guard var list = recipeComments[recipeId] else { return }
+        pendingCommentIds.remove(commentId)
+        deletingCommentIds.insert(commentId)
         list.removeAll { $0.id == commentId }
         recipeComments[recipeId] = list
         Task {
-            let ok = await supabase.deleteComment(id: commentId)
-            if !ok { await refreshComments(for: recipeId) }
+            _ = await supabase.deleteComment(id: commentId)
+            deletingCommentIds.remove(commentId)
+            await refreshComments(for: recipeId)
         }
     }
 
@@ -3412,6 +3431,7 @@ final class AppEnvironment {
     /// Delete only where it will actually work: the comment's author, the owner of the recipe
     /// the comment lives on, or an admin.
     func canDeleteComment(_ comment: RecipeComment, recipeId: String) -> Bool {
+        guard !isGuest, supabase.hasSession else { return false }
         if isAdmin { return true }
         let myHandle = (currentUser?.username ?? "").lowercased()
         let mineAt   = myHandle.hasPrefix("@") ? myHandle : "@" + myHandle

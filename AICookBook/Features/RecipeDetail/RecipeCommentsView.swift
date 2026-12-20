@@ -48,11 +48,13 @@ struct RecipeCommentsSection: View {
     }
 
     private func post() {
-        guard canPost else { return }
+        guard canPost, !isSubmitting else { return }
         let text = commentText
         let image = pickedImage
+        isSubmitting = true
         Haptics.tap()
         Task {
+            defer { isSubmitting = false }
             if let message = await environment.addComment(recipeId: recipeId, text: text, image: image) {
                 notice = message
                 Haptics.warning()
@@ -131,11 +133,11 @@ struct RecipeCommentsSection: View {
                 Button(action: post) {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 26))
-                        .foregroundStyle(canPost ? AppTheme.accent : AppTheme.textTertiary)
+                        .foregroundStyle(canPost && !isSubmitting ? AppTheme.accent : AppTheme.textTertiary)
                         .frame(width: 30, height: 30)
                 }
                 .buttonStyle(.plain)
-                .disabled(!canPost)
+                .disabled(!canPost || isSubmitting)
                 .accessibilityLabel("Post comment")
             }
             .padding(.horizontal, AppSpacing.xs)
