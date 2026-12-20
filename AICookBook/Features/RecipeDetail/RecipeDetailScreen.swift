@@ -807,8 +807,19 @@ struct RecipeDetailScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             // Where the recipe came from, kept small under the title (not in the Cook / Serves row).
-            originChip
-                .padding(.top, -AppSpacing.sm)
+            VStack(alignment: .leading, spacing: 6) {
+                originChip
+                if let sender = environment.sharedSender(for: recipe.id) {
+                    Label("Shared by \(sender)", systemImage: "paperplane.fill")
+                        .font(AppFont.body(12, weight: .semibold))
+                        .foregroundStyle(AppTheme.accentInk)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(AppTheme.accentSoft, in: Capsule())
+                        .accessibilityLabel("Shared by \(sender)")
+                }
+            }
+            .padding(.top, -AppSpacing.sm)
 
             if let description = DishBlurb.line(
                 title: recipe.title,

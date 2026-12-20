@@ -2146,3 +2146,29 @@ final class SwiggyCartPeekTests: XCTestCase {
         XCTAssertFalse(partial.needsRebuild(for: ["spin-1"]))
     }
 }
+
+final class ReelURLValidationTests: XCTestCase {
+    func testAcceptsInstagramShareAndReelLinks() {
+        XCTAssertTrue(ReelURL.isValid("https://www.instagram.com/reel/ABC123/"))
+        XCTAssertTrue(ReelURL.isValid("https://www.instagram.com/share/BAabcdef"))
+        XCTAssertTrue(ReelURL.isValid("https://www.instagram.com/share/reel/ABC123"))
+        XCTAssertFalse(ReelURL.isValid("https://example.com/pasta"))
+    }
+}
+
+final class SharedRecipeAttributionTests: XCTestCase {
+    func testDisplayPersonFormatsNameAndHandle() {
+        XCTAssertEqual(SharedRecipeRecord.displayPerson(name: "Aditya Gupta", username: "aditya"), "Aditya Gupta (@aditya)")
+        XCTAssertEqual(SharedRecipeRecord.displayPerson(name: "Aditya", username: "@aditya"), "@aditya")
+        XCTAssertEqual(SharedRecipeRecord.displayPerson(name: nil, username: "shreyasi"), "@shreyasi")
+        XCTAssertEqual(SharedRecipeRecord.displayPerson(name: "Shreyasi", username: nil), "Shreyasi")
+        XCTAssertNil(SharedRecipeRecord.displayPerson(name: nil, username: nil))
+    }
+
+    func testDecodesLegacyShareRowsWithoutSenderFields() throws {
+        let json = Data(#"{"id":"s1","recipeId":"r1","fromUserId":"u1","toUserId":"u2","createdAt":0,"channel":"in-app","recipeTitle":"Pasta"}"#.utf8)
+        let record = try JSONDecoder().decode(SharedRecipeRecord.self, from: json)
+        XCTAssertEqual(record.id, "s1")
+        XCTAssertNil(record.senderDisplay)
+    }
+}

@@ -182,6 +182,31 @@ struct SharedRecipeRecord: Codable, Identifiable, Hashable {
     let channel: String?
     var recipeTitle: String?        // carried on the share so the recipient always sees the recipe
     var recipeThumbnail: String?
+    var fromName: String?
+    var fromUsername: String?
+    var toName: String?
+    var toUsername: String?
+
+    var senderDisplay: String? { Self.displayPerson(name: fromName, username: fromUsername) }
+    var recipientDisplay: String? { Self.displayPerson(name: toName, username: toUsername) }
+
+    static func displayPerson(name: String?, username: String?) -> String? {
+        let rawHandle = username?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let handle: String = {
+            guard !rawHandle.isEmpty else { return "" }
+            return rawHandle.hasPrefix("@") ? rawHandle : "@\(rawHandle)"
+        }()
+        let bareHandle = handle.hasPrefix("@") ? String(handle.dropFirst()) : handle
+        let cleanName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !cleanName.isEmpty, !handle.isEmpty,
+           cleanName.caseInsensitiveCompare(bareHandle) != .orderedSame,
+           cleanName.caseInsensitiveCompare(handle) != .orderedSame {
+            return "\(cleanName) (\(handle))"
+        }
+        if !handle.isEmpty { return handle }
+        if !cleanName.isEmpty { return cleanName }
+        return nil
+    }
 }
 
 struct Recipe: Codable, Identifiable, Hashable {

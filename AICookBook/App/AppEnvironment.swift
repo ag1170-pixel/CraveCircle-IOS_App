@@ -1442,11 +1442,16 @@ final class AppEnvironment {
         let ok = await supabase.recordShare(recipeId: recipeId, toUserId: toId, channel: "in-app",
                                             title: recipe.title, thumbnail: recipe.thumbnailUrl)
         if ok {
+            let friendMatch = circleFriends.first {
+                $0.username.replacingOccurrences(of: "@", with: "").caseInsensitiveCompare(handle) == .orderedSame
+            }
             sharedLog.insert(SharedRecipeRecord(
                 id: UUID().uuidString, recipeId: recipeId,
                 fromUserId: currentUser?.id ?? "me", toUserId: toId,
                 createdAt: Date(), channel: "in-app",
-                recipeTitle: recipe.title, recipeThumbnail: recipe.thumbnailUrl), at: 0)
+                recipeTitle: recipe.title, recipeThumbnail: recipe.thumbnailUrl,
+                fromName: currentUser?.fullName, fromUsername: currentUser?.username,
+                toName: friendMatch?.name, toUsername: "@\(handle)"), at: 0)
         }
         return ok
     }
@@ -1487,25 +1492,68 @@ final class AppEnvironment {
     }
 
     /// Pull shares involving me (RLS-scoped) into the log and notify for anything newly received,
-    /// so a reel someone shared with me surfaces in the "Shared with you" inbox + Circle activity.
+    /// so a reel someone shared with me surfaces in the "Shared with you" inbox + Circle activity
+    /// with the sender's name/handle.
     func syncShares() async {
         guard let remote = await supabase.fetchShares() else { return }
         let existingIds = Set(sharedLog.map { $0.id })
         let myId = currentUser?.id
-        let newlyReceived = remote.filter { !existingIds.contains($0.id) && $0.toUserId == myId }
+        var newlyReceivedIds = Set(remote.filter { !existingIds.contains($0.id) && $0.toUserId == myId }.map(\.id))
+
         var merged = sharedLog
         for rec in remote where !existingIds.contains(rec.id) { merged.append(rec) }
-        sharedLog = merged.sorted { $0.createdAt > $1.createdAt }
-        for rec in newlyReceived {
-            let title = rec.recipeTitle ?? recipes.first(where: { $0.id == rec.recipeId })?.title ?? "a recipe"
-            circleNotifications.insert(
-                CircleNotificationItem(title: "Recipe shared with you",
-                                       message: "Someone shared '\(title)' with you",
-                                       timeAgo: "Just now", symbol: "tray.and.arrow.down.fill",
-                                       isRead: false, recipeId: rec.recipeId,
-                                       createdAt: Date()),
-                at: 0)
+
+        let idsToResolve = merged.flatMap { rec -> [String] in
+            var ids: [String] = []
+            if rec.fromUsername == nil { ids.append(rec.fromUserId) }
+            if rec.toUsername == nil { ids.append(rec.toUserId) }
+            return ids
         }
+        let resolved = await supabase.profileNames(ids: idsToResolve)
+        for i in merged.indices {
+            if merged[i].fromUsername == nil, let info = resolved[merged[i].fromUserId] {
+                merged[i].fromName = info.name
+                merged[i].fromUsername = info.username
+            }
+            if merged[i].toUsername == nil, let info = resolved[merged[i].toUserId] {
+                merged[i].toName = info.name
+                merged[i].toUsername = info.username
+            }
+        }
+        sharedLog = merged.sorted { $0.createdAt > $1.createdAt }
+
+        for rec in sharedLog {
+            let title = rec.recipeTitle ?? recipes.first(where: { $0.id == rec.recipeId })?.title ?? "a recipe"
+            let sender = rec.senderDisplay
+            if newlyReceivedIds.remove(rec.id) != nil {
+                let message = sender.map { "\($0) shared '\(title)' with you" } ?? "Someone shared '\(title)' with you"
+                circleNotifications.insert(
+                    CircleNotificationItem(title: "Recipe shared with you",
+                                           message: message,
+                                           timeAgo: "Just now", symbol: "tray.and.arrow.down.fill",
+                                           isRead: false, recipeId: rec.recipeId,
+                                           createdAt: Date()),
+                    at: 0)
+            } else if let sender, rec.toUserId == myId {
+                // Backfill older unread/cached notifications that previously said "Someone shared ...".
+                for i in circleNotifications.indices
+                where circleNotifications[i].recipeId == rec.recipeId
+                    && circleNotifications[i].message.hasPrefix("Someone shared ") {
+                    circleNotifications[i].message = "\(sender) shared '\(title)' with you"
+                }
+            }
+        }
+    }
+
+    /// Sender attribution for a recipe received via in-app share (used on RecipeDetailScreen).
+    func sharedSender(for recipeId: String) -> String? {
+        let myId = currentUser?.id
+        return sharedLog.first(where: { rec in
+            rec.recipeId == recipeId
+                && (rec.toUserId == myId || rec.toUserId == "me")
+                && rec.fromUserId != myId
+                && rec.senderDisplay != nil
+        })?.senderDisplay
     }
 
     func enrollInStudio() {
