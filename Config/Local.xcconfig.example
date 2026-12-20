@@ -12,3 +12,10 @@
 //   Share Extension falls back to opening the app via cravecircle://import?url=... automatically.
 DEVELOPMENT_TEAM = YOUR_TEAM_ID_HERE
 CRAVE_BUNDLE_ID = com.yourname.cravecircle
+
+// IMPORT_API_KEY: shared key for the import server (import.cravecircle.cc), sent as
+// X-Api-Key by the app. Must match WHISPER_API_KEY in the homelab whisper stack's
+// .env (~/stacks/cravecircle/whisper-transcriber/.env). The Linux/xtool build reads
+// it from .local-build/import.key instead (see .local-build/build.sh). Leave unset
+// only if your import server has no key configured.
+IMPORT_API_KEY =

@@ -150,18 +150,136 @@ def _detect_source(text: str) -> str | None:
     return _detect(text) or _script_source(text)
 
 
+# Food words Google gets wrong without context ("toast" became "to roast" in Hindi, "sage"
+# became "wise", "stock" became "shares", "bay leaf" became "gulf leaf" in Tamil). Before
+# translating English text, each term is swapped for a placeholder Google leaves alone, then the
+# right word goes back in. Longest terms first ("cottage cheese" before "cheese"). Only the
+# languages that got it wrong are listed for a term.
+GLOSSARY = {
+    "cottage cheese": {"hi": "पनीर", "mr": "पनीर", "ta": "பன்னீர்", "te": "పనీర్", "bn": "পনির"},
+    "bay leaves": {"hi": "तेज पत्ते", "mr": "तमालपत्र", "ta": "பிரியாணி இலைகள்", "te": "బిర్యానీ ఆకులు",
+                   "bn": "তেজপাতা"},
+    "bay leaf": {"hi": "तेज पत्ता", "mr": "तमालपत्र", "ta": "பிரியாணி இலை", "te": "బిర్యానీ ఆకు", "bn": "তেজপাতা"},
+    "french fries": {"hi": "फ्रेंच फ्राइज़", "mr": "फ्रेंच फ्राइज", "ta": "பிரெஞ்சு ஃப்ரைஸ்", "te": "ఫ్రెంచ్ ఫ్రైస్",
+                     "bn": "ফ্রেঞ্চ ফ্রাই"},
+    "fries": {"hi": "फ्रेंच फ्राइज़", "mr": "फ्रेंच फ्राइज", "ta": "பிரெஞ்சு ஃப்ரைஸ்", "te": "ఫ్రెంచ్ ఫ్రైస్",
+              "bn": "ফ্রেঞ্চ ফ্রাই"},
+    "toast": {"hi": "टोस्ट", "mr": "टोस्ट", "ta": "டோஸ்ட்", "te": "టోస్ట్", "bn": "টোস্ট",
+              "es": "pan tostado", "fr": "pain grillé", "it": "pane tostato", "pt": "torrada"},
+    "stock": {"hi": "स्टॉक", "mr": "स्टॉक", "ta": "ஸ்டாக்", "te": "స్టాక్", "bn": "স্টক",
+              "es": "caldo", "fr": "bouillon", "it": "brodo", "pt": "caldo"},
+    "sage": {"hi": "सेज", "mr": "सेज", "ta": "சேஜ்", "te": "సేజ్", "bn": "সেজ",
+             "es": "salvia", "fr": "sauge", "it": "salvia", "pt": "sálvia"},
+    "mint": {"hi": "पुदीना"},
+    "oregano": {"hi": "ओरेगानो"},
+    "thyme": {"hi": "थाइम"},
+    "chicken": {"hi": "चिकन"},
+    "bread": {"hi": "ब्रेड", "bn": "পাউরুটি"},
+    "cheese": {"hi": "चीज़", "mr": "चीज"},
+    # Adjectives Google leaves in English on a short line ("caramelised कांदा").
+    "caramelised": {"mr": "कारमेलाइज्ड", "ta": "கேரமலைஸ் செய்யப்பட்ட", "bn": "ক্যারামেলাইজড"},
+    "caramelized": {"mr": "कारमेलाइज्ड", "ta": "கேரமலைஸ் செய்யப்பட்ட", "bn": "ক্যারামেলাইজড"},
+    "sauteed": {"te": "వేయించిన"},
+    "tsp": {"te": "టీస్పూన్"},
+    # Indian names written in English letters that Google leaves untranslated (whole line stays English).
+    "kasuri methi": {"hi": "कसूरी मेथी", "mr": "कसुरी मेथी"},
+    "rajma": {"hi": "राजमा", "mr": "राजमा"},
+    "sautéed": {"te": "వేయించిన"},
+}
+# Also verbs in a step ("Toast the bread", "Bread the cutlets"): only swapped in short
+# ingredient-style lines.
+VERB_TOO = {"toast", "bread", "caramelised", "caramelized", "sauteed", "sautéed"}
+# Spanish, French, Italian, Portuguese need articles and change word order ("bouillon de
+# poulet", "la sauge"), which a placeholder breaks. There the glossary only covers a line that is
+# an amount plus the food ("sage", "a pinch of sage", "2 slices toast"); Google handles the rest.
+ROMANCE = {"es", "fr", "it", "pt"}
+AMOUNT_WORDS = set("""a an of few some pinch pinches handful fresh dried chopped minced to taste""".split())
+# (No units: "2 slices toast" needs "de" in French, which Google adds by itself.)
+_GLOSSARY_ORDER = sorted(GLOSSARY, key=len, reverse=True)
+
+
+def _ingredient_like(text: str) -> bool:
+    t = text.strip()
+    return len(t.split()) <= 6 and not t.endswith((".", "!", "?", "।"))
+
+
+def _protect(text: str, target: str) -> tuple[str, dict]:
+    """English `text` with glossary terms swapped for placeholders, and placeholder -> word."""
+    mapping = {}
+    short = _ingredient_like(text)
+    for term in _GLOSSARY_ORDER:
+        word = GLOSSARY[term].get(target)
+        if not word or (term in VERB_TOO and not short):
+            continue
+        pattern = re.compile(r"\b" + re.escape(term) + r"\b", re.IGNORECASE)
+        if target in ROMANCE:
+            rest = re.findall(r"[a-z]+", pattern.sub(" ", text.lower()))
+            if not short or any(w not in AMOUNT_WORDS for w in rest):
+                continue
+        def swap(_m, word=word):
+            token = f"ZXQ{len(mapping) + 1}"
+            mapping[token] = word
+            return token
+        text = pattern.sub(swap, text)
+    return text, mapping
+
+
+def _restore(out: str | None, mapping: dict) -> str | None:
+    """Put the glossary words back. None if the engine dropped a placeholder."""
+    if out is None:
+        return None
+    for token in sorted(mapping, key=len, reverse=True):   # ZXQ10 before ZXQ1
+        if token not in out:
+            return None
+        out = out.replace(token, mapping[token])
+    return out
+
+
 def _translate_one(text: str, target: str, source: str | None) -> str | None:
-    """Translate a single string. MyMemory first (needs a source — use the detected one, else assume
-    English for Latin text), then the Google auto-detect engines. None if all fail."""
+    """Translate a single string. Google first: better on short food words (MyMemory's crowd
+    memory turned "onion" into "onion in Haryana") and several times faster. MyMemory (needs a
+    source; detected, else English) and deep-translator are the fallbacks. None if all fail."""
     text = text.strip()
     if not text:
         return None
+    # Language detection often misreads a short food list ("toast mint stock sage" -> Swedish), so
+    # plain-Latin text counts as English here; the glossary only matches English food words anyway.
+    if target != "en" and ((source or "en") == "en" or text.isascii()):
+        protected, mapping = _protect(text, target)
+        if mapping:
+            if protected.strip() in mapping:                 # the whole line is one food word
+                return mapping[protected.strip()]
+            done = _restore(_translate_plain(protected, target, source), mapping)
+            if done:
+                return done
+    return _translate_plain(text, target, source)
+
+
+def _translate_plain(text: str, target: str, source: str | None) -> str | None:
+    t = _gtx_translate(text, target)
+    if t and not _is_error_response(t):
+        return t
     src = source or "en"
     if src != target:
         t = _mymemory(text, src, target)
         if t:
             return t
-    return _gtx_translate(text, target) or _deep_translate(text, target)
+    return _deep_translate(text, target)
+
+
+# Google swaps some foods for a different one. Cheese comes back as paneer in Hindi and Marathi,
+# and a reader would buy the wrong thing. Only when the English said cheese and not paneer.
+_SLIPS = {"hi": [("cheese", "पनीर", "चीज़")], "mr": [("cheese", "पनीर", "चीज")]}
+
+
+def _fix_known_slips(source: str, out: str | None, target: str) -> str | None:
+    if not out:
+        return out
+    low = source.lower()
+    for english, wrong, right in _SLIPS.get(target, []):
+        if english in low and "paneer" not in low and "cottage" not in low:
+            out = out.replace(wrong, right)
+    return out
 
 
 def _translate_list(strings: list[str], target: str) -> list[str] | None:
@@ -172,8 +290,12 @@ def _translate_list(strings: list[str], target: str) -> list[str] | None:
     source = _detect_source(sample)
     out: list[str] = []
     any_ok = False
-    for s in strings:
-        t = _translate_one(s, target, source)
+    # A few strings at a time: one at a time made a 30-line recipe take 20 s or more.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(lambda x: _translate_one(x, target, source), strings))
+    results = [_fix_known_slips(s, t, target) for s, t in zip(strings, results)]
+    for s, t in zip(strings, results):
         if t and not _is_error_response(t) and t.strip().lower() != s.strip().lower():
             out.append(t.strip()); any_ok = True
         else:

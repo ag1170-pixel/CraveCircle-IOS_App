@@ -120,7 +120,9 @@ actor APIClient {
             let url: String
             let audio_only: Bool
         }
-        return try await request(path: "reels/download", method: "POST", body: Body(url: url, audio_only: audioOnly))
+        // The server downloads the reel inline (metadata + media, no job), so this gets a
+        // longer budget than a normal API call — its own yt-dlp timeout is 45s.
+        return try await request(path: "reels/download", method: "POST", body: Body(url: url, audio_only: audioOnly), timeout: 90)
     }
 
     struct TranslateTextResult: Decodable { let texts: [String] }
@@ -181,13 +183,13 @@ actor APIClient {
             body: Body(apns_token: apnsToken, platform: "ios", environment: environment))
     }
 
-    private func request<T: Decodable>(path: String, method: String = "GET", body: Encodable? = nil) async throws -> T {
+    private func request<T: Decodable>(path: String, method: String = "GET", body: Encodable? = nil, timeout: TimeInterval = 20) async throws -> T {
         let now = Date()
         let up = servers.filter { (downUntil[$0] ?? .distantPast) <= now }
         var lastError: Error = APIError.serverError("Server error (503)")
         for base in up.isEmpty ? servers : up {
             do {
-                let value: T = try await request(url: base.appending(path: path), method: method, body: body)
+                let value: T = try await request(url: base.appending(path: path), method: method, body: body, timeout: timeout)
                 activeBaseURL = base
                 downUntil[base] = nil
                 return value
@@ -206,8 +208,8 @@ actor APIClient {
         return try decodeSingle(data, decoder: decoder)
     }
 
-    private func request<T: Decodable>(url: URL, method: String = "GET", body: Encodable? = nil) async throws -> T {
-        let data = try await requestData(url: url, method: method, body: body)
+    private func request<T: Decodable>(url: URL, method: String = "GET", body: Encodable? = nil, timeout: TimeInterval = 20) async throws -> T {
+        let data = try await requestData(url: url, method: method, body: body, timeout: timeout)
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         do {
@@ -217,13 +219,26 @@ actor APIClient {
         }
     }
 
-    private func requestData(url: URL, method: String, body: Encodable?, didRetryAfterRefresh: Bool = false) async throws -> Data {
+    /// The import server returns user-facing reasons as `{"detail": "..."}` (its 400s
+    /// from yt-dlp failures). Surface that text instead of a bare status code, so a
+    /// private/login-walled reel explains itself instead of a generic import failure.
+    private static func serverDetail(from data: Data) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let detail = obj["detail"] as? String,
+              !detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return detail
+    }
+
+    private func requestData(url: URL, method: String, body: Encodable?, timeout: TimeInterval = 20, didRetryAfterRefresh: Bool = false) async throws -> Data {
         let token = tokenStore.readAccessToken()
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = 20
+        request.timeoutInterval = timeout
         if let token, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let key = config.importAPIKey, !key.isEmpty {
+            request.setValue(key, forHTTPHeaderField: "X-Api-Key")
         }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let body {
@@ -239,10 +254,10 @@ actor APIClient {
                     guard !didRetryAfterRefresh else { throw APIError.unauthorized }
                     let refreshed = try await refreshAccessTokenIfNeeded()
                     guard refreshed else { throw APIError.unauthorized }
-                    return try await requestData(url: url, method: method, body: body, didRetryAfterRefresh: true)
+                    return try await requestData(url: url, method: method, body: body, timeout: timeout, didRetryAfterRefresh: true)
                 case 403: throw APIError.forbidden
                 case 404: throw APIError.notFound
-                default: throw APIError.serverError("Server error (\(http.statusCode))")
+                default: throw APIError.serverError(Self.serverDetail(from: data) ?? "Server error (\(http.statusCode))")
                 }
             }
             return data

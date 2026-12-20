@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import contextmanager
 import glob
+import hmac
 import json
 import os
 import re
@@ -30,7 +31,7 @@ import uuid
 from typing import Optional
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, BackgroundTasks
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from .transcriber import transcribe, detect_speech, MODEL_NAME, DEVICE, _model
@@ -318,9 +319,26 @@ def _run_ytdlp(extra_args: list[str], url: str) -> subprocess.CompletedProcess:
                 pass
 
 
-def _check_key(provided: Optional[str]) -> None:
-    if API_KEY and provided != API_KEY:
-        raise HTTPException(status_code=401, detail="invalid api key")
+def _key_ok(provided: str) -> bool:
+    """True when no key is configured (local dev) or the provided key matches."""
+    return not API_KEY or hmac.compare_digest(provided or "", API_KEY)
+
+
+@app.middleware("http")
+async def _require_api_key(request, call_next):
+    """Shared-key gate for every route when WHISPER_API_KEY is set.
+
+    The iOS app sends the key as `X-Api-Key` (it ships in the app bundle, so this
+    stops drive-by internet abuse — random job spam, GPU burn, admin reads — rather
+    than a determined reverse-engineer). `/health` stays open for container/monitoring
+    checks and `/recipe/{id}` stays open because it is a public browser landing page.
+    With WHISPER_API_KEY unset the gate is permissive (local dev unchanged).
+    """
+    path = request.url.path
+    if path != "/health" and not path.startswith("/recipe/"):
+        if not _key_ok(request.headers.get("x-api-key", "")):
+            return JSONResponse({"detail": "invalid api key"}, status_code=401)
+    return await call_next(request)
 
 
 @app.on_event("startup")
@@ -1092,7 +1110,15 @@ def _extract_conversational_ingredients(transcript: str) -> list[str]:
 # On-screen text (OCR) has no "Ingredients:"/"Method:" headers, so classify line-by-line:
 # a line with a quantity+unit is an ingredient; a line starting with a cooking verb is a step.
 _QTY_LINE = re.compile(r"\b(\d+(?:[.,/]\d+)?|½|¼|¾|⅓|⅔)\s*(g|kg|mg|ml|l|oz|lb|lbs|cup|cups|tbsp|tbs|tblsp|tablespoon|tablespoons|tsp|teaspoon|teaspoons|clove|cloves|slice|slices|can|cans|pinch|egg|eggs|stick|sticks|colher|colheres|xícara|cucharada|cucharadita|taza|cucchiaio|cucchiaino|cuillère)\b", re.I)
-_IMPERATIVE = re.compile(r"^\s*(add|mix|stir|pour|heat|bake|cook|fry|air\s*fry|boil|simmer|whisk|combine|blend|chop|slice|dice|season|serve|fold|knead|marinate|grill|roast|preheat|drain|cover|remove|garnish|sprinkle|coat|dip|layer|spread|place|cut|melt|beat|toss|saute|saut|sear|rest|let|transfer|top|bring|reduce|flip|repeat|set|aqueça|adicione|cozinhe|frite|mexa|misture|despeje|corte|ferva|refogue|tampe|decore|sirva|asse|grelhe|escorra|tempere|polvilhe|retire|doure|prepare|coloque|deixe|retorne|finalize|caliente|añada|cocine|fría|revuelva|mezcle|vierta|hierva|saltee|tape|hornee|ase|sazone|scaldare|aggiungere|cuocere|friggere|mescolare|versare|tagliare|bollire|coprire|decorare|servire|arrostire|grigliare|scolare|condire|chauffer|ajouter|cuire|frire|remuer|verser|couper|bouillir|couvrir|décorer|égoutter|assaisonner)\b", re.I)
+_IMPERATIVE = re.compile(r"^\s*(add|mix|stir|pour|put|heat|bake|cook|fry|air\s*fry|boil|simmer|whisk|combine|blend|chop|slice|dice|season|serve|fold|knead|marinate|grill|roast|preheat|drain|cover|remove|garnish|sprinkle|coat|dip|layer|spread|place|cut|melt|beat|toss|saute|saut|sear|rest|let|transfer|top|bring|reduce|flip|repeat|set|aqueça|adicione|cozinhe|frite|mexa|misture|despeje|corte|ferva|refogue|tampe|decore|sirva|asse|grelhe|escorra|tempere|polvilhe|retire|doure|prepare|coloque|deixe|retorne|finalize|caliente|añada|cocine|fría|revuelva|mezcle|vierta|hierva|saltee|tape|hornee|ase|sazone|scaldare|aggiungere|cuocere|friggere|mescolare|versare|tagliare|bollire|coprire|decorare|servire|arrostire|grigliare|scolare|condire|chauffer|ajouter|cuire|frire|remuer|verser|couper|bouillir|couvrir|décorer|égoutter|assaisonner)\b", re.I)
+
+
+# Caption paragraphs that start a step without a leading imperative ("In a bowl add
+# cooled melted butter…", "In a separate bowl add flour…"). In an Ingredients section
+# these used to be swallowed as ingredient lines, losing the early steps entirely.
+_STEP_START = re.compile(
+    r"^\s*(?:in\s+(?:a|an|the)\s+\w+\s+"
+    r"(?:add|mix|stir|whisk|pour|put|place|spread|combine|layer|top|arrange))\b", re.I)
 
 
 def _parse_structured_lines(text: str, capture_title: bool) -> tuple[str, list[dict], list[str]]:
@@ -1134,7 +1160,11 @@ def _parse_structured_lines(text: str, capture_title: bool) -> tuple[str, list[d
             mode = "dir"
             continue
         if mode == "ing":
-            if _IMPERATIVE.match(line) and len(line) > 12 and not _QTY_LINE.search(line):
+            # A step paragraph ends the ingredient list even when it opens with a
+            # place phrase ("In a bowl add…") or runs long; real ingredient lines
+            # are short and/or carry a quantity, which keeps them safe below.
+            if (_IMPERATIVE.match(line) or _STEP_START.match(line) or len(line) > 110) \
+                    and len(line) > 12 and not _QTY_LINE.search(line):
                 mode = "dir"
                 step = _strip_marker(line)
                 if step and not step.startswith(("http://", "https://")) and len(step) > 4 and not _CTA.search(step):
@@ -1267,7 +1297,8 @@ def _clean_direction_text(raw: str) -> str:
     text = re.sub(r"\[\s*[\W_]*\]", " ", text)
     text = re.sub(r"\{\s*[\W_]*\}", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
-    return re.sub(r"\s+([,.;:])", r"\1", text)
+    text = re.sub(r"\s+([,.;:])", r"\1", text)
+    return re.sub(r"\s*:\)\s*$", "", text)  # caption smiley, not an instruction
 
 
 def _validated_directions(directions: list[str]) -> list[str]:
@@ -1702,6 +1733,11 @@ def _process_reel_import(job_id: str, url: str, target_language: str, user_id: O
             parsed = assemble_recipe(caption, transcript, "", has_speech,
                                      video_title=video_title, author=author)
 
+            # Initialized here: the OCR branch below only runs when the recipe is
+            # still thin, but `recipe_text_lang` reads it unconditionally. Leaving
+            # it unset crashed every complete-caption job with UnboundLocalError.
+            ocr_text = ""
+
             # 4) The card photo is a frame of this reel, so fetch the video after audio
             #    (never before listening). OCR that same file only when the recipe is still thin.
             cover_video = None
@@ -2046,11 +2082,6 @@ async def get_recipe(recipe_id: str) -> dict:
         return delivered
     return recipe
 
-
-@app.get("/recipes")
-async def get_all_recipes() -> list[dict]:
-    # Return everything in memory
-    return list(RECIPES.values())
 
 @app.delete("/recipes/{recipe_id}")
 async def delete_recipe(recipe_id: str):

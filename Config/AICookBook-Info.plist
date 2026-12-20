@@ -35,6 +35,8 @@
 	<string>$(SWIGGY_BRIDGE_URL)</string>
 	<key>SwiggyBridgeKey</key>
 	<string>$(SWIGGY_BRIDGE_KEY)</string>
+	<key>ImportAPIKey</key>
+	<string>$(IMPORT_API_KEY)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Backend is now public HTTPS (db/import.cravecircle.cc via Cloudflare). No cleartext

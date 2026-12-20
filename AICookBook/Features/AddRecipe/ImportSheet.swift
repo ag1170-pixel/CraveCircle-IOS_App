@@ -42,6 +42,40 @@ enum ReelURL {
                      "youtube.com/shorts", "youtu.be/", "pinterest.com/pin", "pin.it/"]
         return hosts.contains { s.contains($0) }
     }
+
+    /// Identity of a post for dedupe: host (www-normalized) + post id, query/fragment
+    /// dropped. Path case is preserved (shortcodes are case-sensitive). Instagram
+    /// `/reel/X`, `/reels/X` and `/p/X` all map to the same key; YouTube Shorts,
+    /// `watch?v=` and `youtu.be` likewise. Returns nil for anything unsupported.
+    static func canonicalKey(_ raw: String) -> String? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, let components = URLComponents(string: s),
+              let rawHost = components.host?.lowercased() else { return nil }
+        let host = rawHost.hasPrefix("www.") ? String(rawHost.dropFirst(4)) : rawHost
+        var path = components.path
+        while path.hasSuffix("/") && path.count > 1 { path.removeLast() }
+        let parts = path.split(separator: "/").map(String.init)
+        switch host {
+        case "instagram.com":
+            guard parts.count >= 2, ["reel", "reels", "p"].contains(parts[0].lowercased()) else { return nil }
+            return "instagram.com/r/\(parts[1])"
+        case "tiktok.com", "vm.tiktok.com":
+            guard !path.isEmpty else { return nil }
+            return "\(host)\(path)"
+        case "youtube.com":
+            if parts.count >= 2, parts[0] == "shorts" { return "youtube.com/watch/\(parts[1])" }
+            if path == "/watch",
+               let v = components.queryItems?.first(where: { $0.name == "v" })?.value, !v.isEmpty {
+                return "youtube.com/watch/\(v)"
+            }
+            return nil
+        case "youtu.be":
+            guard let id = parts.first, !id.isEmpty else { return nil }
+            return "youtube.com/watch/\(id)"
+        default:
+            return nil
+        }
+    }
 }
 
 // MARK: - SwiftUI View Component

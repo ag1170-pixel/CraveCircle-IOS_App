@@ -21,10 +21,9 @@
 //  CraveCircle Share Extension
 //
 //  Lets users share a cooking video from Instagram / YouTube / TikTok / Facebook straight into
-//  CraveCircle. It fires the import on the SERVER and dismisses — the server transcribes in the
-//  background whether or not the app is open, then (once APNs is configured) pushes "recipe ready".
-//  No app switch, exactly like sharing IG → WhatsApp. The URL is also stashed in the App Group as a
-//  fallback so the app still picks it up on next open before push is live.
+//  CraveCircle. It hands the link to the app (App Group stash, or deep link on free teams)
+//  and dismisses; the app extracts the recipe ON-DEVICE next time it opens — the same
+//  startImport path as paste-link (canonical since 2026-12-20).
 //
 
 import UIKit
@@ -44,10 +43,7 @@ final class ShareViewController: UIViewController {
     private let appGroupID = "group.com.anassyed.AICookBook"
     private let pendingKey = "pending_import_url"
     private var pendingDeepLinkURL: String?
-    // The import backend (same as AppConfig.defaultHost). We fire the import SERVER-SIDE and finish —
-    // the server transcribes in the background and (once APNs is live) pushes "recipe ready". The
-    // user never has to open the app, exactly like sharing IG → WhatsApp.
-    private let backendURL = "https://import.cravecircle.cc"
+    // No backend URL: extraction happens on-device in the main app (see deliver()).
 
     // MARK: UI
     private let card = UIView()
@@ -192,67 +188,26 @@ final class ShareViewController: UIViewController {
             return showError("Couldn't find a video link in this share.")
         }
 
-        // NOTE: a Share Extension CANNOT start a Live Activity. `Activity.request` is foreground-APP
-        // only — from an extension it throws ActivityAuthorizationError.visibility and shows nothing
-        // (which is why the island never appeared on share). The island is driven by the main app
-        // instead: when the app is opened it resumes this import and shows the Live Activity, and the
-        // proper zero-app-open path is a SERVER push-to-start Live Activity (iOS 17.2+) — see the
-        // Dynamic-Island plan note. So here we just submit the job; we don't try to start an activity.
-
-        // Free personal Apple Developer teams (no App Groups capability) cannot pass pending jobs
-        // via UserDefaults(suiteName:). Hand the link straight to the main app via deep link so it
-        // runs under the user's signed-in session and homelab + backup server config.
-        guard let sharedDefaults = sharedDefaultsIfEntitled() else {
-            pendingDeepLinkURL = urlString
-            showOpenAppPrompt()
-            handOffToMainApp(sharedURL: urlString) { [weak self] opened in
-                guard opened else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self?.finish() }
-            }
+        // On-device import is canonical (decided 2026-12-20): the extension does NOT
+        // call the server. It hands the link to the app — App Group stash when
+        // entitled, `cravecircle://import?url=` deep link otherwise (free personal
+        // teams have no App Groups) — and the app extracts the recipe on the phone
+        // through the same startImport path as paste-link. One reel, one recipe,
+        // whichever door it came through. (A Share Extension also cannot start a
+        // Live Activity, so there is no progress UI to drive from here either way;
+        // the main app drives that when it resumes the import.)
+        if let defaults = sharedDefaultsIfEntitled() {
+            defaults.set(urlString, forKey: pendingKey)
+            defaults.removeObject(forKey: "pending_import_job")   // supersede any legacy server job
+            showReady()
             return
         }
-
-        // Paid-team path (App Group enabled): fire the import ON THE SERVER and finish without app switch.
-        guard let endpoint = URL(string: "\(backendURL)/reels/import") else {
-            return showError("Something went wrong. Please try again.")
+        pendingDeepLinkURL = urlString
+        showOpenAppPrompt()
+        handOffToMainApp(sharedURL: urlString) { [weak self] opened in
+            guard opened else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self?.finish() }
         }
-        var req = URLRequest(url: endpoint)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        // Attribute the import to the signed-in user (written to the App Group by the app) so the
-        // "recipe ready" push targets only their devices — never everyone's.
-        // Import in the user's chosen Recipe Language (mirrored into the App Group by the app).
-        let lang = sharedDefaults.string(forKey: "shared_recipe_language") ?? "en"
-        var payload: [String: Any] = ["url": urlString, "target_language": lang]
-        if let uid = sharedDefaults.string(forKey: "shared_user_id"), !uid.isEmpty {
-            payload["user_id"] = uid
-        }
-        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        req.timeoutInterval = 25
-        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                if err == nil, (200..<300).contains(code) {
-                    // Save the job_id so the main app can fetch the FINISHED recipe instead of re-running on-device!
-                    if let data = data,
-                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                       let jobId = json["job_id"] as? String {
-                        sharedDefaults.set(jobId, forKey: "pending_import_job")
-                        // Clear the fallback URL since we successfully started a server job
-                        sharedDefaults.removeObject(forKey: self.pendingKey)
-                    } else {
-                        // Fallback: server succeeded but no job id? Stash URL for on-device run
-                        sharedDefaults.set(urlString, forKey: self.pendingKey)
-                    }
-                    self.showReady()
-                } else {
-                    // Fallback to on-device import if server fails to accept the job
-                    sharedDefaults.set(urlString, forKey: self.pendingKey)
-                    self.showReady() // Still say "On it!" so they aren't blocked, app will do it later
-                }
-            }
-        }.resume()
     }
 
     /// Deep-link fallback when App Groups are unavailable (e.g. free personal signing teams).
@@ -309,8 +264,8 @@ final class ShareViewController: UIViewController {
 
     private func showReady() {
         setState(loading: false,
-                 title: "On it! 🍳",
-                 message: "We're turning this reel into a recipe in the background — no need to keep the app open. We'll notify you the moment it's ready, and you'll find it in your CraveCircle library.",
+                 title: "Saved! 🍳",
+                 message: "Open CraveCircle and we'll turn this reel into a recipe on your phone — listening to the video, reading its on-screen text, and building the recipe right on your device.",
                  systemIcon: "checkmark.circle.fill",
                  iconTint: UIColor(red: 0.42, green: 0.78, blue: 0.44, alpha: 1))
         primaryButton.setTitle("Done", for: .normal)
@@ -348,7 +303,8 @@ final class ShareViewController: UIViewController {
             }
             return
         }
-        // Paid team with App Group: dismiss immediately while the server job runs in the background.
+        // Link already stashed in the App Group — just dismiss; the app imports
+        // on-device when it's next opened.
         finish()
     }
 
