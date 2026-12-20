@@ -785,14 +785,6 @@ struct RecipeDetailScreen: View {
 
                     Button {
                         Haptics.tap()
-                        environment.dismissRecipeDetail()
-                        environment.requestTabSwitch(.groceries)
-                    } label: {
-                        Label("Grocery List", systemImage: "basket")
-                    }
-
-                    Button {
-                        Haptics.tap()
                         showReportSheet = true
                     } label: {
                         Label("Report Issue", systemImage: "exclamationmark.triangle")
