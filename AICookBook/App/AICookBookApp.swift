@@ -236,11 +236,22 @@ struct CraveCircleApp: App {
                             }.first
                         }
                         if let job = queryValue("job"), !job.isEmpty {
-                            environment.resumeSharedImport(jobId: job)
+                            Task {
+                                await waitUntilBootstrapped()
+                                environment.resumeSharedImport(jobId: job)
+                            }
                         } else if let shared = queryValue("url"), !shared.isEmpty {
-                            Task { await environment.importFromSharedURL(shared); await environment.refreshRecipes() }
+                            Task {
+                                await waitUntilBootstrapped()
+                                await environment.importFromSharedURL(shared)
+                                await environment.refreshRecipes()
+                            }
                         } else {
-                            Task { environment.checkPendingSharedImport(); await environment.refreshRecipes() }
+                            Task {
+                                await waitUntilBootstrapped()
+                                environment.checkPendingSharedImport()
+                                await environment.refreshRecipes()
+                            }
                         }
                     }
                 }
@@ -288,6 +299,13 @@ struct CraveCircleApp: App {
                     Task { await environment.importFromSharedURL() }
                     WidgetCenter.shared.reloadAllTimelines()
                 }
+        }
+    }
+
+    @MainActor
+    private func waitUntilBootstrapped() async {
+        for _ in 0..<50 where environment.appState == .loading {
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 }
