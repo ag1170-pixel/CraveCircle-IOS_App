@@ -32,6 +32,7 @@ struct RecipeShareSheet: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
     @State private var sentFriendIds: Set<UUID> = []
+    @State private var sendingFriendIds: Set<UUID> = []
     @State private var showCopiedAlert = false
     @State private var usernameToShare = ""
     @State private var usernameShareStatus: String?   // nil / sending / sent / notfound
@@ -187,6 +188,7 @@ struct RecipeShareSheet: View {
                 HStack(spacing: AppSpacing.md) {
                     ForEach(environment.circleFriends) { friend in
                         let isSent = sentFriendIds.contains(friend.id)
+                        let isSending = sendingFriendIds.contains(friend.id)
                         VStack(spacing: 6) {
                             Circle()
                                 .fill(AppTheme.accentSoft)
@@ -206,16 +208,20 @@ struct RecipeShareSheet: View {
                                 .foregroundStyle(AppTheme.textPrimary)
                                 .lineLimit(1)
                             Button {
-                                guard !isSent else { return }
+                                guard !isSent && !isSending else { return }
+                                sendingFriendIds.insert(friend.id)
                                 Task {
                                     let ok = await environment.shareRecipeWithFriend(recipeId: recipe.id, friend: friend)
-                                    if ok {
-                                        Haptics.success()
-                                        withAnimation(AppMotion.snappy) { _ = sentFriendIds.insert(friend.id) }
+                                    await MainActor.run {
+                                        sendingFriendIds.remove(friend.id)
+                                        if ok {
+                                            Haptics.success()
+                                            withAnimation(AppMotion.snappy) { _ = sentFriendIds.insert(friend.id) }
+                                        }
                                     }
                                 }
                             } label: {
-                                Text(isSent ? "Sent ✓" : "Send")
+                                Text(isSent ? "Sent ✓" : (isSending ? "…" : "Send"))
                                     .font(AppFont.body(11, weight: .bold))
                                     .foregroundStyle(isSent ? Color.green : AppTheme.onAccent)
                                     .padding(.horizontal, 10)
@@ -223,6 +229,7 @@ struct RecipeShareSheet: View {
                                     .background(isSent ? Color.green.opacity(0.12) : AppTheme.accent, in: Capsule())
                             }
                             .buttonStyle(PressableStyle())
+                            .disabled(isSent || isSending)
                         }
                         .frame(width: 72)
                     }

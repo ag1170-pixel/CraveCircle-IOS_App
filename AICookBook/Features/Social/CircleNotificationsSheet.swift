@@ -199,7 +199,10 @@ struct CircleNotificationsScreen: View {
         var week: [CircleNotificationItem] = []
         var earlier: [CircleNotificationItem] = []
 
-        for item in environment.circleNotifications {
+        let ordered = environment.circleNotifications.sorted {
+            ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast)
+        }
+        for item in ordered {
             guard let when = item.createdAt else { earlier.append(item); continue }
             if when >= startOfToday {
                 today.append(item)
@@ -236,7 +239,7 @@ private struct NotificationRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(Text(item.title).font(AppFont.body(14, weight: .bold)))  \(Text(item.message).font(AppFont.body(14)))")
                     .foregroundStyle(AppTheme.textPrimary)
-                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)
                     Text(ActivityFeed.timeLabel(item))
                         .font(AppFont.body(12))

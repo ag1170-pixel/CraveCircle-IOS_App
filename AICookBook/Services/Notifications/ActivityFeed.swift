@@ -16,13 +16,23 @@ import Foundation
 
 enum ActivityFeed {
     static let likeKind = "like-bundle"
+    static let shareReceivedKind = "share-received"
     /// Likes within this long of the last one join the same row.
     static let likeWindow: TimeInterval = 30 * 60
+    /// Two identical shares from the same sender to the same recipient within this window are treated
+    /// as an accidental double-tap / sync echo and collapsed into one entry.
+    static let shareBurstWindow: TimeInterval = 60
 
     static func isLikeRow(_ item: CircleNotificationItem) -> Bool {
         if item.kind == likeKind { return true }
         // Rows saved before `kind` existed.
         return item.kind == nil && item.title == "Liked Recipe" && item.symbol == "heart.fill"
+    }
+
+    static func isShareReceivedRow(_ item: CircleNotificationItem) -> Bool {
+        if item.kind == shareReceivedKind { return true }
+        // Legacy received-share notifications saved before `kind` / `shareId` existed.
+        return item.kind == nil && item.symbol == "tray.and.arrow.down.fill"
     }
 
     /// The dishes in a like row, oldest first, most recent last.
@@ -91,10 +101,151 @@ enum ActivityFeed {
     /// keep the text they were saved with.
     static func timeLabel(_ item: CircleNotificationItem, now: Date = Date()) -> String {
         guard let when = item.createdAt else { return item.timeAgo }
+        return timeLabel(for: when, now: now)
+    }
+
+    static func timeLabel(for when: Date, now: Date = Date()) -> String {
         if now.timeIntervalSince(when) < 60 { return "Just now" }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .short
         return formatter.localizedString(for: when, relativeTo: now)
+    }
+
+    // MARK: Share deduplication & timeline reconciliation
+
+    /// Deduplicates share records by ID (case-insensitive) and collapses rapid accidental double-taps
+    /// (<60s apart for the same sender, recipient, and recipe) while preserving deliberate re-shares later.
+    /// Result is always sorted newest-first.
+    static func dedupedShares(_ records: [SharedRecipeRecord]) -> [SharedRecipeRecord] {
+        var byId: [String: SharedRecipeRecord] = [:]
+        for rec in records {
+            let key = rec.id.lowercased()
+            if var existing = byId[key] {
+                existing.fromName = existing.fromName ?? rec.fromName
+                existing.fromUsername = existing.fromUsername ?? rec.fromUsername
+                existing.toName = existing.toName ?? rec.toName
+                existing.toUsername = existing.toUsername ?? rec.toUsername
+                existing.recipeTitle = existing.recipeTitle ?? rec.recipeTitle
+                existing.recipeThumbnail = existing.recipeThumbnail ?? rec.recipeThumbnail
+                byId[key] = existing
+            } else {
+                byId[key] = rec
+            }
+        }
+        let sorted = byId.values.sorted { a, b in
+            if a.createdAt != b.createdAt { return a.createdAt > b.createdAt }
+            return a.id.lowercased() > b.id.lowercased()
+        }
+        var out: [SharedRecipeRecord] = []
+        for rec in sorted {
+            if let lastIdx = out.lastIndex(where: {
+                $0.fromUserId.caseInsensitiveCompare(rec.fromUserId) == .orderedSame
+                    && $0.toUserId.caseInsensitiveCompare(rec.toUserId) == .orderedSame
+                    && $0.recipeId == rec.recipeId
+                    && abs($0.createdAt.timeIntervalSince(rec.createdAt)) <= shareBurstWindow
+            }) {
+                out[lastIdx].fromName = out[lastIdx].fromName ?? rec.fromName
+                out[lastIdx].fromUsername = out[lastIdx].fromUsername ?? rec.fromUsername
+                out[lastIdx].toName = out[lastIdx].toName ?? rec.toName
+                out[lastIdx].toUsername = out[lastIdx].toUsername ?? rec.toUsername
+                out[lastIdx].recipeTitle = out[lastIdx].recipeTitle ?? rec.recipeTitle
+                out[lastIdx].recipeThumbnail = out[lastIdx].recipeThumbnail ?? rec.recipeThumbnail
+                continue
+            }
+            out.append(rec)
+        }
+        return out
+    }
+
+    /// Reconciles incoming share notifications against `sharedLog`:
+    /// - Restores real `rec.createdAt` timestamps so older shares never appear under Today as "Just now".
+    /// - Deduplicates concurrent/repeat sync rows and legacy pre-`shareId` cached duplicates.
+    /// - Updates sender attribution ("Someone shared..." -> "Name (@handle) shared...").
+    /// - Only inserts notifications for `newlyReceivedIds` (preserving "Clear all" / manual deletes).
+    static func reconcilingShareNotifications(
+        shares: [SharedRecipeRecord],
+        newlyReceivedIds: Set<String>,
+        in existing: [CircleNotificationItem],
+        recipientId: String?,
+        titleForRecipe: (String) -> String?,
+        now: Date = Date()
+    ) -> [CircleNotificationItem] {
+        let canonicalShares = dedupedShares(shares).filter { rec in
+            guard let recipientId, !recipientId.isEmpty else { return true }
+            return rec.toUserId == recipientId || rec.toUserId == "me"
+        }
+        let shareById: [String: SharedRecipeRecord] = Dictionary(
+            canonicalShares.map { ($0.id.lowercased(), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let incomingNewLower = Set(newlyReceivedIds.map { $0.lowercased() })
+
+        func formattedMessage(for rec: SharedRecipeRecord) -> String {
+            let title = rec.recipeTitle ?? titleForRecipe(rec.recipeId) ?? "a recipe"
+            if let sender = rec.senderDisplay {
+                return "\(sender) shared '\(title)' with you"
+            }
+            return "Someone shared '\(title)' with you"
+        }
+
+        var others: [CircleNotificationItem] = []
+        var shareByKey: [String: CircleNotificationItem] = [:]
+        var unmatchedLegacy: [CircleNotificationItem] = []
+
+        for var item in existing {
+            guard isShareReceivedRow(item) else {
+                others.append(item)
+                continue
+            }
+            let matchedRecord: SharedRecipeRecord? = {
+                if let sid = item.shareId?.lowercased(), let exact = shareById[sid] {
+                    return exact
+                }
+                if let rid = item.recipeId {
+                    return canonicalShares.first {
+                        $0.recipeId == rid && !incomingNewLower.contains($0.id.lowercased())
+                    } ?? canonicalShares.first { $0.recipeId == rid }
+                }
+                return nil
+            }()
+
+            if let rec = matchedRecord {
+                let key = rec.id.lowercased()
+                item.kind = shareReceivedKind
+                item.shareId = rec.id
+                item.recipeId = rec.recipeId
+                item.title = "Recipe shared with you"
+                item.message = formattedMessage(for: rec)
+                item.createdAt = rec.createdAt
+                item.timeAgo = timeLabel(for: rec.createdAt, now: now)
+                if let prev = shareByKey[key] {
+                    item.isRead = prev.isRead || item.isRead
+                }
+                shareByKey[key] = item
+            } else {
+                unmatchedLegacy.append(item)
+            }
+        }
+
+        for rec in canonicalShares {
+            let key = rec.id.lowercased()
+            guard incomingNewLower.contains(key), shareByKey[key] == nil else { continue }
+            var notif = CircleNotificationItem(
+                title: "Recipe shared with you",
+                message: formattedMessage(for: rec),
+                timeAgo: timeLabel(for: rec.createdAt, now: now),
+                symbol: "tray.and.arrow.down.fill",
+                isRead: false,
+                recipeId: rec.recipeId,
+                createdAt: rec.createdAt
+            )
+            notif.kind = shareReceivedKind
+            notif.shareId = rec.id
+            shareByKey[key] = notif
+        }
+
+        let combined = others + Array(shareByKey.values) + unmatchedLegacy
+        return combined.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
     }
 
     // MARK: Bell dot

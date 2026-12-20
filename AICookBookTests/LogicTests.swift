@@ -2058,6 +2058,110 @@ final class ActivityFeedTests: XCTestCase {
         XCTAssertNotEqual(ActivityFeed.timeLabel(item, now: t0.addingTimeInterval(3 * 3600)), "Just now",
                           "a row from hours ago must not keep saying Just now")
     }
+
+    func testShareNotificationsUseRealTimestampsAndDeduplicateBurstsAndLegacyCache() {
+        let now = Date(timeIntervalSince1970: 1_766_250_000)
+        let todayShare = now.addingTimeInterval(-30 * 60)              // 30 min ago
+        let weekOldShare = now.addingTimeInterval(-7 * 24 * 3600)       // 7 days ago
+        let monthOldShare = now.addingTimeInterval(-54 * 24 * 3600)     // ~2 months ago
+
+        let gyoza = SharedRecipeRecord(
+            id: "fd0b7cdb-0828-4df6-91a6-ca72b6a97eef",
+            recipeId: "recipe-crispy-gyoza",
+            fromUserId: "aditya-id",
+            toUserId: "shreyasi-id",
+            createdAt: todayShare,
+            channel: "in-app",
+            recipeTitle: "Crispy Lace-Skirt Vegetable Gyoza",
+            fromName: "Aditya Gupta",
+            fromUsername: "@adityagupta2646"
+        )
+        let rasam = SharedRecipeRecord(
+            id: "0064fc90-edb7-4ca3-a3c0-34f656310628",
+            recipeId: "recipe-rasam",
+            fromUserId: "aditya-id",
+            toUserId: "shreyasi-id",
+            createdAt: weekOldShare,
+            channel: "in-app",
+            recipeTitle: "Traditional Rasam",
+            fromName: "Aditya Gupta",
+            fromUsername: "@adityagupta2646"
+        )
+        let wrapLatest = SharedRecipeRecord(
+            id: "ad9d179b-deb9-4ef1-87f1-92d753b0d366",
+            recipeId: "recipe-spicy-paneer-wrap",
+            fromUserId: "aditya-id",
+            toUserId: "shreyasi-id",
+            createdAt: monthOldShare,
+            channel: "in-app",
+            recipeTitle: "Spicy Paneer Tikka Wrap",
+            fromName: "Aditya Gupta",
+            fromUsername: "@adityagupta2646"
+        )
+        // Accidental double-tap 0.7s earlier for the exact same wrap & sender/recipient
+        let wrapBurstDup = SharedRecipeRecord(
+            id: "53b0e9b2-1ae9-4991-aa8e-5542d2a2962f",
+            recipeId: "recipe-spicy-paneer-wrap",
+            fromUserId: "aditya-id",
+            toUserId: "shreyasi-id",
+            createdAt: monthOldShare.addingTimeInterval(-0.7),
+            channel: "in-app",
+            recipeTitle: "Spicy Paneer Tikka Wrap",
+            fromName: "Aditya Gupta",
+            fromUsername: "@adityagupta2646"
+        )
+
+        // Simulate a buggy legacy cache with duplicate rows stamped as "Just now"
+        let staleDuplicate1 = CircleNotificationItem(
+            title: "Recipe shared with you",
+            message: "Someone shared 'Spicy Paneer Tikka Wrap' with you",
+            timeAgo: "Just now",
+            symbol: "tray.and.arrow.down.fill",
+            isRead: true,
+            recipeId: "recipe-spicy-paneer-wrap",
+            createdAt: now
+        )
+        let staleDuplicate2 = CircleNotificationItem(
+            title: "Recipe shared with you",
+            message: "Someone shared 'Spicy Paneer Tikka Wrap' with you",
+            timeAgo: "Just now",
+            symbol: "tray.and.arrow.down.fill",
+            isRead: false,
+            recipeId: "recipe-spicy-paneer-wrap",
+            createdAt: now
+        )
+
+        let merged = ActivityFeed.reconcilingShareNotifications(
+            shares: [gyoza, rasam, wrapLatest, wrapBurstDup],
+            newlyReceivedIds: [gyoza.id, rasam.id],
+            in: [staleDuplicate1, staleDuplicate2],
+            recipientId: "shreyasi-id",
+            titleForRecipe: { _ in nil },
+            now: now
+        )
+
+        XCTAssertEqual(merged.count, 3, "4 DB rows (with 1 burst duplicate) + 2 stale rows must collapse to 3")
+        XCTAssertEqual(merged.map(\.recipeId), ["recipe-crispy-gyoza", "recipe-rasam", "recipe-spicy-paneer-wrap"],
+                       "newest share must sit at the top")
+        XCTAssertEqual(merged[0].createdAt, todayShare)
+        XCTAssertEqual(merged[1].createdAt, weekOldShare)
+        XCTAssertEqual(merged[2].createdAt, monthOldShare)
+        XCTAssertNotEqual(merged[1].timeAgo, "Just now")
+        XCTAssertNotEqual(merged[2].timeAgo, "Just now")
+        XCTAssertTrue(merged[2].isRead, "read flag preserved when collapsing duplicates")
+        XCTAssertTrue(merged[2].message.contains("Aditya Gupta (@adityagupta2646)"))
+
+        // Re-running with no newlyReceivedIds must not duplicate or revive cleared notifications
+        let resynced = ActivityFeed.reconcilingShareNotifications(
+            shares: [gyoza, rasam, wrapLatest, wrapBurstDup],
+            newlyReceivedIds: [],
+            in: [],
+            recipientId: "shreyasi-id",
+            titleForRecipe: { _ in nil },
+            now: now
+        )
+        XCTAssertTrue(resynced.isEmpty, "Clear all stays cleared when no new shares arrived")
+    }
 }
 
 final class CircleInviteTests: XCTestCase {
