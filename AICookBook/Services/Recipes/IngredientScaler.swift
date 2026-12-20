@@ -71,11 +71,19 @@ enum IngredientScaler {
             }
         }
 
+        // A size, not an amount: "1-inch piece ginger" stays a 1-inch piece.
+        if matchRegex(pattern: #"^\d+(?:\.\d+)?\s*-?\s*(?:inch(?:es)?|in\b|cm\b|")"#, in: result) != nil {
+            return scaleParenthetical(result, ratio: ratio)
+        }
+
         // 4. Check for standard leading decimal or integer: e.g. "2 large chicken breasts", "1.5 lbs", "1 tbsp"
         if let numMatch = matchRegex(pattern: #"^(\d+(?:\.\d+)?)\b"#, in: result) {
             if let val = Double(numMatch[1]) {
                 let scaledVal = val * ratio
-                let formatted = formatQuantity(scaledVal)
+                // Whole things (tomatoes, cashews, garlic cloves) come in whole numbers;
+                // measured amounts (cups, tsp, lbs) keep their fractions.
+                let measured = matchRegex(pattern: Self.measuredPattern, in: result) != nil
+                let formatted = measured ? formatQuantity(scaledVal) : "\(max(1, Int(scaledVal.rounded())))"
                 result = replaceFirst(pattern: #"^(\d+(?:\.\d+)?)\b"#, in: result, with: formatted)
                 return scaleParenthetical(result, ratio: ratio)
             }
@@ -83,6 +91,10 @@ enum IngredientScaler {
 
         return scaleParenthetical(result, ratio: ratio)
     }
+
+    /// A leading number followed by a unit of measure (not a count of whole things).
+    private static let measuredPattern =
+        #"^\d+(?:\.\d+)?\s*(?:cups?|tbsps?|tbs|tsps?|tablespoons?|teaspoons?|ml|l|litres?|liters?|g|grams?|kg|oz|ounces?|lbs?|pounds?|pinch(?:es)?|dash(?:es)?|handfuls?|sprigs?|bunch(?:es)?|sticks?|quarts?|pints?)\b"#
 
     /// Scales parenthetical gram/ml amounts like "(approx. 450g)" or "(400g)" or "(180g each)"
     private static func scaleParenthetical(_ text: String, ratio: Double) -> String {

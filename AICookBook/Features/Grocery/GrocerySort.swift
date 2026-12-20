@@ -95,6 +95,33 @@ enum GrocerySort {
         item.recipeName ?? handAddedLabel
     }
 
+    /// A dish title short enough for a chip or a list header: "Restaurant Style Paneer Butter
+    /// Masala (Easy)" -> "Paneer Butter Masala". Drops marketing words, bracketed notes and
+    /// "| subtitle" tails; keeps the original if nothing would be left. Display only: the full
+    /// name stays the key for filtering and finishing a dish.
+    static func shortDishName(_ name: String) -> String {
+        var text = name
+        // Bracketed notes and subtitles: "(Easy)", "[Video]", "Dal | Lentil Curry", "Pasta - 10 Min"
+        text = text.replacingOccurrences(of: #"\s*[\(\[][^\)\]]*[\)\]]"#, with: "", options: .regularExpression)
+        for separator in [" | ", " – ", " — ", " - ", ": "] {
+            if let range = text.range(of: separator) { text = String(text[..<range.lowerBound]) }
+        }
+        let filler: Set<String> = [
+            "restaurant", "restaurant-style", "style", "styled", "dhaba", "dhaba-style", "hotel",
+            "homemade", "home-made", "homestyle", "home-style", "easy", "quick", "simple", "best",
+            "ultimate", "authentic", "perfect", "classic", "delicious", "tasty", "yummy", "super",
+            "recipe", "the", "minute", "minutes", "min", "mins",
+        ]
+        let words = text.split(separator: " ").map(String.init).filter { word in
+            let bare = word.lowercased().trimmingCharacters(in: .punctuationCharacters)
+            if filler.contains(bare) { return false }
+            if bare.range(of: #"^\d+(-?min(ute)?s?)?$"#, options: .regularExpression) != nil { return false }   // "10", "10-minute"
+            return true
+        }
+        let short = words.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return short.isEmpty ? name : short
+    }
+
     /// Finishing All clears the list. Finishing one dish drops only that dish.
     static func removingFinished(_ items: [GroceryItem], dish: String?) -> [GroceryItem] {
         guard let dish else { return [] }

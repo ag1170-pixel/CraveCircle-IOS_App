@@ -52,6 +52,27 @@ final class IngredientScalerTests: XCTestCase {
         // 240ml doubled → 480ml
         XCTAssertTrue(IngredientScaler.scale(text: "240ml milk", from: 2, to: 4).contains("480"))
     }
+
+    func testWholeThingsStayWhole() {
+        XCTAssertEqual(IngredientScaler.scale(text: "5", from: 4, to: 5), "6")
+        XCTAssertEqual(IngredientScaler.scale(text: "18 whole cashews", from: 4, to: 5), "23 whole cashews")
+        XCTAssertEqual(IngredientScaler.scale(text: "1 onion", from: 4, to: 1), "1 onion")
+    }
+
+    func testMeasuredAmountsKeepFractions() {
+        XCTAssertEqual(IngredientScaler.scale(text: "1 tbsp oil", from: 4, to: 5), "1 1/4 tbsp oil")
+        XCTAssertEqual(IngredientScaler.scale(text: "2 cups", from: 4, to: 5), "2 1/2 cups")
+    }
+
+    func testSizeIsNotAnAmount() {
+        XCTAssertEqual(IngredientScaler.scale(text: "1-inch piece ginger", from: 4, to: 5), "1-inch piece ginger")
+        XCTAssertEqual(IngredientScaler.scale(text: "2 inch cinnamon", from: 2, to: 6), "2 inch cinnamon")
+    }
+
+    func testGroceryLineScalesTheAmountSide() {
+        XCTAssertEqual(IngredientListFormat.scaledLine("Ripe plum tomatoes — 5", from: 4, to: 5),
+                       "Ripe plum tomatoes — 6")
+    }
 }
 
 // MARK: - Direction output hygiene
@@ -142,6 +163,26 @@ final class GrocerySortTests: XCTestCase {
         XCTAssertEqual(GrocerySort.removingFinished(items, dish: "Wrap").map(\.id), ["2", "3"])
         XCTAssertTrue(GrocerySort.removingFinished(items, dish: nil).isEmpty)
         XCTAssertEqual(GrocerySort.removingFinished(items, dish: GrocerySort.handAddedLabel).map(\.id), ["1", "2"])
+    }
+
+    func testPantryStaplesAreAskedAbout() {
+        for core in ["salt", "mustard oil", "red chilli powder", "jeera", "ghee"] {
+            XCTAssertTrue(PantryStaples.isStaple(core), core)
+        }
+        for core in ["paneer", "sugar snap peas", "unsalted butter", "boiled potato", "tomato"] {
+            XCTAssertFalse(PantryStaples.isStaple(core), core)
+        }
+    }
+
+    func testDishNameAddsItsMissingFood() {
+        let masala = ["salt", "tomato", "garlic", "ginger", "ghee", "cumin", "onion"]
+        XCTAssertEqual(DishFoods.missing(title: "Bhandare wale Rajma Chawal", ingredients: masala), ["rajma", "rice"])
+        XCTAssertEqual(DishFoods.missing(title: "Rajma Chawal", ingredients: ["1 cup kidney beans", "2 cups basmati rice"]), [])
+        XCTAssertEqual(DishFoods.missing(title: "Egg Fried Rice", ingredients: ["2 eggs", "soy sauce"]), ["rice"])
+        XCTAssertEqual(DishFoods.missing(title: "Dal Makhani", ingredients: ["butter", "cream"]), ["whole urad dal"])
+        XCTAssertEqual(DishFoods.missing(title: "Vietnamese Rice Paper Rolls", ingredients: ["carrot"]), [])
+        XCTAssertEqual(DishFoods.missing(title: "Eggless Chocolate Cake", ingredients: ["flour"]), [])
+        XCTAssertEqual(DishFoods.missing(title: "Chocolate Lava Cake", ingredients: ["flour"]), [])
     }
 }
 
@@ -1851,6 +1892,63 @@ final class OwnerCallsTests: XCTestCase {
         XCTAssertTrue(recipe.staysOnThisPhone, "a video picked outside Studio may be someone else's reel")
         recipe.sourceUrl = Recipe.videoImportSource(reelLink: "https://www.instagram.com/reel/abc", studioUpload: true, id: "r1")
         XCTAssertTrue(recipe.staysOnThisPhone, "a link is never a Studio upload")
+    }
+}
+
+final class ShortDishNameTests: XCTestCase {
+    func testMarketingWordsAreDropped() {
+        XCTAssertEqual(GrocerySort.shortDishName("Restaurant Paneer Butter Masala"), "Paneer Butter Masala")
+        XCTAssertEqual(GrocerySort.shortDishName("Restaurant Style Paneer Butter Masala"), "Paneer Butter Masala")
+        XCTAssertEqual(GrocerySort.shortDishName("Easy Homemade Dal Tadka"), "Dal Tadka")
+        XCTAssertEqual(GrocerySort.shortDishName("10-Minute Garlic Noodles"), "Garlic Noodles")
+    }
+
+    func testNotesAndSubtitlesAreDropped() {
+        XCTAssertEqual(GrocerySort.shortDishName("Chole (Punjabi Style)"), "Chole")
+        XCTAssertEqual(GrocerySort.shortDishName("Rajma | Kidney Bean Curry"), "Rajma")
+        XCTAssertEqual(GrocerySort.shortDishName("Masala Dosa - The Best Recipe"), "Masala Dosa")
+    }
+
+    func testRealNamesAreKept() {
+        XCTAssertEqual(GrocerySort.shortDishName("Toasted Sesame Noodles"), "Toasted Sesame Noodles")
+        XCTAssertEqual(GrocerySort.shortDishName("Added by you"), "Added by you")
+        XCTAssertEqual(GrocerySort.shortDishName("Easy Recipe"), "Easy Recipe")
+    }
+}
+
+@MainActor
+final class GroceryServingsTests: XCTestCase {
+    private let recipe = makeRecipe(id: "gs1", title: "Tzatziki Dip",
+                                    ingredients: ["200g sour cream", "2 cloves garlic"])
+
+    func testNotOnListHasNoServings() {
+        let env = AppEnvironment()
+        env.finishGrocery(dish: nil)
+        XCTAssertNil(env.groceryServings(for: recipe))
+    }
+
+    func testAddingRemembersServings() {
+        let env = AppEnvironment()
+        env.finishGrocery(dish: nil)
+        env.addSpecificIngredientsToGrocery(recipe: recipe, items: recipe.ingredients.flatMap(\.items), servings: 4)
+        XCTAssertEqual(env.groceryServings(for: recipe), 4)
+    }
+
+    func testChangingServingsRescalesInPlaceAndKeepsTicks() {
+        let env = AppEnvironment()
+        env.finishGrocery(dish: nil)
+        env.addSpecificIngredientsToGrocery(recipe: recipe, items: recipe.ingredients.flatMap(\.items), servings: 2)
+        let ticked = env.groceryItems.first { $0.ingredientName.contains("garlic") }!
+        env.toggleGroceryItemLocal(id: ticked.id)
+
+        env.setGroceryServings(recipe: recipe, to: 6)
+
+        XCTAssertEqual(env.groceryItems.count, 2, "never doubled")
+        XCTAssertEqual(env.groceryServings(for: recipe), 6)
+        XCTAssertTrue(env.groceryItems.contains { $0.ingredientName.contains("600") })
+        let garlic = env.groceryItems.first { $0.id == ticked.id }
+        XCTAssertEqual(garlic?.checked, true, "ticks survive a servings change")
+        XCTAssertTrue(garlic?.ingredientName.contains("6") == true)
     }
 }
 

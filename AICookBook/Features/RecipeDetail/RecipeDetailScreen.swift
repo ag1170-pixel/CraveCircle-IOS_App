@@ -65,7 +65,9 @@ struct RecipeDetailScreen: View {
     @AppStorage(LanguagePrefs.key) private var preferredLang = LanguagePrefs.default.rawValue
     @AppStorage(IndianIngredientNames.key) private var indianNames = false   // redraws when Profile switch changes
     @State private var showGroceryBanner = false
-    @State private var addedGroceryCount = 0
+    @State private var groceryBannerText = ""
+    @State private var bannerUndo: (() -> Void)? = nil
+    @State private var bannerToken = UUID()
     @State private var showHeartBurst = false
     @State private var heartBurstScale: CGFloat = 0.2
     @State private var heartBurstOpacity: Double = 0.0
@@ -137,6 +139,18 @@ struct RecipeDetailScreen: View {
         // Like, Share and More sit in the navigation bar beside Back. Drawn as a floating overlay
         // they were under the transparent bar, which took every tap.
         .toolbar { topControls }
+        .onChange(of: environment.groceryServings(for: recipe), initial: true) { _, onList in
+            if let onList, onList != servings { servings = onList }
+        }
+        .onChange(of: servings) { _, new in
+            guard let onList = environment.groceryServings(for: recipe), onList != new else { return }
+            environment.setGroceryServings(recipe: recipe, to: new)
+            let dish = GrocerySort.shortDishName(recipe.title)
+            showBanner("Your list now cooks \(dish) for \(new)", undo: {
+                environment.setGroceryServings(recipe: recipe, to: onList)
+                servings = onList
+            })
+        }
         .task(id: recipe.id) {
             environment.refreshAuthoritativeNutrition(for: recipe)
             await environment.refreshLikeCount(for: recipe.id)
@@ -192,9 +206,19 @@ struct RecipeDetailScreen: View {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(Color.green)
-                    Text("Added \(addedGroceryCount) items to Grocery List!")
+                    Text(groceryBannerText)
                         .font(AppFont.body(14, weight: .semibold))
                         .foregroundStyle(AppTheme.textPrimary)
+                    if let undo = bannerUndo {
+                        Button("Undo") {
+                            Haptics.tap()
+                            bannerUndo = nil
+                            withAnimation { showGroceryBanner = false }
+                            undo()
+                        }
+                        .font(AppFont.body(14, weight: .bold))
+                        .foregroundStyle(AppTheme.brand)
+                    }
                 }
                 .padding(.horizontal, AppSpacing.md)
                 .padding(.vertical, 12)
@@ -332,11 +356,10 @@ struct RecipeDetailScreen: View {
                 recipe: recipe,
                 initialServings: servings,
                 onAdded: { count in
-                    addedGroceryCount = count
-                    withAnimation { showGroceryBanner = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                        withAnimation { showGroceryBanner = false }
-                    }
+                    showBanner("Added \(count) items to Grocery List!")
+                },
+                onUpdated: { people in
+                    showBanner("Updated to \(people) \(people == 1 ? "serving" : "servings") on your list")
                 }
             )
             .environment(environment)
@@ -652,6 +675,19 @@ struct RecipeDetailScreen: View {
                 }
                 .buttonStyle(PressableStyle())
             }
+        }
+    }
+
+    private func showBanner(_ text: String, undo: (() -> Void)? = nil) {
+        groceryBannerText = text
+        bannerUndo = undo
+        let token = UUID()
+        bannerToken = token
+        withAnimation { showGroceryBanner = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (undo == nil ? 2.5 : 8)) {
+            guard bannerToken == token else { return }
+            bannerUndo = nil
+            withAnimation { showGroceryBanner = false }
         }
     }
 

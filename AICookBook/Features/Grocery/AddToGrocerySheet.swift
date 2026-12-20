@@ -31,6 +31,8 @@ struct AddToGrocerySheet: View {
     let recipe: Recipe
     let initialServings: Int
     var onAdded: ((Int) -> Void)? = nil
+    /// The recipe was already on the list and its servings changed (new servings).
+    var onUpdated: ((Int) -> Void)? = nil
 
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
@@ -55,12 +57,18 @@ struct AddToGrocerySheet: View {
         return entries
     }
 
-    init(recipe: Recipe, initialServings: Int = 2, onAdded: ((Int) -> Void)? = nil) {
+    init(recipe: Recipe, initialServings: Int = 2, onAdded: ((Int) -> Void)? = nil,
+         onUpdated: ((Int) -> Void)? = nil) {
         self.recipe = recipe
         self.initialServings = initialServings
         self.onAdded = onAdded
+        self.onUpdated = onUpdated
         self._groceryServings = State(initialValue: max(1, initialServings))
     }
+
+    /// Servings the recipe is already on the grocery list for; nil when it isn't there yet.
+    /// Then the sheet only changes servings: the same recipe is never added twice.
+    @State private var listServings: Int?
 
     private var allSelected: Bool {
         !allIngredientEntries.isEmpty && selectedKeys.count == allIngredientEntries.count
@@ -70,9 +78,14 @@ struct AddToGrocerySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: AppSpacing.lg) {
-                    portionsSelectorCard
-                    selectionHeader
-                    ingredientsChecklistCard
+                    if let listServings {
+                        alreadyOnListCard(listServings)
+                        portionsSelectorCard
+                    } else {
+                        portionsSelectorCard
+                        selectionHeader
+                        ingredientsChecklistCard
+                    }
                 }
                 .padding(.horizontal, AppSpacing.md)
                 .padding(.top, AppSpacing.sm)
@@ -100,6 +113,7 @@ struct AddToGrocerySheet: View {
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
+                    if listServings == nil {
                     Button {
                         Haptics.tap()
                         withAnimation(reduceMotion ? .none : AppMotion.snappy) {
@@ -118,12 +132,17 @@ struct AddToGrocerySheet: View {
                             .background(AppTheme.brand.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(PressableStyle())
+                    }
                 }
             }
             .overlay(alignment: .bottom) {
                 bottomBar
             }
             .onAppear {
+                if let onList = environment.groceryServings(for: recipe) {
+                    listServings = onList
+                    groceryServings = onList
+                }
                 if selectedKeys.isEmpty {
                     selectedKeys = Set(allIngredientEntries.map(\.key))
                 }
@@ -284,28 +303,49 @@ struct AddToGrocerySheet: View {
             Divider()
                 .background(AppTheme.hairline)
 
-            Button {
-                addSelectedToGrocery()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "basket.fill")
-                        .font(.system(size: 16, weight: .bold))
-                    Text(selectedKeys.isEmpty
-                         ? "Select Ingredients to Add"
-                         : "Add \(selectedKeys.count) \(selectedKeys.count == 1 ? "Item" : "Items") to Grocery List")
-                        .font(AppFont.body(16, weight: .bold))
+            if let listServings {
+                let unchanged = groceryServings == listServings
+                Button {
+                    updateServings()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: unchanged ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath")
+                            .font(.system(size: 16, weight: .bold))
+                        Text(unchanged ? "Already on your list"
+                             : "Update to \(groceryServings) \(groceryServings == 1 ? "Serving" : "Servings")")
+                            .font(AppFont.body(16, weight: .bold))
+                    }
+                    .foregroundStyle(AppTheme.onBrand)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(unchanged ? Color.gray.opacity(0.35) : AppTheme.brand, in: Capsule())
                 }
-                .foregroundStyle(AppTheme.onBrand)
-                .padding(.vertical, 14)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(
-                    selectedKeys.isEmpty ? Color.gray.opacity(0.35) : AppTheme.brand,
-                    in: Capsule()
-                )
-                .shadow(color: selectedKeys.isEmpty ? .clear : .black.opacity(0.12), radius: 6, y: 2)
+                .buttonStyle(PressableStyle())
+                .disabled(unchanged)
+            } else {
+                Button {
+                    addSelectedToGrocery()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "basket.fill")
+                            .font(.system(size: 16, weight: .bold))
+                        Text(selectedKeys.isEmpty
+                             ? "Select Ingredients to Add"
+                             : "Add \(selectedKeys.count) \(selectedKeys.count == 1 ? "Item" : "Items") to Grocery List")
+                            .font(AppFont.body(16, weight: .bold))
+                    }
+                    .foregroundStyle(AppTheme.onBrand)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(
+                        selectedKeys.isEmpty ? Color.gray.opacity(0.35) : AppTheme.brand,
+                        in: Capsule()
+                    )
+                    .shadow(color: selectedKeys.isEmpty ? .clear : .black.opacity(0.12), radius: 6, y: 2)
+                }
+                .buttonStyle(PressableStyle())
+                .disabled(selectedKeys.isEmpty)
             }
-            .buttonStyle(PressableStyle())
-            .disabled(selectedKeys.isEmpty)
 
             Button {
                 dismiss()
@@ -332,6 +372,37 @@ struct AddToGrocerySheet: View {
         return environment.groceryItems.contains {
             $0.recipeName == recipe.title && GrocerySort.coreName($0.ingredientName) == core
         }
+    }
+
+    private func updateServings() {
+        environment.setGroceryServings(recipe: recipe, to: groceryServings)
+        Haptics.success()
+        onUpdated?(groceryServings)
+        dismiss()
+    }
+
+    private func alreadyOnListCard(_ servings: Int) -> some View {
+        HStack(alignment: .top, spacing: AppSpacing.sm) {
+            Image(systemName: "basket.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(AppTheme.brand)
+                .frame(width: 36, height: 36)
+                .background(AppTheme.brand.opacity(0.14), in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Already on your grocery list")
+                    .font(AppFont.body(16, weight: .bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                Text("Added for \(servings) \(servings == 1 ? "serving" : "servings"). Change the servings below and we'll update the amounts.")
+                    .font(AppFont.body(13))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(AppSpacing.md)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+            .stroke(AppTheme.brand.opacity(0.5), lineWidth: 1))
     }
 
     private func addSelectedToGrocery() {

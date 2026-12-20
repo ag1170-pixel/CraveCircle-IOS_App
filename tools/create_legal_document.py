@@ -205,6 +205,7 @@ def build_document():
     entries = [
         ("Microphone and speech", "Optional voice controls and supported on-device transcription are processed on device. CraveCircle does not create a voice recording library."),
         ("Photo library", "Used only for cooking media or a recipe photo you choose. A chosen recipe cover stays with that recipe; a processing-only video is not saved as a library item."),
+        ("Contacts", "Optional. Used only on the Friends screen to find people already on CraveCircle. Names are matched on your phone; your contacts are not uploaded or stored by CraveCircle."),
     ]
     for index, (feature, handling) in enumerate(entries):
         cells = permission_table.add_row().cells

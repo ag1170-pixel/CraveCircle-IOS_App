@@ -36,6 +36,8 @@ struct GroceryScreen: View {
     @State private var listHeight: CGFloat = 0
     /// Set when Finish is tapped; holds the dish (or nil for the whole list) waiting on a yes.
     @State private var finishConfirm: FinishTarget? = nil
+    @State private var homeOffer: GroceryItem? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct FinishTarget: Identifiable {
         let dish: String?
@@ -46,8 +48,8 @@ struct GroceryScreen: View {
 
     private var sortMode: GrocerySortMode { GrocerySortMode(rawValue: sortModeRaw) ?? .recipe }
 
-    // Swiggy-style rotating terms — only the quoted word cycles ("Add 'milk'").
-    static let addHints = ["milk", "eggs", "bananas", "coffee", "paneer"]
+    // Rotating terms — only the quoted word cycles ("Add 'milk'").
+    static let addHints = ["milk", "curd", "bread", "eggs", "onions", "tomatoes", "bananas", "atta"]
 
     private var groups: [(dish: String, items: [GroceryItem])] { GrocerySort.groupedByDish(environment.groceryItems) }
     private var visibleGroups: [(dish: String, items: [GroceryItem])] {
@@ -81,6 +83,7 @@ struct GroceryScreen: View {
                     } else {
                         sortBar
                         if groups.count > 1 { dishFilter }   // filter by recipe in BOTH modes
+                        if !servingsTargets.isEmpty { servingsCard }
                         checklist
                     }
                     addRow
@@ -92,6 +95,9 @@ struct GroceryScreen: View {
             .doodleScreenBackground()   // static wallpaper behind text/gaps; item boxes stay opaque
             .overlayPreferenceValue(GRowKey.self) { rows in
                 GroceryCat(rows: rows, catHeld: $catHeld)   // fishes the list; draggable like the Home cat
+            }
+            .overlay(alignment: .bottom) {
+                if let item = homeOffer { homeOfferPill(item) }
             }
             .scrollIndicators(.hidden)
             .scrollDisabled(catHeld)          // don't let the page scroll (and cancel the drag) while held
@@ -130,6 +136,7 @@ struct GroceryScreen: View {
             }
             .pickerStyle(.menu)
             .tint(AppTheme.textSecondary)
+            .fixedSize()
             .accessibilityLabel("Sort list")
             Spacer(minLength: 8)
             Button {
@@ -269,15 +276,19 @@ struct GroceryScreen: View {
             Haptics.select()
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { tap() }
         } label: {
-            Text(title)
+            Text(title == "All" ? title : GrocerySort.shortDishName(title))
                 .font(AppFont.body(14, weight: .semibold))
                 .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 190)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(active ? AppTheme.onAccent : AppTheme.textPrimary)
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .background(active ? AppTheme.accent : AppTheme.surface, in: Capsule())
                 .overlay(Capsule().stroke(active ? Color.clear : AppTheme.hairline, lineWidth: 1))
         }
         .buttonStyle(PressableStyle())
+        .accessibilityLabel(title)
     }
 
     // MARK: Checklist (inset grouped — recipe groups or aisle groups)
@@ -326,8 +337,10 @@ struct GroceryScreen: View {
             }
         } header: {
             HStack {
-                Label(title, systemImage: icon)
-                Spacer()
+                Label(GrocerySort.shortDishName(title), systemImage: icon)
+                    .lineLimit(1)
+                    .accessibilityLabel(title)
+                Spacer(minLength: 8)
                 Text("\(items.filter(\.checked).count)/\(items.count)")
             }
         }
@@ -344,10 +357,13 @@ struct GroceryScreen: View {
                                         : AttributedString(IndianIngredientNames.shown(parts.name).capitalizedFirst),
             subtitle: subtitle,
             trailing: parts.nameDashAmount ? nil : parts.amount,
+            badge: environment.isAlwaysAtHome(item) ? "At home" : nil,
+            badgeIcon: "house",
             checked: item.checked
         ) {
             toggle(item)
         }
+        .contextMenu { alwaysAtHomeButton(item) }
         .listRowBackground(AppTheme.surface)
         .readChecklistHeight($listHeight)
         .reportsGroceryRow(id: item.id, done: item.checked)
@@ -364,14 +380,179 @@ struct GroceryScreen: View {
             title: AttributedString(IndianIngredientNames.shown(parts.name).capitalizedFirst),
             subtitle: AttributedString(recipes.joined(separator: " · ")),
             trailing: amount,
-            badge: recipes.count > 1 ? "\(recipes.count) recipes" : nil,
+            badge: recipes.count > 1 ? "\(recipes.count) recipes" : (environment.isAlwaysAtHome(first) ? "At home" : nil),
+            badgeIcon: recipes.count > 1 ? "link" : "house",
             checked: row.checked
         ) {
             toggle(row)
         }
+        .contextMenu { alwaysAtHomeButton(first) }
         .listRowBackground(AppTheme.surface)
         .readChecklistHeight($listHeight)
         .reportsGroceryRow(id: first.id, done: row.checked)
+    }
+
+    // MARK: Servings (cook for N people; amounts follow)
+
+    private func recipe(named dish: String) -> Recipe? {
+        guard dish != GrocerySort.handAddedLabel else { return nil }
+        return environment.recipes.first { $0.title == dish }
+    }
+
+    private var servingsTargets: [Recipe] {
+        if let dish = selectedDish { return recipe(named: dish).map { [$0] } ?? [] }
+        return groups.compactMap { recipe(named: $0.dish) }
+    }
+
+    private func servings(of recipe: Recipe) -> Int {
+        environment.groceryServings(for: recipe) ?? max(1, recipe.servings ?? 2)
+    }
+
+    private var servingsMix: String? {
+        guard sharedServings == nil, servingsTargets.count > 1 else { return nil }
+        return servingsTargets.map { "\(GrocerySort.shortDishName($0.title)) \(servings(of: $0))" }
+            .joined(separator: " · ")
+    }
+
+    private var sharedServings: Int? {
+        let counts = Set(servingsTargets.map(servings(of:)))
+        return counts.count == 1 ? counts.first : nil
+    }
+
+    private func setServings(_ count: Int, for recipes: [Recipe]) {
+        let clamped = max(1, count)
+        Haptics.select()
+        withAnimation(AppMotion.snappy) {
+            for recipe in recipes where servings(of: recipe) != clamped {
+                environment.setGroceryServings(recipe: recipe, to: clamped)
+            }
+        }
+    }
+
+    private var servingsHeadline: String {
+        if let shared = sharedServings {
+            return shared == 1 ? "Cooking for 1 person" : "Cooking for \(shared) people"
+        }
+        return "Cooking for mixed servings"
+    }
+
+    private var servingsMenu: some View {
+        let targets = servingsTargets
+        let shared = sharedServings
+        let options = Array(1...12) + (shared.map { $0 > 12 ? [$0] : [] } ?? [])
+        let scope = targets.count == 1 ? GrocerySort.shortDishName(targets[0].title) : "every dish"
+        return Menu {
+            Section(targets.count == 1 ? "Cooking \(scope) for" : "Cooking every dish for") {
+                Picker("Cooking for", selection: Binding(
+                    get: { shared ?? 0 },
+                    set: { setServings($0, for: targets) })) {
+                    ForEach(options, id: \.self) { n in
+                        Text(n == 1 ? "1 person" : "\(n) people").tag(n)
+                    }
+                }
+                .pickerStyle(.inline)
+            }
+        } label: {
+            VStack(spacing: 0) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text(shared.map(String.init) ?? "Mix")
+                    .font(AppFont.body(shared == nil ? 11 : 15, weight: .bold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(shared ?? 0)))
+            }
+            .foregroundStyle(AppTheme.brand)
+            .frame(width: 40, height: 40)
+            .background(AppTheme.brand.opacity(0.16), in: Circle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel(shared.map { "Cooking for \($0), \(scope)" } ?? "Cooking for, different per dish")
+        .accessibilityHint("Changes amounts on the list")
+    }
+
+    private var servingsCard: some View {
+        HStack(spacing: AppSpacing.sm) {
+            servingsMenu
+            VStack(alignment: .leading, spacing: 2) {
+                Text(servingsHeadline)
+                    .font(AppFont.body(16, weight: .bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .contentTransition(.numericText())
+                if let mix = servingsMix {
+                    Label(mix, systemImage: "person.2.fill")
+                        .font(AppFont.body(12, weight: .semibold))
+                        .foregroundStyle(AppTheme.brand)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, AppSpacing.sm)
+        .padding(.vertical, AppSpacing.sm)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func alwaysAtHomeButton(_ item: GroceryItem) -> some View {
+        let on = environment.isAlwaysAtHome(item)
+        Button {
+            Haptics.select()
+            withAnimation(AppMotion.snappy) { environment.setAlwaysAtHome(item, !on) }
+        } label: {
+            Label(on ? "Not always at home" : "Always at home", systemImage: on ? "house.slash" : "house")
+        }
+    }
+
+    private func offerAlwaysAtHome(_ item: GroceryItem) {
+        guard environment.offersAlwaysAtHome(after: item) else { return }
+        withAnimation(AppMotion.snappy) { homeOffer = item }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(8))
+            if homeOffer?.id == item.id { withAnimation(AppMotion.snappy) { homeOffer = nil } }
+        }
+    }
+
+    private func homeOfferPill(_ item: GroceryItem) -> some View {
+        let name = IndianIngredientNames.shown(IngredientListFormat.displayParts(item.ingredientName).name)
+        return HStack(spacing: AppSpacing.xs) {
+            Image(systemName: "house").font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(AppTheme.textSecondary)
+            Text("Always have \(name) at home?")
+                .font(AppFont.body(14, weight: .medium))
+                .foregroundStyle(AppTheme.textPrimary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Yes") {
+                Haptics.select()
+                withAnimation(AppMotion.snappy) {
+                    environment.setAlwaysAtHome(item, true)
+                    homeOffer = nil
+                }
+            }
+            .font(AppFont.body(14, weight: .semibold))
+            .foregroundStyle(AppTheme.brand)
+            Button {
+                withAnimation(AppMotion.snappy) { homeOffer = nil }
+            } label: {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(AppTheme.textTertiary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Not now")
+        }
+        .padding(.leading, AppSpacing.md)
+        .padding(.trailing, AppSpacing.xs)
+        .padding(.vertical, 6)
+        .background(AppTheme.surface, in: Capsule())
+        .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+        .padding(.horizontal, AppSpacing.md)
+        .padding(.bottom, 96)
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 
     // MARK: Add row
@@ -408,6 +589,7 @@ struct GroceryScreen: View {
             environment.toggleGroceryItemLocal(id: item.id)
         }
         Task { await environment.toggleGroceryItem(id: item.id, checked: !item.checked) }
+        if !item.checked { offerAlwaysAtHome(item) }
     }
 
     private func toggle(_ row: GrocerySort.MergedRow) {
@@ -420,6 +602,7 @@ struct GroceryScreen: View {
         Task {
             for item in changing { await environment.toggleGroceryItem(id: item.id, checked: target) }
         }
+        if target { offerAlwaysAtHome(row.items[0]) }
     }
 
     private func addItem() {
