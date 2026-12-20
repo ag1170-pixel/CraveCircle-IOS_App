@@ -2249,6 +2249,23 @@ final class SwiggyCartPeekTests: XCTestCase {
         XCTAssertTrue(partial.needsRebuild(for: ["spin-1", "spin-2"]))
         XCTAssertFalse(partial.needsRebuild(for: ["spin-1"]))
     }
+
+    func test502WithBridgeErrorJsonSurfacesSwiggyReasonInsteadOfOffline() {
+        let json = Data(#"{"error":"update_cart: All items in your cart are currently out of stock."}"#.utf8)
+        let err = SwiggyBridgeClient.classifyError(statusCode: 502, data: json)
+        guard case .server(let msg) = err else {
+            return XCTFail("expected .server when bridge returned JSON error, got \(err)")
+        }
+        XCTAssertTrue(msg.contains("out of stock"))
+    }
+
+    func test502WithoutJsonFallsBackToOffline() {
+        let html = Data("<html><body>502 Bad Gateway</body></html>".utf8)
+        let err = SwiggyBridgeClient.classifyError(statusCode: 502, data: html)
+        guard case .offline = err else {
+            return XCTFail("expected .offline on HTML/empty 502, got \(err)")
+        }
+    }
 }
 
 final class ReelURLValidationTests: XCTestCase {

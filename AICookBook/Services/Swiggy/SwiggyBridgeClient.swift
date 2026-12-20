@@ -276,26 +276,53 @@ enum SwiggyBridgeClient {
                 ? CancellationError() : BridgeError.unreachable
         }
         guard let http = response as? HTTPURLResponse else { throw BridgeError.unreachable }
-        if http.statusCode == 401,
-           (try? JSONDecoder().decode(NotConnectedBody.self, from: data))?.code == "swiggy_not_connected" {
-            await SwiggyAccount.shared.markDisconnected()
-            throw BridgeError.notConnected
-        }
-        if http.statusCode == 409,
-           (try? JSONDecoder().decode(NotConnectedBody.self, from: data))?.code == "no_address" {
-            throw BridgeError.noAddress
-        }
-        // 502/504 and Cloudflare's 520-530 (530 = tunnel not connected): our server is down, not Swiggy.
-        if http.statusCode == 502 || http.statusCode == 504 || (520...530).contains(http.statusCode) {
-            throw BridgeError.offline
-        }
-        if http.statusCode == 503 || http.statusCode == 429 {
-            throw BridgeError.busy(retryAfter: (try? JSONDecoder().decode(BusyBody.self, from: data))?.retryAfter ?? 60)
-        }
         guard http.statusCode == 200 else {
-            let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
-            throw BridgeError.server(message ?? "Swiggy didn't answer (\(http.statusCode)). Try again.")
+            let err = classifyError(statusCode: http.statusCode, data: data)
+            if case .notConnected = err {
+                await SwiggyAccount.shared.markDisconnected()
+            }
+            throw err
         }
         return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    static func classifyError(statusCode: Int, data: Data) -> BridgeError {
+        if statusCode == 401,
+           (try? JSONDecoder().decode(NotConnectedBody.self, from: data))?.code == "swiggy_not_connected" {
+            return .notConnected
+        }
+        if statusCode == 409,
+           (try? JSONDecoder().decode(NotConnectedBody.self, from: data))?.code == "no_address" {
+            return .noAddress
+        }
+        if statusCode == 503 || statusCode == 429 {
+            return .busy(retryAfter: (try? JSONDecoder().decode(BusyBody.self, from: data))?.retryAfter ?? 60)
+        }
+        let bridgeMessage = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // 502/504 and Cloudflare's 520-530 mean our server is down ONLY when the response came from
+        // the gateway/tunnel (empty/HTML), not when bridge.py itself returned a Swiggy JSON error.
+        if statusCode == 502 || statusCode == 504 || (520...530).contains(statusCode) {
+            if let bridgeMessage, !bridgeMessage.isEmpty {
+                return .server(friendlySwiggyMessage(bridgeMessage))
+            }
+            return .offline
+        }
+        if let bridgeMessage, !bridgeMessage.isEmpty {
+            return .server(friendlySwiggyMessage(bridgeMessage))
+        }
+        return .server("Swiggy didn't answer (\(statusCode)). Try again.")
+    }
+
+    private static func friendlySwiggyMessage(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        if lower.contains("all items in your cart are currently out of stock") || lower.contains("out of stock") {
+            return "Instamart says these items are out of stock at your delivery address right now (the store may be closed). Try again later or check your address in Swiggy."
+        }
+        return raw.replacingOccurrences(
+            of: #"^(?:update_cart|get_cart|search_products):\s*"#,
+            with: "",
+            options: .regularExpression
+        )
     }
 }
