@@ -35,6 +35,7 @@ struct ProfileScreen: View {
     @Environment(AppEnvironment.self) private var environment
     @AppStorage(LanguagePrefs.key) private var langCode = LanguagePrefs.default.rawValue
     @AppStorage("last_opened_shared_screen") private var lastOpenedSharedScreen: Double = 0
+    @AppStorage("kitchen_cat_enabled") private var kitchenCatEnabled = true   // the playful chef-cat on Home
 
     @State private var showNotifications = false
     @State private var showAccountSheet = false
@@ -239,6 +240,10 @@ struct ProfileScreen: View {
                 SettingLinkRow(icon: "cart.fill", title: "Grocery & Swiggy", tint: Color(hex: "FC8019")) {
                     GroceryShoppingSettingsScreen()
                 }
+                SettingsDivider()
+                SettingToggleRow(icon: "cat.fill", title: "Kitchen cat",
+                                 subtitle: "The chef cat that peeks over cards on Home",
+                                 tint: Color(hex: "EA5A38"), isOn: $kitchenCatEnabled)
                 SettingsDivider()
                 SettingLinkRow(icon: "iphone", title: "App & storage", tint: .gray) {
                     AppSettingsScreen()
