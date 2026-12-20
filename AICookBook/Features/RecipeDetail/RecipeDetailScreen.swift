@@ -1076,20 +1076,27 @@ struct RecipeDetailScreen: View {
             }
 
             ForEach(Array(recipe.ingredients.enumerated()), id: \.offset) { groupIndex, group in
-                VStack(alignment: .leading, spacing: 0) {
-                    if let name = group.groupName, !name.isEmpty {
-                        Text(name).sectionLabelStyle().padding(.bottom, 6)
-                    }
-                    ForEach(Array(group.items.enumerated()), id: \.offset) { itemIndex, item in
-                        let key = "\(groupIndex):\(itemIndex)"
-                        let shown = IngredientListFormat.scaledLine(item, from: baseServings, to: servings)
-                        VStack(spacing: 0) {
-                            ChecklistRow(title: ingredientLine(shown, size: 17), checkLeading: true, checked: checkedIngredients.contains(key)) {
-                                guard !justDragged else { return }
-                                toggleChecklistItem(&checkedIngredients, key)
-                            }
-                            if itemIndex < group.items.count - 1 {
-                                Rectangle().fill(AppTheme.separator).frame(height: 1)
+                let displayItems = Array(group.items.enumerated()).filter {
+                    IngredientListFormat.isDisplayableIngredient($0.element)
+                }
+                if !displayItems.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let name = group.groupName, !name.isEmpty {
+                            Text(name).sectionLabelStyle().padding(.bottom, 6)
+                        }
+                        ForEach(Array(displayItems.enumerated()), id: \.element.offset) { rowPos, entry in
+                            let itemIndex = entry.offset
+                            let item = entry.element
+                            let key = "\(groupIndex):\(itemIndex)"
+                            let shown = IngredientListFormat.scaledLine(item, from: baseServings, to: servings)
+                            VStack(spacing: 0) {
+                                ChecklistRow(title: ingredientLine(shown, size: 17), checkLeading: true, checked: checkedIngredients.contains(key)) {
+                                    guard !justDragged else { return }
+                                    toggleChecklistItem(&checkedIngredients, key)
+                                }
+                                if rowPos < displayItems.count - 1 {
+                                    Rectangle().fill(AppTheme.separator).frame(height: 1)
+                                }
                             }
                         }
                     }

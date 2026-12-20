@@ -49,8 +49,8 @@ struct AddToGrocerySheet: View {
         var entries: [(key: String, groupName: String?, item: String)] = []
         for (gIdx, group) in recipe.ingredients.enumerated() {
             for (iIdx, item) in group.items.enumerated() {
-                let trimmed = item.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { continue }
+                let trimmed = IngredientListFormat.trimmingInvisible(item)
+                guard IngredientListFormat.isDisplayableIngredient(trimmed) else { continue }
                 entries.append((key: "\(gIdx):\(iIdx)", groupName: group.groupName, item: trimmed))
             }
         }

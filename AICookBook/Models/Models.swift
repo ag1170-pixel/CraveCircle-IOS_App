@@ -399,6 +399,13 @@ struct IngredientGroup: Codable, Hashable {
         self.init(groupName: name, items: items)
     }
 
+    /// Blank row placeholder for the recipe editor forms only; saved/decoded groups strip empty items.
+    static func emptyDraft(groupName: String? = nil) -> IngredientGroup {
+        var group = IngredientGroup(groupName: groupName, items: [])
+        group.items = [""]
+        return group
+    }
+
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(groupName, forKey: .groupName)
@@ -699,12 +706,43 @@ enum IngredientListFormat {
         return out.trimmingCharacters(in: .whitespaces)
     }
 
+    static func trimmingInvisible(_ raw: String) -> String {
+        let withoutInvisible = String(raw.unicodeScalars.filter {
+            $0 != "\u{200B}" && $0 != "\u{200C}" && $0 != "\u{200D}"
+                && $0 != "\u{2060}" && $0 != "\u{FEFF}" && $0 != "\u{00AD}"
+        })
+        return withoutInvisible.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// True when an ingredient string still has visible food or amount text after normalization
+    /// and `cookLine` stripping (rejects "", whitespace, zero-width chars, bullets, and parenthetical-only lines).
+    static func isDisplayableIngredient(_ raw: String) -> Bool {
+        let clean = trimmingInvisible(raw)
+        guard !clean.isEmpty, !isTagDump(clean) else { return false }
+        let stripped = strippingTrailingTagDump(clean).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stripped.isEmpty, !isTagDump(stripped) else { return false }
+        let parts = displayParts(stripped)
+        let visible = trimmingInvisible(parts.name) + trimmingInvisible(parts.amount)
+        return visible.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) }
+    }
+
     static func cleanedItem(_ raw: String) -> String? {
-        let trimmed = tidyText(raw.trimmingCharacters(in: .whitespacesAndNewlines))
-        if trimmed.isEmpty { return raw }
+        let invisibleTrimmed = trimmingInvisible(raw)
+        guard !invisibleTrimmed.isEmpty else { return nil }
+        let withoutBullet = invisibleTrimmed.replacingOccurrences(
+            of: #"^(?:[•*·]|[-–—]+)\s+"#,
+            with: "",
+            options: .regularExpression
+        )
+        let trimmed = tidyText(withoutBullet.trimmingCharacters(in: .whitespacesAndNewlines))
+        if trimmed.isEmpty { return nil }
         if isTagDump(trimmed) { return nil }
         let stripped = strippingTrailingTagDump(trimmed).trimmingCharacters(in: .whitespacesAndNewlines)
         if stripped.isEmpty || isTagDump(stripped) { return nil }
+        let cooked = trimmingInvisible(cookLine(stripped))
+        guard cooked.unicodeScalars.contains(where: { CharacterSet.alphanumerics.contains($0) }) else {
+            return nil
+        }
         return stripped
     }
 
