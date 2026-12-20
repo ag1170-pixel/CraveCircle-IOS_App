@@ -241,16 +241,10 @@ struct LanguageSettingsScreen: View {
 // MARK: - App & storage
 
 struct AppSettingsScreen: View {
-    @AppStorage("kitchen_cat_enabled") private var kitchenCatEnabled = true   // the playful chef-cat on Home
     @State private var cacheCleared = false
 
     var body: some View {
         ProfileMenuPage(title: "App & storage") {
-            SettingsGroup(title: "Look") {
-                SettingToggleRow(icon: "cat.fill", title: "Kitchen cat",
-                                 subtitle: "The chef cat that peeks over cards on Home",
-                                 tint: Color(hex: "EA5A38"), isOn: $kitchenCatEnabled)
-            }
             SettingsGroup(title: "Storage", footer: "Frees saved recipe photos. They download again when you need them.") {
                 Button(action: clearCache) {
                     HStack(spacing: AppSpacing.sm) {
