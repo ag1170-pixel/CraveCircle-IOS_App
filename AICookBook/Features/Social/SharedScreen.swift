@@ -110,9 +110,10 @@ private struct SharedRecordRow: View {
                         .foregroundStyle(AppTheme.textPrimary)
                         .lineLimit(1)
 
-                    Text(subtitleLine)
+                    Text("\(subtitleLine) · \(ActivityFeed.timeLabel(for: record.createdAt))")
                         .font(AppFont.body(13))
                         .foregroundStyle(AppTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 if recipe == nil {

@@ -106,6 +106,7 @@ final class AppEnvironment {
     private(set) var lastImportSavedForLater = false
     @ObservationIgnored private var libraryLanguageTask: Task<Void, Never>?
     @ObservationIgnored private var overlayingLibraryLanguage = false
+    @ObservationIgnored private var shareSyncTask: Task<Void, Never>?
     private(set) var importState: ImportFlowState = .idle {
         didSet {
             reflectImportInLiveActivity()
@@ -381,7 +382,9 @@ final class AppEnvironment {
         studioDraftIds = Set(loadScoped([String].self, "studio_drafts.json", userId: userId) ?? [])
         plannedMeals = loadScoped([PlannedMeal].self, "meal_plan.json", userId: userId) ?? []
         followedCreators = Set(loadScoped([String].self, "followed_creators.json", userId: userId) ?? [])
-        sharedLog = loadScoped([SharedRecipeRecord].self, "shared_log.json", userId: userId) ?? []
+        sharedLog = ActivityFeed.dedupedShares(
+            loadScoped([SharedRecipeRecord].self, "shared_log.json", userId: userId) ?? []
+        )
         unsyncedRecipeIds = Set(loadScoped([String].self, "unsynced_recipes.json", userId: userId) ?? [])
         preferredCuisines = Set(loadScoped([String].self, "preferred_cuisines.json", userId: userId) ?? [])
         avatarImageData = loadScoped(Data.self, "avatar.json", userId: userId)
@@ -1439,19 +1442,20 @@ final class AppEnvironment {
         if let uid = currentUser?.id, isOwner(of: recipe) {
             _ = await supabase.upsertRecipes([LibraryLanguage.uploadCopy(recipe, entry: libraryLanguage[recipe.id])], ownerId: uid)
         }
-        let ok = await supabase.recordShare(recipeId: recipeId, toUserId: toId, channel: "in-app",
+        let shareId = UUID().uuidString.lowercased()
+        let ok = await supabase.recordShare(id: shareId, recipeId: recipeId, toUserId: toId, channel: "in-app",
                                             title: recipe.title, thumbnail: recipe.thumbnailUrl)
         if ok {
             let friendMatch = circleFriends.first {
                 $0.username.replacingOccurrences(of: "@", with: "").caseInsensitiveCompare(handle) == .orderedSame
             }
-            sharedLog.insert(SharedRecipeRecord(
-                id: UUID().uuidString, recipeId: recipeId,
+            sharedLog = ActivityFeed.dedupedShares([SharedRecipeRecord(
+                id: shareId, recipeId: recipeId,
                 fromUserId: currentUser?.id ?? "me", toUserId: toId,
                 createdAt: Date(), channel: "in-app",
                 recipeTitle: recipe.title, recipeThumbnail: recipe.thumbnailUrl,
                 fromName: currentUser?.fullName, fromUsername: currentUser?.username,
-                toName: friendMatch?.name, toUsername: "@\(handle)"), at: 0)
+                toName: friendMatch?.name, toUsername: "@\(handle)")] + sharedLog)
         }
         return ok
     }
@@ -1492,17 +1496,32 @@ final class AppEnvironment {
     }
 
     /// Pull shares involving me (RLS-scoped) into the log and notify for anything newly received,
-    /// so a reel someone shared with me surfaces in the "Shared with you" inbox + Circle activity
-    /// with the sender's name/handle.
+    /// coalescing concurrent callers so multiple views appearing together never double-notify.
     func syncShares() async {
+        if let running = shareSyncTask {
+            await running.value
+            return
+        }
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            guard let self else { return }
+            await self._syncShares()
+        }
+        shareSyncTask = task
+        await task.value
+        shareSyncTask = nil
+    }
+
+    private func _syncShares() async {
         guard let remote = await supabase.fetchShares() else { return }
-        let existingIds = Set(sharedLog.map { $0.id })
+        let existingIds = Set(sharedLog.map { $0.id.lowercased() })
         let myId = currentUser?.id
-        var newlyReceivedIds = Set(remote.filter { !existingIds.contains($0.id) && $0.toUserId == myId }.map(\.id))
+        let newlyReceivedIds = Set(
+            remote
+                .filter { !existingIds.contains($0.id.lowercased()) && ($0.toUserId == myId || $0.toUserId == "me") }
+                .map(\.id)
+        )
 
-        var merged = sharedLog
-        for rec in remote where !existingIds.contains(rec.id) { merged.append(rec) }
-
+        var merged = ActivityFeed.dedupedShares(sharedLog + remote)
         let idsToResolve = merged.flatMap { rec -> [String] in
             var ids: [String] = []
             if rec.fromUsername == nil { ids.append(rec.fromUserId) }
@@ -1520,29 +1539,16 @@ final class AppEnvironment {
                 merged[i].toUsername = info.username
             }
         }
-        sharedLog = merged.sorted { $0.createdAt > $1.createdAt }
+        sharedLog = ActivityFeed.dedupedShares(merged)
 
-        for rec in sharedLog {
-            let title = rec.recipeTitle ?? recipes.first(where: { $0.id == rec.recipeId })?.title ?? "a recipe"
-            let sender = rec.senderDisplay
-            if newlyReceivedIds.remove(rec.id) != nil {
-                let message = sender.map { "\($0) shared '\(title)' with you" } ?? "Someone shared '\(title)' with you"
-                circleNotifications.insert(
-                    CircleNotificationItem(title: "Recipe shared with you",
-                                           message: message,
-                                           timeAgo: "Just now", symbol: "tray.and.arrow.down.fill",
-                                           isRead: false, recipeId: rec.recipeId,
-                                           createdAt: Date()),
-                    at: 0)
-            } else if let sender, rec.toUserId == myId {
-                // Backfill older unread/cached notifications that previously said "Someone shared ...".
-                for i in circleNotifications.indices
-                where circleNotifications[i].recipeId == rec.recipeId
-                    && circleNotifications[i].message.hasPrefix("Someone shared ") {
-                    circleNotifications[i].message = "\(sender) shared '\(title)' with you"
-                }
-            }
-        }
+        let titles = Dictionary(recipes.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        circleNotifications = ActivityFeed.reconcilingShareNotifications(
+            shares: sharedLog,
+            newlyReceivedIds: newlyReceivedIds,
+            in: circleNotifications,
+            recipientId: myId,
+            titleForRecipe: { titles[$0] }
+        )
     }
 
     /// Sender attribution for a recipe received via in-app share (used on RecipeDetailScreen).
