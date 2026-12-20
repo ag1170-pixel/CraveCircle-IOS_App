@@ -9,6 +9,6 @@
 //   (A paid team that owns com.anassyed.* can omit this and use the default.)
 //   A free team also can't use App Groups: remove the App Groups capability on the
 //   AICookBook and ShareExtension targets on your Mac only (don't commit that change).
-//   Sharing a reel into the app won't work on that build; everything else does.
+//   Share Extension falls back to opening the app via cravecircle://import?url=... automatically.
 DEVELOPMENT_TEAM = YOUR_TEAM_ID_HERE
 CRAVE_BUNDLE_ID = com.yourname.cravecircle

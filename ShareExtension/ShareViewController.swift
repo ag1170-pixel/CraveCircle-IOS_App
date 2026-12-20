@@ -31,9 +31,10 @@ import UIKit
 import UniformTypeIdentifiers
 import ActivityKit
 
-/// URL and photo loaded from one share. DispatchGroup makes the writes visible before `notify`.
+/// URL, text, and photo loaded from one share. DispatchGroup makes the writes visible before `notify`.
 private final class SharedPayload {
     var url: String?
+    var textURL: String?
     var image: UIImage?
 }
 
@@ -42,6 +43,7 @@ final class ShareViewController: UIViewController {
     // Must match AppEnvironment.appGroupID / pendingImportKey in the main app.
     private let appGroupID = "group.com.anassyed.AICookBook"
     private let pendingKey = "pending_import_url"
+    private var pendingDeepLinkURL: String?
     // The import backend (same as AppConfig.defaultHost). We fire the import SERVER-SIDE and finish —
     // the server transcribes in the background and (once APNs is live) pushes "recipe ready". The
     // user never has to open the app, exactly like sharing IG → WhatsApp.
@@ -79,15 +81,23 @@ final class ShareViewController: UIViewController {
         let imageType = UTType.image.identifier
         let caption = item.attributedContentText?.string
         let urlProvider = providers.first { $0.hasItemConformingToTypeIdentifier(urlType) }
+        let textProvider = providers.first { $0.hasItemConformingToTypeIdentifier(textType) }
         let imageProvider = providers.first { $0.hasItemConformingToTypeIdentifier(imageType) }
 
-        if urlProvider != nil || imageProvider != nil {
+        if urlProvider != nil || imageProvider != nil || textProvider != nil {
             let group = DispatchGroup()
             let box = SharedPayload()
             if let urlProvider {
                 group.enter()
                 urlProvider.loadItem(forTypeIdentifier: urlType, options: nil) { data, _ in
                     box.url = (data as? URL)?.absoluteString ?? (data as? String)
+                    group.leave()
+                }
+            }
+            if let textProvider {
+                group.enter()
+                textProvider.loadItem(forTypeIdentifier: textType, options: nil) { [weak self] data, _ in
+                    box.textURL = self?.firstURL(in: data as? String)
                     group.leave()
                 }
             }
@@ -99,19 +109,12 @@ final class ShareViewController: UIViewController {
                 }
             }
             group.notify(queue: .main) { [weak self] in
-                let page = box.url ?? self?.firstURL(in: caption)
+                let page = box.url ?? box.textURL ?? self?.firstURL(in: caption)
                 if box.image != nil {
                     self?.deliverImage(box.image, caption: caption, pageURL: page)
                 } else {
                     self?.deliver(page)
                 }
-            }
-            return
-        }
-
-        if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(textType) }) {
-            provider.loadItem(forTypeIdentifier: textType, options: nil) { [weak self] data, _ in
-                DispatchQueue.main.async { self?.deliver(self?.firstURL(in: data as? String)) }
             }
             return
         }
@@ -161,9 +164,19 @@ final class ShareViewController: UIViewController {
         primaryButton.setTitle("Done", for: .normal)
     }
 
+    private var hasSharedAppGroup: Bool {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) != nil
+    }
+
+    private func sharedDefaultsIfEntitled() -> UserDefaults? {
+        guard hasSharedAppGroup else { return nil }
+        return UserDefaults(suiteName: appGroupID)
+    }
+
     private func isVideoLink(_ url: String) -> Bool {
         let u = url.lowercased()
-        return u.contains("/reel") || u.contains("tiktok.com") || u.contains("youtube.com")
+        return u.contains("/reel") || u.contains("instagram.com/p/") || u.contains("instagram.com/share")
+            || u.contains("tiktok.com") || u.contains("youtube.com")
             || u.contains("youtu.be") || u.contains("/watch")
     }
 
@@ -186,8 +199,20 @@ final class ShareViewController: UIViewController {
         // proper zero-app-open path is a SERVER push-to-start Live Activity (iOS 17.2+) — see the
         // Dynamic-Island plan note. So here we just submit the job; we don't try to start an activity.
 
-        // Fire the import ON THE SERVER and finish. /reels/import returns immediately (job queued);
-        // the server transcribes in the background regardless of whether the app is open.
+        // Free personal Apple Developer teams (no App Groups capability) cannot pass pending jobs
+        // via UserDefaults(suiteName:). Hand the link straight to the main app via deep link so it
+        // runs under the user's signed-in session and homelab + backup server config.
+        guard let sharedDefaults = sharedDefaultsIfEntitled() else {
+            pendingDeepLinkURL = urlString
+            showOpenAppPrompt()
+            handOffToMainApp(sharedURL: urlString) { [weak self] opened in
+                guard opened else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self?.finish() }
+            }
+            return
+        }
+
+        // Paid-team path (App Group enabled): fire the import ON THE SERVER and finish without app switch.
         guard let endpoint = URL(string: "\(backendURL)/reels/import") else {
             return showError("Something went wrong. Please try again.")
         }
@@ -197,39 +222,65 @@ final class ShareViewController: UIViewController {
         // Attribute the import to the signed-in user (written to the App Group by the app) so the
         // "recipe ready" push targets only their devices — never everyone's.
         // Import in the user's chosen Recipe Language (mirrored into the App Group by the app).
-        let lang = UserDefaults(suiteName: appGroupID)?.string(forKey: "shared_recipe_language") ?? "en"
+        let lang = sharedDefaults.string(forKey: "shared_recipe_language") ?? "en"
         var payload: [String: Any] = ["url": urlString, "target_language": lang]
-        if let uid = UserDefaults(suiteName: appGroupID)?.string(forKey: "shared_user_id"), !uid.isEmpty {
+        if let uid = sharedDefaults.string(forKey: "shared_user_id"), !uid.isEmpty {
             payload["user_id"] = uid
         }
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         req.timeoutInterval = 25
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
             DispatchQueue.main.async {
+                guard let self else { return }
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 if err == nil, (200..<300).contains(code) {
                     // Save the job_id so the main app can fetch the FINISHED recipe instead of re-running on-device!
                     if let data = data,
                        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                       let jobId = json["job_id"] as? String,
-                       let defaults = UserDefaults(suiteName: self?.appGroupID) {
-                        defaults.set(jobId, forKey: "pending_import_job")
+                       let jobId = json["job_id"] as? String {
+                        sharedDefaults.set(jobId, forKey: "pending_import_job")
                         // Clear the fallback URL since we successfully started a server job
-                        defaults.removeObject(forKey: self?.pendingKey ?? "")
-                    } else if let defaults = UserDefaults(suiteName: self?.appGroupID) {
+                        sharedDefaults.removeObject(forKey: self.pendingKey)
+                    } else {
                         // Fallback: server succeeded but no job id? Stash URL for on-device run
-                        defaults.set(urlString, forKey: self?.pendingKey ?? "")
+                        sharedDefaults.set(urlString, forKey: self.pendingKey)
                     }
-                    self?.showReady()
+                    self.showReady()
                 } else {
                     // Fallback to on-device import if server fails to accept the job
-                    if let defaults = UserDefaults(suiteName: self?.appGroupID) {
-                        defaults.set(urlString, forKey: self?.pendingKey ?? "")
-                    }
-                    self?.showReady() // Still say "On it!" so they aren't blocked, app will do it later
+                    sharedDefaults.set(urlString, forKey: self.pendingKey)
+                    self.showReady() // Still say "On it!" so they aren't blocked, app will do it later
                 }
             }
         }.resume()
+    }
+
+    /// Deep-link fallback when App Groups are unavailable (e.g. free personal signing teams).
+    private func handOffToMainApp(sharedURL: String, completion: @escaping (Bool) -> Void) {
+        var components = URLComponents()
+        components.scheme = "cravecircle"
+        components.host = "import"
+        components.queryItems = [URLQueryItem(name: "url", value: sharedURL)]
+        guard let deepLink = components.url else {
+            completion(false)
+            return
+        }
+        var responder: UIResponder? = self
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
+        while let current = responder {
+            if current.responds(to: selector),
+               let method = class_getInstanceMethod(type(of: current), selector) {
+                let imp = method_getImplementation(method)
+                typealias OpenFn = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, ((Bool) -> Void)?) -> Void
+                let fn = unsafeBitCast(imp, to: OpenFn.self)
+                fn(current, selector, deepLink as NSURL, [:] as NSDictionary) { success in
+                    DispatchQueue.main.async { completion(success) }
+                }
+                return
+            }
+            responder = current.next
+        }
+        completion(false)
     }
 
     private func finish() {
@@ -265,7 +316,17 @@ final class ShareViewController: UIViewController {
         primaryButton.setTitle("Done", for: .normal)
     }
 
+    private func showOpenAppPrompt() {
+        setState(loading: false,
+                 title: "Import this reel",
+                 message: "Tap below to open CraveCircle and import this reel into your library.",
+                 systemIcon: "arrow.up.forward.app.fill",
+                 iconTint: UIColor(red: 0.92, green: 0.35, blue: 0.22, alpha: 1))
+        primaryButton.setTitle("Open CraveCircle", for: .normal)
+    }
+
     private func showError(_ message: String) {
+        pendingDeepLinkURL = nil
         setState(loading: false,
                  title: "Couldn't import",
                  message: message,
@@ -275,8 +336,19 @@ final class ShareViewController: UIViewController {
     }
 
     @objc private func primaryTapped() {
-        // Just dismiss the share sheet — the import is already running on the server and will notify
-        // when ready. No app switch (that's the whole point: like sharing IG → WhatsApp).
+        if let urlString = pendingDeepLinkURL {
+            handOffToMainApp(sharedURL: urlString) { [weak self] opened in
+                guard let self else { return }
+                if opened {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self.finish() }
+                } else {
+                    UIPasteboard.general.string = urlString
+                    self.showError("Link copied — open CraveCircle and paste it in Add Recipe (+).")
+                }
+            }
+            return
+        }
+        // Paid team with App Group: dismiss immediately while the server job runs in the background.
         finish()
     }
 

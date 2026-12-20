@@ -38,8 +38,8 @@ enum ReelURL {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard s.contains(".") else { return false }
         let hosts = ["instagram.com/reel", "instagram.com/reels", "instagram.com/p/",
-                     "tiktok.com/", "vm.tiktok.com/", "youtube.com/shorts", "youtu.be/",
-                     "pinterest.com/pin", "pin.it/"]
+                     "instagram.com/share", "tiktok.com/", "vm.tiktok.com/",
+                     "youtube.com/shorts", "youtu.be/", "pinterest.com/pin", "pin.it/"]
         return hosts.contains { s.contains($0) }
     }
 }
