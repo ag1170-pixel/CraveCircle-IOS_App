@@ -671,6 +671,15 @@ struct MainTabView: View {
             await environment.refreshRecipes()
             await environment.fetchSuggestedFeed(force: true)
         }
+        .onChange(of: environment.pendingSearchFocus) { _, want in
+            guard want else { return }
+            showingImportSheet = false
+            showingAddGrocery = false
+            showingProgressDetail = false
+            newRecipe = nil
+            showFeedback = false
+            environment.dismissRecipeDetail()
+        }
         .onChange(of: environment.pendingTabSwitch) { _, requested in
             guard let requested else { return }
             withAnimation(.easeOut(duration: 0.25)) { tab = requested }

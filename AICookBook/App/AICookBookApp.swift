@@ -106,7 +106,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         Task { @MainActor in
             guard let env = AppEnvironment.shared else { pendingShortcut = type; return }
             switch type {
-            case "search":   env.requestTabSwitch(.home); env.pendingSearchFocus = true
+            case "search":
+                env.dismissRecipeDetail()
+                env.requestTabSwitch(.home)
+                env.pendingSearchFocus = true
             case "grocery":  env.requestTabSwitch(.groceries)
             case "writeCEO": env.pendingFeedback = true
             default: break
@@ -183,10 +186,29 @@ struct CraveCircleApp: App {
                     // Home-screen widget quick actions.
                     if isCustomScheme {
                         switch url.host {
-                        case "grocery": environment.requestTabSwitch(.groceries); return
-                        case "home":    environment.requestTabSwitch(.home); return
-                        case "add":     environment.requestTabSwitch(.home); environment.pendingImportRequest = true; return
-                        case "new":     environment.requestTabSwitch(.home); environment.pendingNewRecipe = true; return
+                        case "grocery":
+                            environment.dismissRecipeDetail()
+                            environment.requestTabSwitch(.groceries)
+                            return
+                        case "home":
+                            environment.dismissRecipeDetail()
+                            environment.requestTabSwitch(.home)
+                            return
+                        case "search":
+                            environment.dismissRecipeDetail()
+                            environment.requestTabSwitch(.home)
+                            environment.pendingSearchFocus = true
+                            return
+                        case "add":
+                            environment.dismissRecipeDetail()
+                            environment.requestTabSwitch(.home)
+                            environment.pendingImportRequest = true
+                            return
+                        case "new":
+                            environment.dismissRecipeDetail()
+                            environment.requestTabSwitch(.home)
+                            environment.pendingNewRecipe = true
+                            return
                         default: break
                         }
                     }
