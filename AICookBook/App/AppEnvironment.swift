@@ -375,8 +375,9 @@ final class AppEnvironment {
 
         ownedCollections = loadScoped([CollectionItem].self, "owned_collections.json", userId: userId) ?? []
         sharedCollections = loadScoped([CollectionItem].self, "shared_collections.json", userId: userId) ?? []
-        groceryItems = Self.mergingHandAddedDuplicates(
-            loadScoped([GroceryItem].self, "grocery.json", userId: userId) ?? [])
+        groceryItems = Self.sanitizedGroceryItems(
+            Self.mergingHandAddedDuplicates(
+                loadScoped([GroceryItem].self, "grocery.json", userId: userId) ?? []))
         studioDraftIds = Set(loadScoped([String].self, "studio_drafts.json", userId: userId) ?? [])
         plannedMeals = loadScoped([PlannedMeal].self, "meal_plan.json", userId: userId) ?? []
         followedCreators = Set(loadScoped([String].self, "followed_creators.json", userId: userId) ?? [])
@@ -2393,7 +2394,12 @@ final class AppEnvironment {
         let desc = next()
         if !(recipe.description ?? "").isEmpty { out.description = desc }
         for gi in out.ingredients.indices {
-            for ii in out.ingredients[gi].items.indices { out.ingredients[gi].items[ii] = next() }
+            for ii in out.ingredients[gi].items.indices {
+                let translatedItem = next()
+                if IngredientListFormat.isDisplayableIngredient(translatedItem) {
+                    out.ingredients[gi].items[ii] = translatedItem
+                }
+            }
         }
         for di in out.directions.indices {
             let step = RecipeExtractor.clean(next())   // the model's "- " bullet survives translation
@@ -2788,7 +2794,7 @@ final class AppEnvironment {
         // backend list when it actually has items — an empty response must not wipe the
         // locally-added / demo items the user is looking at.
         do {
-            let remote = try await apiClient.fetchGroceryList()
+            let remote = Self.sanitizedGroceryItems(try await apiClient.fetchGroceryList())
             if !remote.isEmpty { groceryItems = remote }
             groceryError = nil
         } catch {
@@ -3157,12 +3163,13 @@ final class AppEnvironment {
         var seen = Set(groceryItems.filter { $0.recipeName == dish }.map { GrocerySort.coreName($0.ingredientName) })
         for group in recipe.ingredients {
             for item in group.items {
-                let trimmed = item.trimmingCharacters(in: .whitespaces)
-                guard !trimmed.isEmpty else { continue }
+                let trimmed = IngredientListFormat.trimmingInvisible(item)
+                guard IngredientListFormat.isDisplayableIngredient(trimmed) else { continue }
                 let core = GrocerySort.coreName(trimmed)
                 if !core.isEmpty, seen.contains(core) { continue }   // de-dupe within this dish
                 if !core.isEmpty { seen.insert(core) }
                 let scaledText = IngredientListFormat.scaledLine(trimmed, from: baseServings, to: targetServings)
+                guard IngredientListFormat.isDisplayableIngredient(scaledText) else { continue }
                 let english = recipe.englishLine(for: item).map {
                     IngredientListFormat.scaledLine($0, from: baseServings, to: targetServings)
                 }
@@ -3194,12 +3201,13 @@ final class AppEnvironment {
         let dish = recipe.title
         var seen = Set(groceryItems.filter { $0.recipeName == dish }.map { GrocerySort.coreName($0.ingredientName) })
         for item in items {
-            let trimmed = item.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { continue }
+            let trimmed = IngredientListFormat.trimmingInvisible(item)
+            guard IngredientListFormat.isDisplayableIngredient(trimmed) else { continue }
             let core = GrocerySort.coreName(trimmed)
             if !core.isEmpty, seen.contains(core) { continue }   // de-dupe within this dish
             if !core.isEmpty { seen.insert(core) }
             let scaledText = IngredientListFormat.scaledLine(trimmed, from: baseServings, to: targetServings)
+            guard IngredientListFormat.isDisplayableIngredient(scaledText) else { continue }
             let english = (recipe.englishLine(for: item) ?? recipe.englishLine(for: trimmed)).map {
                 IngredientListFormat.scaledLine($0, from: baseServings, to: targetServings)
             }
@@ -3247,6 +3255,12 @@ final class AppEnvironment {
         }
     }
 
+    /// Drops blank, invisible-only, bullet-only, or parenthetical-only rows that would render
+    /// as empty checklist boxes.
+    nonisolated static func sanitizedGroceryItems(_ items: [GroceryItem]) -> [GroceryItem] {
+        items.filter { IngredientListFormat.isDisplayableIngredient($0.ingredientName) }
+    }
+
     /// One row per hand-typed item ("Milk" added twice before this was fixed). Keeps the first;
     /// it stays unticked if any copy was still unticked.
     nonisolated static func mergingHandAddedDuplicates(_ items: [GroceryItem]) -> [GroceryItem] {
@@ -3266,8 +3280,8 @@ final class AppEnvironment {
     }
 
     func addCustomGroceryItem(name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
+        let trimmed = IngredientListFormat.trimmingInvisible(name)
+        guard IngredientListFormat.isDisplayableIngredient(trimmed) else { return }
         // Typing "Milk" twice is one row, not two. If it was already ticked off, bring it back.
         if let idx = groceryItems.firstIndex(where: {
             $0.recipeName == nil && $0.ingredientName.caseInsensitiveCompare(trimmed) == .orderedSame

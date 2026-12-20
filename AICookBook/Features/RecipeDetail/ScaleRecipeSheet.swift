@@ -260,7 +260,7 @@ struct ScaleRecipeSheet: View {
                 .frame(height: 1)
 
             // Rows with no amount can't be scaled. Say so, so a bigger number doesn't look broken.
-            let lines = recipe.ingredients.flatMap(\.items)
+            let lines = recipe.ingredients.flatMap(\.items).filter { IngredientListFormat.isDisplayableIngredient($0) }
             let noAmount = IngredientListFormat.rowsWithoutAmount(lines)
             if !lines.isEmpty && noAmount > 0 {
                 Label(noAmount == lines.count
@@ -272,7 +272,11 @@ struct ScaleRecipeSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            let groups = recipe.ingredients
+            let groups = recipe.ingredients.compactMap { group -> IngredientGroup? in
+                let valid = group.items.filter { IngredientListFormat.isDisplayableIngredient($0) }
+                guard !valid.isEmpty else { return nil }
+                return IngredientGroup(groupName: group.groupName, items: valid)
+            }
             if groups.isEmpty || groups.allSatisfy({ $0.items.isEmpty }) {
                 Text("No ingredients listed for this recipe.")
                     .font(AppFont.body(14))

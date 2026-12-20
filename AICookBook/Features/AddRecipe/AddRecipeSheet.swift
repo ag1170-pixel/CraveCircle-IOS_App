@@ -354,7 +354,7 @@ struct AddRecipeSheet: View {
             prepTime: nil,
             cookTime: nil,
             servings: 2,
-            ingredients: [IngredientGroup(groupName: nil, items: [""])],
+            ingredients: [IngredientGroup.emptyDraft()],
             directions: [DirectionStep(stepIndex: 1, text: "")],
             thumbnailUrl: nil,
             ownerUsername: AppEnvironment.shared?.currentUser?.username ?? "@you"

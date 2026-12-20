@@ -51,7 +51,11 @@ struct GroceryScreen: View {
     // Rotating terms — only the quoted word cycles ("Add 'milk'").
     static let addHints = ["milk", "curd", "bread", "eggs", "onions", "tomatoes", "bananas", "atta"]
 
-    private var groups: [(dish: String, items: [GroceryItem])] { GrocerySort.groupedByDish(environment.groceryItems) }
+    private var validGroceryItems: [GroceryItem] {
+        environment.groceryItems.filter { IngredientListFormat.isDisplayableIngredient($0.ingredientName) }
+    }
+
+    private var groups: [(dish: String, items: [GroceryItem])] { GrocerySort.groupedByDish(validGroceryItems) }
     private var visibleGroups: [(dish: String, items: [GroceryItem])] {
         guard let d = selectedDish else { return groups }
         return groups.filter { $0.dish == d }
@@ -59,8 +63,8 @@ struct GroceryScreen: View {
     private var shownItems: [GroceryItem] {
         if sortMode == .recipe { return visibleGroups.flatMap(\.items) }
         // Aisle mode: still honor the dish filter so you can focus one recipe's items.
-        guard let d = selectedDish else { return environment.groceryItems }
-        return environment.groceryItems.filter { ($0.recipeName ?? GrocerySort.handAddedLabel) == d }
+        guard let d = selectedDish else { return validGroceryItems }
+        return validGroceryItems.filter { ($0.recipeName ?? GrocerySort.handAddedLabel) == d }
     }
 
     // Progress reflects the CURRENT view — cooking just the burger shows the burger's progress.
@@ -78,7 +82,7 @@ struct GroceryScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     header
-                    if environment.groceryItems.isEmpty {
+                    if validGroceryItems.isEmpty {
                         GroceryEmptyState()
                     } else {
                         sortBar
@@ -105,7 +109,7 @@ struct GroceryScreen: View {
             .navigationTitle("Grocery")
             .navigationBarTitleDisplayMode(.inline)
             .task {
-                if environment.groceryItems.isEmpty {
+                if validGroceryItems.isEmpty {
                     await environment.loadGroceryList()
                 }
             }
@@ -180,8 +184,8 @@ struct GroceryScreen: View {
 
     private func finishMessage(for target: FinishTarget) -> String {
         let count = target.dish == nil
-            ? environment.groceryItems.count
-            : environment.groceryItems.filter { GrocerySort.dishName($0) == target.dish }.count
+            ? validGroceryItems.count
+            : validGroceryItems.filter { GrocerySort.dishName($0) == target.dish }.count
         let things = count == 1 ? "1 item" : "\(count) items"
         return target.dish == nil
             ? "This removes \(things) from your grocery list. You can't undo this."
@@ -247,7 +251,7 @@ struct GroceryScreen: View {
 
     /// Plain-text snapshot of the list — shared via "Invite friend" and "Copy to clipboard".
     private var shareText: String {
-        let lines = environment.groceryItems.map { "• \(IndianIngredientNames.shown($0.ingredientName))" }
+        let lines = validGroceryItems.map { "• \(IndianIngredientNames.shown($0.ingredientName))" }
         return "My CraveCircle grocery list:\n" + lines.joined(separator: "\n")
     }
 

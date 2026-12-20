@@ -222,7 +222,7 @@ enum RecipeExtractor {
         let g = try await session.respond(to: prompt, generating: GRecipe.self).content
         let ingredients = g.groups
             .map { IngredientGroup(groupName: $0.name.isEmpty ? nil : $0.name,
-                                   items: $0.items.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) }
+                                   items: $0.items.filter { IngredientListFormat.isDisplayableIngredient($0) }) }
             .filter { !$0.items.isEmpty }
         let steps = g.steps
             .map { Self.clean($0) }

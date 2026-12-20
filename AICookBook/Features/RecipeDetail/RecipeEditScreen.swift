@@ -76,7 +76,7 @@ struct RecipeEditScreen: View {
                     ingredientSection(i)
                 }
                 Button {
-                    draft.ingredients.append(IngredientGroup(groupName: "", items: [""]))
+                    draft.ingredients.append(IngredientGroup.emptyDraft(groupName: ""))
                 } label: { Label("Add ingredient group", systemImage: "plus.square") }
 
                 stepsSection

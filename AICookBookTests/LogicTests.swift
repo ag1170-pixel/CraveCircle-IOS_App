@@ -2023,3 +2023,32 @@ final class SharedRecipeAttributionTests: XCTestCase {
         XCTAssertNil(record.senderDisplay)
     }
 }
+
+final class BlankIngredientSanitizationTests: XCTestCase {
+    func testDropsEmptyParentheticalAndBulletOnlyIngredients() throws {
+        let json = Data(#"{"groupName":"Dough","items":["","   ","\u200B","()","(For the cookie)","•","—","- 2.5 cups flour (360 g)","1 egg"]}"#.utf8)
+        let group = try JSONDecoder().decode(IngredientGroup.self, from: json)
+        XCTAssertEqual(group.items, ["2.5 cups flour (360 g)", "1 egg"])
+    }
+
+    func testEditorEmptyDraftPreservesBlankRowWhileDisplayCheckRejectsIt() {
+        let draft = IngredientGroup.emptyDraft()
+        XCTAssertEqual(draft.items, [""])
+        XCTAssertFalse(IngredientListFormat.isDisplayableIngredient(""))
+        XCTAssertFalse(IngredientListFormat.isDisplayableIngredient("(Optional)"))
+        XCTAssertFalse(IngredientListFormat.isDisplayableIngredient("•"))
+        XCTAssertTrue(IngredientListFormat.isDisplayableIngredient("250 g melted butter"))
+        XCTAssertTrue(IngredientListFormat.isDisplayableIngredient("1 प्याज"))
+    }
+
+    func testSanitizedGroceryItemsFiltersBlankRows() {
+        let items = [
+            GroceryItem(id: "1", ingredientName: "", checked: false, recipeName: "Cookie Pita"),
+            GroceryItem(id: "2", ingredientName: "(For the cookie pita)", checked: false, recipeName: "Cookie Pita"),
+            GroceryItem(id: "3", ingredientName: " \u{200B} ", checked: false, recipeName: "Cookie Pita"),
+            GroceryItem(id: "4", ingredientName: "2.5 cups of flour (360 g)", checked: false, recipeName: "Cookie Pita")
+        ]
+        let cleaned = AppEnvironment.sanitizedGroceryItems(items)
+        XCTAssertEqual(cleaned.map(\.id), ["4"])
+    }
+}

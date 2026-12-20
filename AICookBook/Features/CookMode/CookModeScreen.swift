@@ -52,7 +52,8 @@ struct CookModeScreen: View {
     private var ingredientKeys: [(key: String, text: String)] {
         let base = recipe.servings ?? 2
         return recipe.ingredients.enumerated().flatMap { g, group in
-            group.items.enumerated().map { i, item in
+            group.items.enumerated().compactMap { i, item in
+                guard IngredientListFormat.isDisplayableIngredient(item) else { return nil }
                 let scaled = IngredientListFormat.scaledLine(item, from: base, to: servings)
                 return ("\(g):\(i)", scaled)
             }
