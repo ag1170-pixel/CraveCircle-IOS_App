@@ -153,7 +153,7 @@ struct OnboardingView: View {
         return GeometryReader { geo in
             ZStack(alignment: .bottom) {
                 VStack(spacing: 0) {
-                    ZStack(alignment: .bottomLeading) {
+                    ZStack(alignment: .bottom) {
                         Image(dish.image)
                             .resizable()
                             .scaledToFill()
@@ -167,17 +167,6 @@ struct OnboardingView: View {
                                     .init(color: AppTheme.background, location: 1)],
                             startPoint: .top, endPoint: .bottom)
                             .allowsHitTesting(false)
-                        Text(dish.name)
-                            .font(AppFont.body(13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(.black.opacity(0.45), in: Capsule())
-                            .id("name-" + dish.image)
-                            .transition(.opacity)
-                            .padding(.leading, AppSpacing.lg)
-                            .padding(.bottom, 120)
-                            .accessibilityHidden(true)
                     }
                     .frame(height: geo.size.height * 0.68)
                     Spacer(minLength: 0)
