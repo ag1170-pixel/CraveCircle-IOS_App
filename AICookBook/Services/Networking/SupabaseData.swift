@@ -664,10 +664,11 @@ struct SupabaseData {
         // Comments are a public thread — a signed-out viewer should see them, same as Instagram.
         // The anon key in `request()` is enough: the SELECT policy allows the anon role.
         guard let enc = recipeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let req = request(
+              var req = request(
                 path: "rest/v1/comments?recipe_id=eq.\(enc)&select=id,recipe_id,author_name,author_username,body,image_url,created_at&order=created_at.desc&limit=200",
                 method: "GET"
               ) else { return nil }
+        req.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let rows = try? Self.decoder().decode([RemoteCommentRow].self, from: data) else { return nil }
@@ -724,6 +725,7 @@ struct SupabaseData {
     func commentLikeCounts(recipeId: String) async -> [UUID: (likes: Int, mine: Bool)]? {
         struct Row: Decodable { let comment_id: UUID; let likes: Int; let liked_by_me: Bool }
         guard var req = request(path: "rest/v1/rpc/comment_like_counts") else { return nil }
+        req.cachePolicy = .reloadIgnoringLocalCacheData
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["p_recipe": recipeId])
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
@@ -806,15 +808,18 @@ struct SupabaseData {
     }
 
     /// Delete a single comment by id. RLS enforces who can call this: author of the comment,
-    /// owner of the recipe the comment lives on, or an admin. Anyone else gets 0 rows affected
-    /// (which Postgres still returns as a 2xx; the UI already re-fetches so a no-op is harmless).
+    /// owner of the recipe the comment lives on, or an admin. Uses `return=representation` so a
+    /// silent RLS no-op (HTTP 200 with `[]`) returns `false` instead of pretending it succeeded.
     func deleteComment(id: UUID) async -> Bool {
+        struct DeletedRow: Decodable { let id: UUID }
         guard hasSession,
               let enc = id.uuidString.lowercased().addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let req = request(path: "rest/v1/comments?id=eq.\(enc)", method: "DELETE") else { return false }
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
-        return true
+              var req = request(path: "rest/v1/comments?id=eq.\(enc)", method: "DELETE") else { return false }
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rows = try? JSONDecoder().decode([DeletedRow].self, from: data) else { return false }
+        return !rows.isEmpty
     }
 
     /// Admin-only nuclear remove-a-user. Fires the `admin_delete_user` RPC which checks the role

@@ -972,11 +972,14 @@ struct RecipeComment: Codable, Identifiable, Hashable {
     /// Server list wins. A comment still waiting to upload stays. The demo rows do not.
     /// Photos and like counts come from the server; the poster's own copy of the photo is kept
     /// so it shows instantly while the shared one loads.
-    static func synced(remote: [RecipeComment], local: [RecipeComment]) -> [RecipeComment] {
+    /// Merge the shared thread with this phone's copy. Any row missing from `remote` is dropped
+    /// (so deletions by the author, recipe owner, or admin propagate to every phone, including
+    /// guests) unless its id is explicitly in `pendingIds` (still waiting to appear on the server).
+    static func synced(remote: [RecipeComment], local: [RecipeComment], pendingIds: Set<UUID> = []) -> [RecipeComment] {
         let demo = Set(defaultSamples.values.flatMap { $0.map(\.sampleKey) })
         let remoteIds = Set(remote.map(\.id))
         let localById = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let pending = local.filter { !remoteIds.contains($0.id) && !demo.contains($0.sampleKey) }
+        let pending = local.filter { pendingIds.contains($0.id) && !remoteIds.contains($0.id) && !demo.contains($0.sampleKey) }
         let filled = remote.map { row -> RecipeComment in
             var copy = row
             if let old = localById[row.id] {

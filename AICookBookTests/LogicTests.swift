@@ -805,7 +805,43 @@ final class CommentSyncTests: XCTestCase {
             timeAgo: "Just now",
             createdAt: Date()
         )
-        XCTAssertEqual(RecipeComment.synced(remote: [], local: [pending]).map(\.text), ["not uploaded yet"])
+        XCTAssertEqual(RecipeComment.synced(remote: [], local: [pending], pendingIds: [pending.id]).map(\.text), ["not uploaded yet"])
+    }
+
+    func testServerDeletedCommentIsDroppedFromLocalCache() {
+        let cached = RecipeComment(
+            id: UUID(uuidString: "11111111-2222-3333-4444-555555555555")!,
+            recipeId: "r",
+            authorName: "Shreyasi",
+            authorUsername: "@shreyasikirti",
+            text: "deleted by admin",
+            timeAgo: "1 mo ago",
+            createdAt: Date()
+        )
+        let survivor = RecipeComment(
+            id: UUID(uuidString: "66666666-7777-8888-9999-000000000000")!,
+            recipeId: "r",
+            authorName: "Other",
+            authorUsername: "@other",
+            text: "still here",
+            timeAgo: "2m ago",
+            createdAt: Date()
+        )
+        XCTAssertEqual(RecipeComment.synced(remote: [survivor], local: [cached, survivor]).map(\.id), [survivor.id])
+        XCTAssertTrue(RecipeComment.synced(remote: [], local: [cached]).isEmpty)
+    }
+
+    @MainActor
+    func testGuestCannotDeleteComments() {
+        let env = AppEnvironment()
+        let comment = RecipeComment(
+            recipeId: "r",
+            authorName: "Shreyasi",
+            authorUsername: "@shreyasikirti",
+            text: "hi",
+            timeAgo: "now"
+        )
+        XCTAssertFalse(env.canDeleteComment(comment, recipeId: "r"))
     }
 }
 
