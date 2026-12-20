@@ -808,20 +808,63 @@ class Swiggy:
         # The lines CraveCircle put in this person's Swiggy cart (spinIds), on disk so a restart
         # doesn't mistake them for things the person added. Everything else in the cart is theirs.
         self.ours_path = os.path.join(CARTS_DIR, f"{auth.user_key}.json")
+        self.address_path = os.path.join(CARTS_DIR, f"{auth.user_key}.address.json")
         # Two workers, each on its own MCP session (replies on one shared session can arrive for the
         # wrong request). The pace itself is set by _Limiter, not by the worker count.
         self.search_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="search")
         self._local = threading.local()
         self.state_lock = threading.Lock()
 
-    def _address(self, server):
+    def _saved_address_id(self):
+        path = getattr(self, "address_path", None)
+        if not path:
+            return None
+        return (_load(path) or {}).get("addressId")
+
+    def _remember_address_id(self, address_id):
+        path = getattr(self, "address_path", None)
+        if path and address_id:
+            _save_private(path, {"addressId": address_id})
+
+    def _address(self, server, preferred_id=None):
         data = server.call("get_addresses", {})
         addresses = data.get("addresses", [])
         if not addresses:
             raise NoAddress("Add a delivery address in Swiggy first.")
         default = (data.get("resolution") or {}).get("defaultAddressId")
-        chosen = next((a for a in addresses if a["id"] == default), addresses[0])
+        want = preferred_id or self._saved_address_id()
+        chosen = (
+            next((a for a in addresses if a.get("id") == want), None)
+            if want else None
+        ) or next((a for a in addresses if a.get("id") == default), addresses[0])
         return chosen
+
+    def list_addresses(self):
+        """All saved Swiggy delivery addresses for this user, plus which one CraveCircle uses."""
+        data = self.im.call("get_addresses", {})
+        addresses = [a for a in data.get("addresses", []) if a.get("id")]
+        if not addresses:
+            raise NoAddress("Add a delivery address in Swiggy first.")
+        default = (data.get("resolution") or {}).get("defaultAddressId")
+        want = self._saved_address_id()
+        chosen = (
+            next((a for a in addresses if a["id"] == want), None)
+            if want else None
+        ) or next((a for a in addresses if a["id"] == default), addresses[0])
+        self.address = chosen
+        self.address_at = time.time()
+        return {
+            "addresses": [
+                {
+                    "id": a["id"],
+                    "label": (a.get("annotation") or a.get("addressTag") or a.get("tag") or "").strip(),
+                    "addressLine": a.get("addressLine", ""),
+                    "isDefault": a["id"] == default,
+                }
+                for a in addresses
+            ],
+            "selectedId": chosen["id"],
+        }
 
     # The list is built from remembered searches; only the cart itself is live. Products and
     # offers change slowly, and update_cart answers with today's prices and drops anything out of
@@ -898,7 +941,7 @@ class Swiggy:
             return None, 0
         return best_match(self._search(ing.search), ing, need, mode)
 
-    def instamart_cart(self, names, needs=None, mode="value", people=None, scale=None):
+    def instamart_cart(self, names, needs=None, mode="value", people=None, scale=None, address_id=None):
         """Search each name (paced by _Limiter, recent searches reused), pick the best-matching product and
         the pack and count that covers what the recipe needs, then set the cart in one update.
         `people`: for a food the recipe gives no amount for, how many people it is cooked for.
@@ -914,8 +957,12 @@ class Swiggy:
                 scales[key] = scales.get(key, 0) + scale[n]
         names, needs = _merge_same_food(names, {n: v for n, v in estimated.items() if v})
         with self.state_lock:
-            if not self.address or time.time() - self.address_at > self.ADDRESS_TTL:
-                self.address = self._address(self.im)
+            if address_id and address_id != self._saved_address_id():
+                self._remember_address_id(address_id)
+                self.address = None
+                self.address_at = 0.0
+            if not self.address or time.time() - self.address_at > self.ADDRESS_TTL or (address_id and self.address.get("id") != address_id):
+                self.address = self._address(self.im, preferred_id=address_id)
                 self.address_at = time.time()
             not_found, items, picked = [], [], {}
             skipped = names[MAX_ITEMS:]
@@ -1038,9 +1085,13 @@ class Swiggy:
         spins = [i.get("spinId") for i in cart.get("items") or [] if i.get("spinId")]
         return {"spinIds": spins, "count": len(spins)}
 
-    def instamart_update(self, items):
+    def instamart_update(self, items, address_id=None):
         """The +/- buttons: the whole cart with new quantities (0 removes a line)."""
         with self.state_lock:
+            if address_id and (not self.address or self.address.get("id") != address_id):
+                self._remember_address_id(address_id)
+                self.address = self._address(self.im, preferred_id=address_id)
+                self.address_at = time.time()
             if not self.address:
                 raise MCPError("Build the cart from your grocery list first.")
             clean = [{"spinId": i["spinId"], "skuId": i["skuId"], "quantity": int(i["quantity"])}
@@ -1055,7 +1106,8 @@ class Swiggy:
             return self._apply(clean, [], [])
 
     def _empty(self, not_found, skipped, warning):
-        return {"mode": "live", "address": (self.address or {}).get("addressLine", ""), "eta": None,
+        return {"mode": "live", "addressId": (self.address or {}).get("id"),
+                "address": (self.address or {}).get("addressLine", ""), "eta": None,
                 "lines": [], "notFound": not_found, "skipped": skipped, "bill": [], "toPay": None,
                 "warnings": [warning]}
 
@@ -1119,6 +1171,7 @@ class Swiggy:
         bill = cart.get("billBreakdown") or {}
         return {
             "mode": "live",
+            "addressId": self.address.get("id"),
             "address": self.address.get("addressLine", ""),
             "eta": f"{max(etas)} mins" if etas else None,
             "lines": lines,
@@ -1285,6 +1338,27 @@ class Handler(BaseHTTPRequestHandler):
             if connected:
                 status["calls"] = CallLog.for_user(user).counts()   # Swiggy calls in the last 1/5/15/60 min
             return self._send(200, status)
+        if url.path == "/addresses":
+            if not self._authorized():
+                return self._send(401, {"error": "Missing or wrong bridge key."})
+            if b.demo_only:
+                return self._send(200, {
+                    "addresses": [{"id": "demo-home", "label": "Home", "addressLine": "Demo address (no live Swiggy)", "isDefault": True}],
+                    "selectedId": "demo-home",
+                })
+            user = self._user()
+            if not (user and SwiggyAuth(b.oauth, user).signed_in()):
+                return self._send(401, {"error": "Connect your Swiggy account first.", "code": "swiggy_not_connected"})
+            try:
+                return self._send(200, b.swiggy_for(user).list_addresses())
+            except NoAddress as e:
+                return self._send(409, {"error": str(e), "code": "no_address"})
+            except NotConnected:
+                b.disconnect(user)
+                return self._send(401, {"error": "Connect your Swiggy account again.", "code": "swiggy_not_connected"})
+            except MCPError as e:
+                _log(f"Swiggy error listing addresses: {e}")
+                return self._send(502, {"error": str(e)})
         if url.path == "/callback":
             # Public on purpose (Swiggy's redirect can't carry our key). Only a `state` this bridge
             # handed out in the last 15 minutes is accepted, once.
@@ -1352,13 +1426,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "No items."})
                 _log(f"Instamart cart for {len(names)} item(s), {body.get('mode') or 'value'}, user {user[:8] if user else '-'} [{'live' if live else 'demo'}]")
                 mode = "quality" if body.get("mode") == "quality" else "value"     # "value" = lowest price
-                return self._send(200, sw.instamart_cart(names, needs, mode, people, scale) if live else b.demo.build(names, needs))
+                address_id = body.get("addressId") if isinstance(body.get("addressId"), str) else None
+                address_id = address_id.strip() or None if address_id else None
+                return self._send(200, sw.instamart_cart(names, needs, mode, people, scale, address_id=address_id) if live else b.demo.build(names, needs))
             if path == "/instamart/peek":
                 return self._send(200, sw.instamart_peek() if live else {"spinIds": [], "count": 0, "demo": True})
             if path == "/instamart/update":
                 items = [i for i in body.get("items", []) if isinstance(i, dict)]
+                address_id = body.get("addressId") if isinstance(body.get("addressId"), str) else None
+                address_id = address_id.strip() or None if address_id else None
                 _log(f"Instamart update, {len(items)} line(s) [{'live' if live else 'demo'}]")
-                return self._send(200, sw.instamart_update(items) if live else b.demo.update(items))
+                return self._send(200, sw.instamart_update(items, address_id=address_id) if live else b.demo.update(items))
             if path == "/food/search":
                 q = (body.get("query") or "").strip()
                 if not q:

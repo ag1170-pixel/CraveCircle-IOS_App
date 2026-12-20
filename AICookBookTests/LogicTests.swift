@@ -2266,6 +2266,15 @@ final class SwiggyCartPeekTests: XCTestCase {
             return XCTFail("expected .offline on HTML/empty 502, got \(err)")
         }
     }
+
+    func testDecodesSavedAddressesReply() throws {
+        let json = Data(#"{"addresses":[{"id":"a1","label":"HOME","addressLine":"Unnati Griham","isDefault":true},{"id":"a2","label":"","addressLine":"Excello Estancia","isDefault":false}],"selectedId":"a2"}"#.utf8)
+        let reply = try JSONDecoder().decode(SwiggyBridgeClient.AddressesReply.self, from: json)
+        XCTAssertEqual(reply.selectedId, "a2")
+        XCTAssertEqual(reply.addresses.count, 2)
+        XCTAssertEqual(reply.addresses[0].displayLabel, "HOME")
+        XCTAssertEqual(reply.addresses[1].displayLabel, "Saved address")
+    }
 }
 
 final class ReelURLValidationTests: XCTestCase {

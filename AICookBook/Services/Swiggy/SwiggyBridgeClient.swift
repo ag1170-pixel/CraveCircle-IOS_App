@@ -94,6 +94,26 @@ enum SwiggyBridgeClient {
         let _: StatusReply = try await post("disconnect", body: [:])
     }
 
+    struct SavedAddress: Codable, Hashable, Identifiable {
+        let id: String
+        let label: String
+        let addressLine: String
+        let isDefault: Bool
+
+        var displayLabel: String {
+            label.isEmpty ? "Saved address" : label
+        }
+    }
+
+    struct AddressesReply: Codable, Equatable {
+        let addresses: [SavedAddress]
+        let selectedId: String?
+    }
+
+    static func addresses() async throws -> AddressesReply {
+        try await send("addresses", method: "GET", body: nil)
+    }
+
     struct BillLine: Codable, Hashable {
         let label: String
         let value: String
@@ -122,6 +142,7 @@ enum SwiggyBridgeClient {
 
     struct InstamartCart: Codable {
         let mode: String
+        var addressId: String? = nil
         let address: String
         let eta: String?                // "12 mins", from Instamart's delivery estimate
         let lines: [CartLine]
@@ -207,7 +228,8 @@ enum SwiggyBridgeClient {
 
     /// Builds a real Instamart cart in the user's Swiggy account. The bridge picks the pack and
     /// count that covers each `need` when it can read both amounts.
-    static func instamartCart(for items: [WantedItem], mode: ShopMode = .value) async throws -> InstamartCart {
+    static func instamartCart(for items: [WantedItem], mode: ShopMode = .value,
+                              addressId: String? = nil) async throws -> InstamartCart {
         let body: [[String: Any]] = items.map { item in
             var entry: [String: Any] = ["name": item.name]
             if let need = item.need, !need.isEmpty { entry["need"] = need }
@@ -215,7 +237,9 @@ enum SwiggyBridgeClient {
             if let scale = item.scale, scale > 0 { entry["scale"] = (scale * 100).rounded() / 100 }
             return entry
         }
-        return try await post("instamart/cart", body: ["items": body, "mode": mode.rawValue])
+        var payload: [String: Any] = ["items": body, "mode": mode.rawValue]
+        if let addressId, !addressId.isEmpty { payload["addressId"] = addressId }
+        return try await post("instamart/cart", body: payload)
     }
 
     struct CartPeek: Decodable, Equatable {
@@ -237,9 +261,11 @@ enum SwiggyBridgeClient {
     }
 
     /// The whole cart with new quantities; a line left out (or at 0) is removed.
-    static func updateCart(_ lines: [CartLine]) async throws -> InstamartCart {
+    static func updateCart(_ lines: [CartLine], addressId: String? = nil) async throws -> InstamartCart {
         let items: [[String: Any]] = lines.map { ["spinId": $0.spinId, "skuId": $0.skuId, "quantity": $0.quantity] }
-        return try await post("instamart/update", body: ["items": items])
+        var payload: [String: Any] = ["items": items]
+        if let addressId, !addressId.isEmpty { payload["addressId"] = addressId }
+        return try await post("instamart/update", body: payload)
     }
 
     static func food(for dish: String) async throws -> FoodResults {

@@ -151,5 +151,37 @@ class CountFromTheCart(unittest.TestCase):
         self.assertEqual(bridge._cart_quantity({}), 1)
 
 
+class AddressSelection(unittest.TestCase):
+    def _sw(self, addresses, default_id=None):
+        sw = object.__new__(bridge.Swiggy)
+        sw.address_path = os.path.join(tempfile.mkdtemp(), "addr.json")
+        sw.address = None
+        sw.address_at = 0.0
+        class FakeAddrServer:
+            def call(self, tool, arguments):
+                assert tool == "get_addresses"
+                return {"addresses": addresses, "resolution": {"defaultAddressId": default_id}}
+        sw.im = FakeAddrServer()
+        return sw
+
+    def test_prefers_saved_or_requested_address_and_falls_back_to_default(self):
+        addrs = [
+            {"id": "a1", "annotation": "Old", "addressLine": "Excello Estancia"},
+            {"id": "a2", "annotation": "HOME", "addressLine": "Unnati Griham Apartments"},
+        ]
+        sw = self._sw(addrs, default_id="a1")
+        # No preference -> Swiggy's default
+        self.assertEqual(sw.list_addresses()["selectedId"], "a1")
+        # Explicit selection -> saved and preferred on future calls
+        sw._remember_address_id("a2")
+        listed = sw.list_addresses()
+        self.assertEqual(listed["selectedId"], "a2")
+        self.assertEqual([a["label"] for a in listed["addresses"]], ["Old", "HOME"])
+        self.assertEqual(sw._address(sw.im)["id"], "a2")
+        # Removed/stale saved address -> falls back cleanly to default
+        sw._remember_address_id("deleted-id")
+        self.assertEqual(sw._address(sw.im)["id"], "a1")
+
+
 if __name__ == "__main__":
     unittest.main()

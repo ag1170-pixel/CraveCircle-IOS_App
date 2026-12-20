@@ -58,7 +58,20 @@ final class SwiggyCartSync {
     @ObservationIgnored private var rateLimited = false
     private static let maxAttempts = 5
 
-    private init() {}
+    static let addressStorageKey = "swiggy_selected_address_id"
+    var selectedAddressId: String? {
+        didSet {
+            if let selectedAddressId, !selectedAddressId.isEmpty {
+                UserDefaults.standard.set(selectedAddressId, forKey: Self.addressStorageKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.addressStorageKey)
+            }
+        }
+    }
+
+    private init() {
+        selectedAddressId = UserDefaults.standard.string(forKey: Self.addressStorageKey)
+    }
 
     /// The grocery list changed: rebuild the cart after a short pause. An empty list leaves the
     /// Swiggy cart alone (the user may have shopped already).
@@ -116,6 +129,14 @@ final class SwiggyCartSync {
         phase = .idle
     }
 
+    /// Switch delivery address and invalidate the cached cart so the next build uses the new address.
+    func selectAddress(_ id: String) {
+        let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean != selectedAddressId else { return }
+        selectedAddressId = clean
+        forgetBuiltCart()
+    }
+
     /// Disconnected (or signed out): forget the cart we built for that account.
     func reset() {
         debounce?.cancel()
@@ -128,6 +149,7 @@ final class SwiggyCartSync {
         attempts = 0
         retryAt = nil
         rateLimited = false
+        selectedAddressId = nil
     }
 
     /// The +/- steppers changed the cart; keep it so reopening shows the same quantities.
@@ -149,7 +171,8 @@ final class SwiggyCartSync {
         items = wanted
         mode = wantedMode
         phase = .syncing
-        let task = Task { try await SwiggyBridgeClient.instamartCart(for: wanted, mode: wantedMode) }
+        let addressId = selectedAddressId
+        let task = Task { try await SwiggyBridgeClient.instamartCart(for: wanted, mode: wantedMode, addressId: addressId) }
         build = task
         Task { [weak self] in
             let result = await task.result

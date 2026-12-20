@@ -33,6 +33,10 @@ struct InstamartCartSheet: View {
     @State private var errorText: String?
     @State private var needsAddress = false
     @State private var showSwiggyConnect = false
+    @State private var showAddressPicker = false
+    @State private var savedAddresses: [SwiggyBridgeClient.SavedAddress] = []
+    @State private var addressesLoading = false
+    @State private var addressesError: String?
     @State private var updateError: String?
     @State private var loading = true
     @State private var lastTried: Date?             // shown under an error, so a retry visibly ran
@@ -90,28 +94,114 @@ struct InstamartCartSheet: View {
             }
         }
         .swiggyConnectSheet(isPresented: $showSwiggyConnect) { Task { await build() } }
+        .sheet(isPresented: $showAddressPicker) {
+            addressPickerSheet
+        }
     }
 
     // MARK: Header
 
     private var addressTitle: some View {
-        VStack(spacing: 1) {
-            HStack(spacing: 5) {            // not a Label: toolbars show a Label as its icon only
-                Image(systemName: "house.fill").font(.system(size: 12, weight: .bold))
-                Text("Your cart")
+        Button {
+            Haptics.tap()
+            showAddressPicker = true
+            Task { await loadAddresses() }
+        } label: {
+            VStack(spacing: 1) {
+                HStack(spacing: 5) {            // not a Label: toolbars show a Label as its icon only
+                    Image(systemName: "house.fill").font(.system(size: 12, weight: .bold))
+                    Text("Your cart")
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+                .font(AppFont.body(14, weight: .bold))
+                .foregroundStyle(AppTheme.textPrimary)
+                if let address = cart?.address, !address.isEmpty {
+                    Text(address)
+                        .font(AppFont.body(11))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } else {
+                    Text("Tap to choose delivery address")
+                        .font(AppFont.body(11))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .lineLimit(1)
+                }
             }
-            .font(AppFont.body(14, weight: .bold))
-            .foregroundStyle(AppTheme.textPrimary)
-            if let address = cart?.address, !address.isEmpty {
-                Text(address)
-                    .font(AppFont.body(11))
-                    .foregroundStyle(AppTheme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+            .frame(maxWidth: 260)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Choose which saved Swiggy address to fill")
+    }
+
+    private var addressPickerSheet: some View {
+        NavigationStack {
+            Group {
+                if addressesLoading && savedAddresses.isEmpty {
+                    ProgressView("Loading Swiggy addresses…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let addressesError, savedAddresses.isEmpty {
+                    VStack(spacing: AppSpacing.sm) {
+                        Text(addressesError)
+                            .font(AppFont.body(14))
+                            .foregroundStyle(AppTheme.textSecondary)
+                            .multilineTextAlignment(.center)
+                        Button("Try again") { Task { await loadAddresses() } }
+                            .font(AppFont.body(14, weight: .bold))
+                            .foregroundStyle(AppTheme.brand)
+                    }
+                    .padding(AppSpacing.lg)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List(savedAddresses) { addr in
+                        let activeId = SwiggyCartSync.shared.selectedAddressId ?? cart?.addressId
+                        let isSelected = activeId == addr.id || (activeId == nil && addr.isDefault)
+                        Button {
+                            chooseAddress(addr)
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundStyle(isSelected ? AppTheme.brand : AppTheme.textTertiary)
+                                    .padding(.top, 2)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(addr.displayLabel)
+                                            .font(AppFont.body(15, weight: .bold))
+                                            .foregroundStyle(AppTheme.textPrimary)
+                                        if addr.isDefault {
+                                            Text("Default")
+                                                .font(AppFont.body(11, weight: .semibold))
+                                                .foregroundStyle(AppTheme.brand)
+                                        }
+                                    }
+                                    Text(addr.addressLine)
+                                        .font(AppFont.body(13))
+                                        .foregroundStyle(AppTheme.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .background(AppTheme.background)
+            .navigationTitle("Delivery address")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { showAddressPicker = false }
+                }
             }
         }
-        .frame(maxWidth: 260)
-        .accessibilityElement(children: .combine)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     private func savingsStrip(_ amount: Double) -> some View {
@@ -690,6 +780,32 @@ struct InstamartCartSheet: View {
         loading = false
     }
 
+    private func loadAddresses() async {
+        addressesLoading = true
+        addressesError = nil
+        do {
+            let reply = try await SwiggyBridgeClient.addresses()
+            savedAddresses = reply.addresses
+            if SwiggyCartSync.shared.selectedAddressId == nil, let selectedId = reply.selectedId {
+                SwiggyCartSync.shared.selectedAddressId = selectedId
+            }
+        } catch {
+            addressesError = error.localizedDescription
+        }
+        addressesLoading = false
+    }
+
+    private func chooseAddress(_ addr: SwiggyBridgeClient.SavedAddress) {
+        Haptics.select()
+        showAddressPicker = false
+        guard addr.id != (SwiggyCartSync.shared.selectedAddressId ?? cart?.addressId) else { return }
+        SwiggyCartSync.shared.selectAddress(addr.id)
+        cart = nil
+        errorText = nil
+        loading = true
+        Task { await build() }
+    }
+
     /// -/+ : send the whole cart with the new quantity; Swiggy answers with the new bill.
     private func change(_ line: SwiggyBridgeClient.CartLine, by delta: Int,
                         in cart: SwiggyBridgeClient.InstamartCart) async {
@@ -702,7 +818,7 @@ struct InstamartCartSheet: View {
         updatingLine = line.spinId
         updateError = nil
         do {
-            let updated = try await SwiggyBridgeClient.updateCart(lines)
+            let updated = try await SwiggyBridgeClient.updateCart(lines, addressId: SwiggyCartSync.shared.selectedAddressId ?? cart.addressId)
             withAnimation(AppMotion.snappy) { self.cart = updated }
             SwiggyCartSync.shared.remember(updated)
         } catch {
