@@ -12,6 +12,9 @@ services:
       WHISPER_COMPUTE_TYPE: float16
       WHISPER_BEAM_SIZE: "1"
       YTDLP_TIMEOUT_S: "45"
+      # Shared-key gate (app/middleware). Set in the host .env next to this compose
+      # file on the homelab; empty = gate off (local dev). See app/main.py _require_api_key.
+      WHISPER_API_KEY: ${WHISPER_API_KEY:-}
       COOKIES_FILE: /cookies/cookies.txt
       DB_PATH: /models/cravecircle_admin.db
       LLM_TRANSLATOR_URL: http://ollama:11434/v1

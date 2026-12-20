@@ -583,6 +583,35 @@ final class IngredientListFormatTests: XCTestCase {
     }
 }
 
+final class ReelURLCanonicalKeyTests: XCTestCase {
+    func testInstagramLinkShapesShareOneKey() {
+        let expected = ReelURL.canonicalKey("https://www.instagram.com/reel/AbC123xYz/")
+        XCTAssertNotNil(expected)
+        XCTAssertEqual(ReelURL.canonicalKey("https://www.instagram.com/p/AbC123xYz/?hl=en"), expected)
+        XCTAssertEqual(ReelURL.canonicalKey("https://instagram.com/reels/AbC123xYz"), expected)
+        XCTAssertEqual(ReelURL.canonicalKey("https://www.instagram.com/reel/AbC123xYz/?utm_source=ig_web"), expected)
+    }
+
+    func testShortcodeCaseIsSignificant() {
+        XCTAssertNotEqual(ReelURL.canonicalKey("https://www.instagram.com/reel/AbC123/"),
+                          ReelURL.canonicalKey("https://www.instagram.com/reel/abc123/"))
+    }
+
+    func testYouTubeShapesShareOneKey() {
+        let expected = ReelURL.canonicalKey("https://www.youtube.com/shorts/dQw4w9WgXcQ")
+        XCTAssertNotNil(expected)
+        XCTAssertEqual(ReelURL.canonicalKey("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"), expected)
+        XCTAssertEqual(ReelURL.canonicalKey("https://youtu.be/dQw4w9WgXcQ?si=xyz"), expected)
+    }
+
+    func testUnsupportedLinksHaveNoKey() {
+        XCTAssertNil(ReelURL.canonicalKey("https://www.instagram.com/some.creator/"))
+        XCTAssertNil(ReelURL.canonicalKey("https://example.com/reel/AbC123/"))
+        XCTAssertNil(ReelURL.canonicalKey("cravecircle://import/reel/some-uuid"))
+        XCTAssertNil(ReelURL.canonicalKey(""))
+    }
+}
+
 final class TranscriptListenTests: XCTestCase {
     func testFewWordsAreNotEnough() {
         XCTAssertFalse(TranscriptListen.heardEnough("mix two cups of flour then bake"))

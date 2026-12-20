@@ -23,15 +23,21 @@ struct AppConfig {
     let supabaseURL: URL
     let supabaseAnonKey: String
     let isServiceRoleKeyConfigured: Bool
+    /// Public Cloudflare tunnel to the import backend (no Tailscale needed).
+    static let defaultAPIBaseURL = "https://import.cravecircle.cc"
+
     /// Stand-in servers, tried in order only when the main one (homelab) doesn't answer: Aditya's Mac
     /// (and any other replica) behind backup.cravecircle.cc. Info.plist API_BACKUP_URLS (comma
     /// separated) overrides it.
-    /// Public Cloudflare tunnel to the import backend (no Tailscale needed).
-    static let defaultAPIBaseURL = "https://import.cravecircle.cc"
     static var backupAPIBaseURLs: [URL] {
         let raw = (Bundle.main.infoDictionary?["API_BACKUP_URLS"] as? String) ?? "https://backup.cravecircle.cc"
         return raw.split(separator: ",").compactMap { URL(string: $0.trimmingCharacters(in: .whitespaces)) }
     }
+
+    /// Shared key for the import server (`import.cravecircle.cc`), sent as `X-Api-Key`.
+    /// Nil when this build has none (dev server without a key). Substituted
+    /// into Info.plist at build time from Local.xcconfig, never a literal.
+    let importAPIKey: String?
     static let privacyPolicyURL = URL(string: "https://cravecircle.cc/privacy")!
     static let termsOfServiceURL = URL(string: "https://cravecircle.cc/terms")!
     static let supportURL = URL(string: "https://cravecircle.cc/support")!
@@ -75,7 +81,8 @@ struct AppConfig {
             apiBaseURL: apiURL,
             supabaseURL: supabaseURL,
             supabaseAnonKey: safeAnonKey,
-            isServiceRoleKeyConfigured: serviceRoleDetected
+            isServiceRoleKeyConfigured: serviceRoleDetected,
+            importAPIKey: Self.importKey(dict: dict, env: env)
         )
     }
 
@@ -99,6 +106,18 @@ struct AppConfig {
         case (100, 64...127): return false         // Tailscale / CGNAT
         default: return true
         }
+    }
+
+    /// Import-server key: `IMPORT_API_KEY` env (dev) wins, else the Info.plist value
+    /// substituted at build time. An unsubstituted `$(IMPORT_API_KEY)` (Xcode build
+    /// with no Local.xcconfig entry) counts as missing.
+    private static func importKey(dict: [String: Any], env: [String: String]) -> String? {
+        if let fromEnv = env["IMPORT_API_KEY"]?.trimmingCharacters(in: .whitespaces), !fromEnv.isEmpty {
+            return fromEnv
+        }
+        guard let value = dict["ImportAPIKey"] as? String else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed.hasPrefix("$(") ? nil : trimmed
     }
 
     private static func jwtRole(from token: String) -> String? {

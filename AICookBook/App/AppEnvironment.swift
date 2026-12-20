@@ -1969,6 +1969,9 @@ final class AppEnvironment {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         if importQueue.contains(trimmed) { return }
+        // Same post under a different link shape (?hl=en, /p/ vs /reel/) is still the same import.
+        if let key = ReelURL.canonicalKey(trimmed),
+           importQueue.contains(where: { ReelURL.canonicalKey($0) == key }) { return }
         importQueue.append(trimmed)
     }
 
@@ -2020,8 +2023,9 @@ final class AppEnvironment {
         await importFromPhoto(image, caption: caption, recognized: ocr)
     }
 
-    /// Resume watching a server-side import the Share Extension already started (it POSTs
-    /// /reels/import and hands us the job id). Shows the live progress UI and, on completion,
+    /// Resume watching a server-side import. Legacy: the Share Extension no longer submits
+    /// server jobs (on-device import is canonical since 2026-12-20) — this only drains a
+    /// job id stashed by an older build. Shows the live progress UI and, on completion,
     /// fetches the recipe, marks it as the user's, and files it in the library — same as an in-app
     /// import, but the heavy work ran on the server so it worked even while the app was closed.
     func resumeSharedImport(jobId: String) {
@@ -2038,6 +2042,21 @@ final class AppEnvironment {
         defer { PerformanceDiagnostics.record("Link recipe import", since: performanceStart) }
         // Guests browse everything, but importing is a write — route them to sign-in instead.
         guard await MainActor.run(body: { requireRealSessionOrPrompt(reason: .importRecipe) }) else { return }
+        // Already in the library? Re-importing the same reel used to create a second
+        // copy. When idle, open the existing recipe instead of downloading it again.
+        // (When busy, the queue path below handles it — the pump re-enters here when
+        // the current import finishes, by which time the first copy is in `recipes`.)
+        let isIdle = await MainActor.run { importState == .idle }
+        if isIdle, let key = ReelURL.canonicalKey(instagramURL),
+           let existing = await MainActor.run(body: {
+               recipes.first(where: { ReelURL.canonicalKey($0.sourceUrl ?? "") == key })
+           }) {
+            await MainActor.run {
+                selectRecipe(existing)
+                importState = .done(recipeId: existing.id)
+            }
+            return
+        }
         // Busy with another import? Queue plain-URL calls (no caption/OCR extras) and bail.
         // The pump will auto-start the queued URL when the current one finishes/fails/cancels.
         let plainURLCall = (extraOnScreen == nil) && (extraCaption == nil)
@@ -2076,7 +2095,7 @@ final class AppEnvironment {
 
             let resolvedThumb = Self.absoluteMediaURL(reel.thumbnail, apiBase: await apiClient.currentBaseURL())
             // Start the poster download now, while the CDN link is fresh, overlapping the listen.
-            let coverTask = Task { await Self.fetchCover(resolvedThumb) }
+            let coverTask = Task { await self.fetchCover(resolvedThumb) }
             let caption = [reel.caption, extraCaption].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
             await _importFromVideo(
                 localAudio, caption: caption.isEmpty ? nil : caption, title: reel.title, thumbnailUrl: resolvedThumb,
@@ -2136,7 +2155,7 @@ final class AppEnvironment {
         guard let downloadUrl = Self.absoluteMediaURL(reel.downloadUrl, apiBase: await apiClient.currentBaseURL()).flatMap(URL.init(string:)) else {
             throw URLError(.badURL)
         }
-        let (tempFileUrl, _) = try await URLSession.shared.download(from: downloadUrl)
+        let (tempFileUrl, _) = try await URLSession.shared.download(for: importServerRequest(downloadUrl))
         if Task.isCancelled {
             try? FileManager.default.removeItem(at: tempFileUrl)
             throw CancellationError()
@@ -2151,6 +2170,18 @@ final class AppEnvironment {
         return (local, reel)
     }
 
+    /// Request for a file on our own import server, keyed when the host matches the
+    /// configured API host. External URLs (Instagram CDN posters, food sites) never
+    /// get the key.
+    func importServerRequest(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url)
+        if url.host?.lowercased() == config.apiBaseURL.host?.lowercased(),
+           let key = config.importAPIKey, !key.isEmpty {
+            request.setValue(key, forHTTPHeaderField: "X-Api-Key")
+        }
+        return request
+    }
+
     private static func absoluteMediaURL(_ path: String?, apiBase: URL) -> String? {
         guard let path, !path.isEmpty else { return nil }
         if path.starts(with: "http") { return path }
@@ -2158,9 +2189,9 @@ final class AppEnvironment {
     }
 
     /// Reel poster, saved while the link still works. Nil when the CDN refuses or the body isn't an image.
-    private static func fetchCover(_ urlString: String?) async -> Data? {
+    private func fetchCover(_ urlString: String?) async -> Data? {
         guard let urlString, let url = URL(string: urlString), url.scheme?.hasPrefix("http") == true else { return nil }
-        var request = URLRequest(url: url)
+        var request = importServerRequest(url)
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
@@ -2171,6 +2202,13 @@ final class AppEnvironment {
     /// Turn raw network errors into something a cook understands — and always point at the on-device
     /// path (pick a video), which needs no server, as the fallback.
     private func friendlyImportError(_ error: Error) -> String {
+        // The import server's own reason ({"detail": ...} on its 400s) is already
+        // user-facing — e.g. "This post needs a sign-in to download…". Show it as-is
+        // instead of replacing a specific explanation with a generic failure.
+        if let apiError = error as? APIError, case .serverError(let message) = apiError,
+           !message.hasPrefix("Server error") {
+            return message
+        }
         if let urlError = error as? URLError {
             switch urlError.code {
             case .notConnectedToInternet:
@@ -2735,7 +2773,7 @@ final class AppEnvironment {
             covered = true
         }
         if !covered, let serverFrame,
-           let data = await Self.fetchCover(Self.absoluteMediaURL(serverFrame, apiBase: await apiClient.currentBaseURL())),
+           let data = await fetchCover(Self.absoluteMediaURL(serverFrame, apiBase: await apiClient.currentBaseURL())),
            LocalStore.saveData(data, to: "thumb-\(recipe.id).jpg") != nil {
             recipe.thumbnailUrl = "thumb-\(recipe.id).jpg"
             covered = true
@@ -2747,7 +2785,7 @@ final class AppEnvironment {
         }
         if !covered, let remote = thumbnailUrl, let rurl = URL(string: remote),
            rurl.scheme?.hasPrefix("http") == true,
-           let (data, _) = try? await URLSession.shared.data(from: rurl),
+           let (data, _) = try? await URLSession.shared.data(for: importServerRequest(rurl)),
            LocalStore.saveData(data, to: "thumb-\(recipe.id).jpg") != nil {
             recipe.thumbnailUrl = "thumb-\(recipe.id).jpg"
             covered = true
@@ -2778,7 +2816,7 @@ final class AppEnvironment {
             ? config.apiBaseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + raw
             : raw
         guard let remote = URL(string: absolute) else { return recipe }
-        var request = URLRequest(url: remote)
+        var request = importServerRequest(remote)
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
