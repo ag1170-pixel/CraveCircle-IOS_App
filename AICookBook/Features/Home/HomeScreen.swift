@@ -288,14 +288,22 @@ struct HomeScreen: View {
     }
 
     /// Focus the search box after the Home tab has settled on screen (focus set during the tab
-    /// switch gets dropped), scrolling the field into view by clearing any active search first.
+    /// switch gets dropped), scrolling the field into view by clearing any pushed sub-page first.
     private func focusSearchSoon(_ proxy: ScrollViewProxy) {
         environment.pendingSearchFocus = false
+        showMealPlan = false
+        libraryFilter = nil
+        showCommunity = false
+        seeAll = nil
+        showNotifications = false
+        showShared = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             withAnimation(.easeOut(duration: 0.25)) {
                 proxy.scrollTo("home-search", anchor: .top)
             }
-            searchFocused = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                searchFocused = true
+            }
         }
     }
 

@@ -105,7 +105,7 @@ struct QuickActionsView: View {
     var body: some View {
         VStack(spacing: 10) {
             // ── Search bar ──
-            Link(destination: URL(string: "cravecircle://home")!) {
+            Link(destination: URL(string: "cravecircle://search")!) {
                 HStack(spacing: 8) {
                     // Brand bowl glyph (di-brand lives in THIS widget's catalog — the app's
                     // CraveCircleLogo asset isn't visible to the widget bundle).
