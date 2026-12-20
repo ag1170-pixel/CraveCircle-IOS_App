@@ -110,7 +110,7 @@ private struct SharedRecordRow: View {
                         .foregroundStyle(AppTheme.textPrimary)
                         .lineLimit(1)
 
-                    Text(record.fromUserId == environment.currentUser?.id ? "Sent via \(record.channel ?? "Link")" : "Received")
+                    Text(subtitleLine)
                         .font(AppFont.body(13))
                         .foregroundStyle(AppTheme.textSecondary)
                 }
@@ -128,5 +128,18 @@ private struct SharedRecordRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private var subtitleLine: String {
+        if record.fromUserId == environment.currentUser?.id {
+            if let recipient = record.recipientDisplay {
+                return "To \(recipient)"
+            }
+            return "Sent via \(record.channel ?? "Link")"
+        }
+        if let sender = record.senderDisplay {
+            return "From \(sender)"
+        }
+        return "Received"
     }
 }
