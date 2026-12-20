@@ -2090,3 +2090,23 @@ final class GuestImportAllowanceTests: XCTestCase {
         XCTAssertEqual(GuestImportAllowance.remaining(used: 7), 0)
     }
 }
+
+final class SwiggyCartPeekTests: XCTestCase {
+    func testDemoModePeekNeverRebuildsCachedCart() throws {
+        let json = Data(#"{"spinIds":[],"count":0,"demo":true}"#.utf8)
+        let peek = try JSONDecoder().decode(SwiggyBridgeClient.CartPeek.self, from: json)
+        XCTAssertTrue(peek.isDemo)
+        XCTAssertFalse(peek.needsRebuild(for: ["spin-1", "spin-2"]),
+                       "demo bridge always returns spinIds=[]; keep the cached demo cart")
+    }
+
+    func testLiveModePeekRebuildsOnlyWhenLinesMissing() throws {
+        let partial = try JSONDecoder().decode(
+            SwiggyBridgeClient.CartPeek.self,
+            from: Data(#"{"spinIds":["spin-1"],"count":1}"#.utf8)
+        )
+        XCTAssertFalse(partial.isDemo)
+        XCTAssertTrue(partial.needsRebuild(for: ["spin-1", "spin-2"]))
+        XCTAssertFalse(partial.needsRebuild(for: ["spin-1"]))
+    }
+}

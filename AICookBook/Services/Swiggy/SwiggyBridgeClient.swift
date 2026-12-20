@@ -218,14 +218,25 @@ enum SwiggyBridgeClient {
         return try await post("instamart/cart", body: ["items": body, "mode": mode.rawValue])
     }
 
-    /// The whole cart with new quantities; a line left out (or at 0) is removed.
-    /// The products Swiggy really holds in this person's cart right now.
-    static func cartSpinIDs() async throws -> Set<String> {
-        struct Peek: Decodable { let spinIds: [String] }
-        let peek: Peek = try await post("instamart/peek", body: [:])
-        return Set(peek.spinIds)
+    struct CartPeek: Decodable, Equatable {
+        let spinIds: [String]
+        let demo: Bool?
+
+        /// True when the bridge answered in demo mode (no live Swiggy cart exists).
+        var isDemo: Bool { demo == true }
+
+        /// Only live peeks with missing lines should invalidate the cached cart.
+        func needsRebuild(for lineSpinIds: [String]) -> Bool {
+            !isDemo && !Set(lineSpinIds).isSubset(of: Set(spinIds))
+        }
     }
 
+    /// The products Swiggy really holds in this person's cart right now.
+    static func cartSpinIDs() async throws -> CartPeek {
+        try await post("instamart/peek", body: [:])
+    }
+
+    /// The whole cart with new quantities; a line left out (or at 0) is removed.
     static func updateCart(_ lines: [CartLine]) async throws -> InstamartCart {
         let items: [[String: Any]] = lines.map { ["spinId": $0.spinId, "skuId": $0.skuId, "quantity": $0.quantity] }
         return try await post("instamart/update", body: ["items": items])
