@@ -143,9 +143,10 @@ enum RecipeFinish {
                    options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    /// Something to do is written there: not "", "•", "3." or "Step 2:".
+    /// Something to do is written there: not "", "•", "3.", "Step 2:" or a bare "Hint-.".
     static func isRealStep(_ text: String) -> Bool {
-        hasLetters(text.replacingOccurrences(of: #"^\s*step\s*\d*\s*[:.)\-]*"#, with: "", options: [.regularExpression, .caseInsensitive]))
+        hasLetters(ReelCaption.withoutHashtags(text).replacingOccurrences(of: #"^\s*(?:step\s*\d*|(?:hints?|notes?|tips?|optional)\W*$)\s*[:.)\-]*"#, with: "",
+                                             options: [.regularExpression, .caseInsensitive]))
     }
 
     private static func hasLetters(_ text: String) -> Bool {

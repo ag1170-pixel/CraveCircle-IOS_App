@@ -1920,6 +1920,24 @@ class ReelDownloadResponse(BaseModel):
     thumbnail: Optional[str]
     download_url: str
 
+def _small_silent_video(path: str) -> str:
+    """The phone only reads the words on the video (the sound went separately), so send it small:
+    8 MB took over a minute to arrive and the import gave up (2026-12-21). The original on failure."""
+    if os.path.getsize(path) < 1_000_000:
+        return path
+    small = f"{os.path.splitext(path)[0]}_s.mp4"
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", path, "-an", "-vf", "fps=6,scale='min(540,iw)':-2", "-c:v", "libx264",
+             "-preset", "veryfast", "-crf", "29", "-pix_fmt", "yuv420p", "-movflags", "+faststart", small],
+            check=True, capture_output=True, timeout=25)
+        if 0 < os.path.getsize(small) < os.path.getsize(path):
+            return small
+    except Exception as exc:
+        print(f"small video failed: {exc}", file=sys.stderr)
+    return path
+
+
 @app.post("/reels/download", response_model=ReelDownloadResponse)
 def download_reel(req: ReelDownloadRequest, bg: BackgroundTasks):
     media_id = f"reel_{uuid.uuid4().hex[:12]}"
@@ -1978,6 +1996,8 @@ def download_reel(req: ReelDownloadRequest, bg: BackgroundTasks):
                 thumbnail = f"/reels/media/{media_id}.jpg"
         except Exception:
             pass
+        actual_file = _small_silent_video(actual_file)
+        filename = os.path.basename(actual_file)
 
     bg.add_task(_clean_old_media)
 

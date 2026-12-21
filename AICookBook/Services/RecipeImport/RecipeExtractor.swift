@@ -249,7 +249,8 @@ enum RecipeExtractor {
 
     private static func heuristic(transcript: String, caption: String?, onScreenText: String?,
                                  ownerId: String, sourceLanguage: String?) -> Recipe {
-        let text = [caption, onScreenText, transcript].compactMap { $0 }.joined(separator: "\n")
+        let text = ReelCaption.withoutHashtags([caption, onScreenText, transcript].compactMap { $0 }.joined(separator: "\n"))
+        let dish = NutritionEstimator.dishTitle(in: text)
 
         // Ingredients: lines that carry a quantity + unit (works well on OCR'd overlays).
         let ingredientItems = ingredientLines(from: text)
@@ -262,11 +263,11 @@ enum RecipeExtractor {
         let sentences = text
             .split(whereSeparator: { ".!?\n".contains($0) })
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { $0.count > 8 && !ingredientSet.contains($0.lowercased()) }
+            .filter { line in line.count > 8 && !ingredientSet.contains(line.lowercased()) && !(dish.map { ReelCaption.sameWords($0, line) } ?? false) }
         let steps = sentences.prefix(14).enumerated()
             .map { DirectionStep(stepIndex: $0.offset + 1, text: Self.clean(String($0.element))) }
 
-        let title = NutritionEstimator.dishTitle(in: text) ?? "Imported Recipe"
+        let title = dish ?? "Imported Recipe"
 
         return Recipe(
             id: UUID().uuidString, ownerId: ownerId,
