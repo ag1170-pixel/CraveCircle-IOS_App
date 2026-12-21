@@ -37,15 +37,19 @@ struct WebImportScreen: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var model: WebImportModel
     @State private var saving = false
+    private let search: String?
 
     /// `search`: a dish to look up straight away ("jalebi"). Nil starts on Google's front page.
     init(search: String? = nil, onSaved: @escaping () -> Void) {
         self.onSaved = onSaved
+        self.search = search
         _model = State(initialValue: WebImportModel(startURL: RecipeWebSearch.url(for: search)))
     }
 
     var body: some View {
         WebImportRepresentable(model: model)
+            // A web view with no page yet is a black rectangle: say what is happening instead.
+            .overlay { if !model.hasPage { firstLoad } }
             .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
             .safeAreaInset(edge: .top, spacing: 0) {
                 topChrome
@@ -59,6 +63,27 @@ struct WebImportScreen: View {
             .onChange(of: model.recipe != nil) { wasReady, isReady in
                 if !wasReady && isReady { Haptics.success() }
             }
+    }
+
+    private var firstLoad: some View {
+        VStack(spacing: AppSpacing.md) {
+            if model.failed {
+                Image(systemName: "wifi.exclamationmark")
+                    .font(.system(size: 34))
+                    .foregroundStyle(AppTheme.textTertiary)
+                Button("Try again") { Haptics.tap(); model.reload() }
+                    .font(AppFont.body(16, weight: .semibold))
+                    .foregroundStyle(AppTheme.accentInk)
+                    .frame(minHeight: 44)
+            } else {
+                ProgressView().controlSize(.large).tint(AppTheme.textPrimary)
+                Text(search.map { "Searching the web for “\($0)”…" } ?? "Opening Google…")
+                    .font(AppFont.body(15, weight: .medium))
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppScreenBackground())
     }
 
     private var topChrome: some View {
@@ -173,6 +198,7 @@ struct WebImportScreen: View {
 
     private var saveButton: some View {
         let ready = model.recipe != nil
+        let have = model.recipe.flatMap(environment.savedWebRecipe) != nil
         return Button {
             guard let recipe = model.recipe, !saving else { return }
             saving = true
@@ -191,7 +217,7 @@ struct WebImportScreen: View {
                         .font(.system(size: 16, weight: .bold))
                         .transition(.scale.combined(with: .opacity))
                 }
-                Text(saving ? "Saving…" : (ready ? "Save Recipe" : "Open a recipe website"))
+                Text(saving ? "Saving…" : (have ? "Open your saved recipe" : ready ? "Save Recipe" : model.guide == .looking ? "Reading the page…" : "Open a recipe website"))
                     .font(AppFont.body(16, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -361,9 +387,15 @@ final class WebImportModel {
     /// The last tap was on a video, which was not opened. Cleared by the next page.
     private(set) var tappedVideo = false
     private var pageURL: URL?
+    /// A page with words on it has been drawn at least once. (Google's arrives empty first.)
+    private(set) var hasPage = false
+    /// Tapped, and the new page isn't here yet.
+    private(set) var opening = true
+    private(set) var failed = false
     /// What the line at the top says.
     var guide: WebImportGuide {
-        WebImportGuide.step(url: pageURL, hasRecipe: recipe != nil, pageRead: pageRead, tappedVideo: tappedVideo)
+        WebImportGuide.step(url: pageURL, hasRecipe: recipe != nil, pageRead: pageRead, tappedVideo: tappedVideo,
+                            opening: opening, failed: failed)
     }
     var isSearchHost: Bool {
         pageURL.map(WebRecipeParser.isSearchHost) ?? true
@@ -414,8 +446,16 @@ final class WebImportModel {
         webView.load(URLRequest(url: startURL))
     }
 
-    func reload() { webView.reload() }
-    func stopLoading() { webView.stopLoading() }
+    func reload() {
+        failed = false
+        if webView.url == nil { opening = true; webView.load(URLRequest(url: startURL)) } else { webView.reload() }
+    }
+    /// The person stopped a slow page: read what is already on screen.
+    func stopLoading() {
+        webView.stopLoading()
+        opening = false
+        if webView.url == nil { failed = true } else { hasPage = true; scheduleRead() }
+    }
     func goBack() { if webView.canGoBack { webView.goBack() } }
     func goForward() { if webView.canGoForward { webView.goForward() } }
 
@@ -436,20 +476,56 @@ final class WebImportModel {
     }
 
     fileprivate func pageStarted() {
+        readTask?.cancel()
         recipe = nil
         pageRead = false
         tappedVideo = false
-        noteNavigation()
+        failed = false
+        opening = true
     }
+
+    /// The page is on screen. Its recipe is in the first lines, but the page only "finishes" when
+    /// every advert has: waiting for that left Save switched off over a recipe people could see.
+    /// So look now, and again as more arrives. `scheduleRead` has the last word.
+    fileprivate func pageArrived() {
+        opening = false
+        failed = false
+        noteNavigation()
+        if !hasPage { waitForWords() }
+        readTask?.cancel()
+        readTask = Task { [weak self] in
+            for wait in [250, 500, 1_000, 2_000, 4_000, 8_000] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard !Task.isCancelled, let self, self.recipe == nil else { return }
+                self.readPage(last: false)
+            }
+        }
+    }
+
+    private func waitForWords() {
+        Task { [weak self] in
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let self, !self.hasPage else { return }
+                let count = try? await self.webView.evaluateJavaScript("document.body ? document.body.innerText.trim().length : 0") as? Int
+                if (count ?? 0) > 40 { break }
+            }
+            self?.hasPage = true
+        }
+    }
+
+    /// A tap that went nowhere (a refused video, a second tap): the old page is still the page.
+    fileprivate func openingEnded() { opening = false }
 
     /// A page that failed or never finishes must not say "Looking…" for ever.
     fileprivate func pageFailed() {
-        noteNavigation()
-        pageRead = true
+        opening = false
+        failed = true
     }
 
     fileprivate func refusedVideo() {
         tappedVideo = true
+        opening = false
         Haptics.warning()
     }
 
@@ -460,11 +536,12 @@ final class WebImportModel {
         readTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            self?.readPage()
+            self?.readPage(last: true)
         }
     }
 
-    private func readPage() {
+    /// `last`: the page is complete, so finding nothing means there is nothing.
+    private func readPage(last: Bool) {
         guard let page = webView.url, !WebRecipeParser.isSearchHost(page) else {
             recipe = nil
             return
@@ -476,33 +553,66 @@ final class WebImportModel {
                 let found = WebRecipeParser.recipe(blocks: read.blocks, pageURL: page, ownerId: owner, pageImage: read.image)
                 await MainActor.run { [weak self] in
                     guard let self, self.webView.url == page else { return }
-                    self.recipe = found
-                    self.pageRead = true
+                    if let found { self.recipe = self.recipe ?? found }
+                    if last { self.pageRead = true }
                 }
             }
         }
     }
 
-    private static let script = """
+    /// Hands back only the page's recipe. The whole block used to be cut at 80,000 letters, and a
+    /// page with many comments then read as "no recipe". Older sites mark the recipe up in the page
+    /// itself (microdata) and have no block at all.
+    static let script = """
     (function() {
       function abs(u) {
         if (!u) return "";
         try { return new URL(u, document.baseURI).href; } catch (e) { return ""; }
+      }
+      function isRecipe(t) { return [].concat(t || []).some(function(x) { return x === "Recipe" || /[/]Recipe$/.test(x); }); }
+      var budget = 5000;
+      function find(v) {
+        if (!v || typeof v !== "object" || budget-- < 0) return null;
+        if (!Array.isArray(v) && isRecipe(v["@type"])) return v;
+        for (var k in v) { var hit = find(v[k]); if (hit) return hit; }
+        return null;
       }
       var out = [];
       var nodes = document.querySelectorAll('script[type="application/ld+json"]');
       for (var i = 0; i < nodes.length && out.length < 4; i++) {
         var text = nodes[i].textContent || "";
         if (text.indexOf("Recipe") === -1) continue;
-        if (text.length > 80000) text = text.slice(0, 80000);
-        out.push(text);
+        try {
+          var node = find(JSON.parse(text.replace(/[\\u0000-\\u001f]+/g, " ")));
+          if (!node) continue;
+          ["review", "reviews", "comment", "video", "aggregateRating", "nutrition"].forEach(function(k) { delete node[k]; });
+          out.push(JSON.stringify(node));
+        } catch (e) { out.push(text.slice(0, 400000)); }
+      }
+      var box = out.length ? null : document.querySelector('[itemtype*="schema.org/Recipe"]');
+      if (box) {
+        var all = function(p) { return [].slice.call(box.querySelectorAll('[itemprop="' + p + '"]')); };
+        var words = function(e) { return (e.getAttribute("content") || e.innerText || e.textContent || "").trim(); };
+        var one = function(p) { var e = all(p)[0]; return e ? words(e) : undefined; };
+        var steps = [];
+        all("recipeInstructions").forEach(function(e) {
+          var li = [].slice.call(e.querySelectorAll("li, p"));
+          (li.length ? li : [e]).forEach(function(x) { steps.push(words(x)); });
+        });
+        var time = all("cookTime")[0] || all("totalTime")[0], pic = all("image")[0];
+        out.push(JSON.stringify({
+          "@type": "Recipe", name: one("name"), description: one("description"), recipeYield: one("recipeYield"),
+          recipeIngredient: all("recipeIngredient").concat(all("ingredients")).map(words), recipeInstructions: steps,
+          totalTime: time ? (time.getAttribute("datetime") || time.getAttribute("content") || undefined) : undefined,
+          image: pic ? abs(pic.getAttribute("src") || pic.getAttribute("content")) : undefined
+        }));
       }
       var og = document.querySelector('meta[property="og:image"], meta[name="og:image"]');
       return JSON.stringify({ blocks: out, image: abs(og && og.content) });
     })()
     """
 
-    private static func pageRead(from result: Any?) -> (blocks: [String], image: String?) {
+    static func pageRead(from result: Any?) -> (blocks: [String], image: String?) {
         guard let text = result as? String, let data = text.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ([], nil) }
         let image = obj["image"] as? String
@@ -531,16 +641,19 @@ private struct WebImportRepresentable: UIViewRepresentable {
             DispatchQueue.main.async { self.model.pageStarted() }
         }
 
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            DispatchQueue.main.async { self.model.pageArrived() }
+        }
+
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            guard (error as? URLError)?.code != .cancelled else { return }
-            DispatchQueue.main.async { self.model.pageFailed() }
+            // The page was already on screen when something in it broke off: read what is there.
+            DispatchQueue.main.async { self.model.scheduleRead() }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             // Stopped by us (a refused video, a new tap): not a failure.
             let ours = (error as NSError).domain == "WebKitErrorDomain" || (error as? URLError)?.code == .cancelled
-            guard !ours else { return }
-            DispatchQueue.main.async { self.model.pageFailed() }
+            DispatchQueue.main.async { ours ? self.model.openingEnded() : self.model.pageFailed() }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

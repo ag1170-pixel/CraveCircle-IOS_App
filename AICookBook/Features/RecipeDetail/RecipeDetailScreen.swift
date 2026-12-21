@@ -162,6 +162,7 @@ struct RecipeDetailScreen: View {
         // `initial`: a recipe opened before (estimate already cached) has its numbers ready before
         // this screen appears, so there is no later change to wait for.
         .onChange(of: environment.selectedRecipe, initial: true) { _, selected in
+            takeLatestText(selected)
             guard let selected, selected.id == recipe.id, selected.nutrition != recipe.nutrition else { return }
             // A refresh from the server brings the stored estimate back. Numbers already worked
             // out from the ingredients (they carry a breakdown) are not swapped for it.
@@ -682,6 +683,15 @@ struct RecipeDetailScreen: View {
         }
     }
 
+    /// The translation and the cover arrive after the page is open. This screen keeps its own copy
+    /// of the recipe, so without this it stayed in English until it was closed and opened again.
+    /// Reads the Library's copy, which already has any edit the person made.
+    private func takeLatestText(_ selected: Recipe?) {
+        guard selected?.id == recipe.id, !showEdit,
+              let latest = environment.recipes.first(where: { $0.id == recipe.id }) else { return }
+        if RecipeText(latest) != RecipeText(recipe) { recipe = RecipeText(latest).applied(to: recipe) }
+        if latest.thumbnailUrl != recipe.thumbnailUrl { recipe.thumbnailUrl = latest.thumbnailUrl }
+    }
 
     private func showBanner(_ text: String, undo: (() -> Void)? = nil) {
         groceryBannerText = text
@@ -940,7 +950,8 @@ struct RecipeDetailScreen: View {
         let userLang = AppLanguage(rawValue: preferredLang) ?? LanguagePrefs.default
         let isManual = !recipe.isImportedFromSocial
 
-        if isManual && environment.isOwner(of: recipe) {
+        // Written by them, not saved from a website, a photo or a reel.
+        if isManual && !recipe.staysOnThisPhone && environment.isOwner(of: recipe) {
             // The user's OWN published recipe — celebrate it so publishing feels rewarding.
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.seal.fill")
