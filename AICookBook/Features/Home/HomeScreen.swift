@@ -789,7 +789,7 @@ struct HomeScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if RecipeWebSearch.dish(query) != nil {
                         Text(result.isGuess ? "Pick a recipe from the web and save it here, or try these close ones."
-                                            : "Try these, or pick a recipe from the web and save it here.")
+                                            : "Try \(recipes.count == 1 ? "this" : "these"), or pick a recipe from the web and save it here.")
                             .font(AppFont.body(13))
                             .foregroundStyle(AppTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

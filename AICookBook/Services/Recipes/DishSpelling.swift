@@ -9,12 +9,13 @@
 //
 
 import Foundation
+import os
 
 enum DishSpelling {
     /// Two spellings of one word, or a small typing mistake.
     static func same(_ a: String, _ b: String) -> Bool {
         if a == b { return true }
-        guard min(a.count, b.count) >= 3 else { return false }
+        guard min(a.count, b.count) >= 3, abs(a.count - b.count) <= 4 else { return false }
         let x = sound(a), y = sound(b)
         if x == y { return true }
         let shorter = min(x.count, y.count)
@@ -26,6 +27,19 @@ enum DishSpelling {
     /// How a word sounds, so that spellings of the same dish meet: double letters count once
     /// ("panner", "daal", "tikka"), ee/i, oo/u, y/i, w/v, and the soft h ("bhindi", "kheema").
     static func sound(_ word: String) -> String {
+        if let known = sounds.withLock({ $0[word] }) { return known }
+        let made = readSound(word)
+        sounds.withLock {
+            if $0.count >= 5_000 { $0.removeAll(keepingCapacity: true) }
+            $0[word] = made
+        }
+        return made
+    }
+
+    /// Search runs on every letter typed, over the same titles: each word is worked out once.
+    private static let sounds = OSAllocatedUnfairLock(initialState: [String: String]())
+
+    private static func readSound(_ word: String) -> String {
         var s = word.lowercased().folding(options: .diacriticInsensitive, locale: nil)
         for (from, to) in [("ee", "i"), ("oo", "u"), ("ou", "u"), ("ck", "k"), ("ph", "f"), ("w", "v"), ("y", "i"), ("z", "j"), ("q", "k")] {
             s = s.replacingOccurrences(of: from, with: to)
