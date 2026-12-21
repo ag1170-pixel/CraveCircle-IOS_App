@@ -71,6 +71,9 @@ fi
 # G13 Import work never runs on the main thread: every `static func ... async` in RecipeImport and
 #     OnDeviceTranslator is `@concurrent`. SWIFT_APPROACHABLE_CONCURRENCY runs a plain async function
 #     on its caller's thread, so imports froze the screen for seconds (2026-12-21).
+# G14 Food names are checked in English: allergy, diet, search and cuisine checks read
+#     `linesForChecks`, never the lines on screen. In Hindi "contains peanuts" silently vanished
+#     (2026-12-21).
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -163,6 +166,11 @@ out=$(awk '
     { prev = $0 }
 ' AICookBook/Services/RecipeImport/*.swift AICookBook/Services/Translation/OnDeviceTranslator.swift)
 if [ -z "$out" ]; then pass; else fail 'Put @concurrent on the line above, so the work runs in the background.' "$out"; fi
+
+rule G14 "allergy, diet and search checks read English food names"
+out=$(grep -nE '\.ingredients\.(flatMap|contains|map).*(lowercased|joined|normalized)' AICookBook/Models/HealthProfile.swift \
+    AICookBook/Models/RecipeMemo.swift AICookBook/Services/Recipes/*.swift AICookBook/App/AppEnvironment.swift)
+if [ -z "$out" ]; then pass; else fail 'Use recipe.linesForChecks (English lines plus the ones on screen).' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then

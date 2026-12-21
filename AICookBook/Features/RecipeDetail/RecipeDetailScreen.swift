@@ -1069,6 +1069,9 @@ struct RecipeDetailScreen: View {
                 .background(AppTheme.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
+            if !lines.contains(where: IngredientListFormat.isDisplayableIngredient) {
+                missingPart("The recipe we read didn't list its ingredients.", add: "Add ingredients")
+            }
             ForEach(Array(recipe.ingredients.enumerated()), id: \.offset) { groupIndex, group in
                 let displayItems = Array(group.items.enumerated()).filter {
                     IngredientListFormat.isDisplayableIngredient($0.element)
@@ -1099,13 +1102,32 @@ struct RecipeDetailScreen: View {
         }
     }
 
+    /// Never an empty box: say what is missing, and let the owner fill it in.
+    private func missingPart(_ message: String, add: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(message, systemImage: "text.badge.xmark")
+                .font(AppFont.body(15))
+                .foregroundStyle(AppTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if environment.isOwner(of: recipe) {
+                Button(add) { Haptics.tap(); showEdit = true }
+                    .font(AppFont.body(15, weight: .semibold))
+                    .foregroundStyle(AppTheme.accentInk)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     // MARK: Directions
 
     /// One card per step, in the recipe's own sentences, so a web recipe's 27 steps read as 27,
     /// not 86 scraps. Cook mode still walks them one short line at a time.
     private var directionsList: some View {
-        let steps = recipe.directions.sorted { $0.stepIndex < $1.stepIndex }
+        let steps = recipe.directions.sorted { $0.stepIndex < $1.stepIndex }.filter { RecipeFinish.isRealStep($0.text) }
         return VStack(alignment: .leading, spacing: 12) {
+            if steps.isEmpty { missingPart("The recipe we read didn't give the steps.", add: "Add steps") }
             ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                 VStack(alignment: .leading, spacing: 8) {
                     if let section = step.section, !section.isEmpty,

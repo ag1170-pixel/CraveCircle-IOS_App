@@ -51,21 +51,25 @@ enum RecipeExtractor {
     static func extract(transcript: String, caption: String?, ownerId: String,
                         sourceLanguage: String?, onScreenText: String? = nil,
                         targetLanguage: AppLanguage? = nil) async -> Recipe {
+        let source = [caption, onScreenText, transcript].compactMap { $0 }.joined(separator: "\n")
+        let plain = heuristic(transcript: transcript, caption: caption, onScreenText: onScreenText,
+                              ownerId: ownerId, sourceLanguage: sourceLanguage)
         #if canImport(FoundationModels)
         if #available(iOS 26, *), case .available = SystemLanguageModel.default.availability {
             if let recipe = try? await generate(transcript: transcript, caption: caption,
                                                 onScreenText: onScreenText,
                                                 ownerId: ownerId, sourceLanguage: sourceLanguage,
                                                 targetLanguage: targetLanguage) {
-                return applyingCaptionNutrition(withIngredientsFromSteps(recipe),
-                                                caption: caption, onScreenText: onScreenText)
+                // What the model left out (it sometimes returns steps and no ingredients) comes
+                // from the plain reading of the same text.
+                return applyingCaptionNutrition(
+                    RecipeFinish.finish(RecipeFinish.filled(withIngredientsFromSteps(recipe), from: plain), source: source),
+                    caption: caption, onScreenText: onScreenText)
             }
         }
         #endif
-        return applyingCaptionNutrition(
-            heuristic(transcript: transcript, caption: caption, onScreenText: onScreenText,
-                      ownerId: ownerId, sourceLanguage: sourceLanguage),
-            caption: caption, onScreenText: onScreenText)
+        return applyingCaptionNutrition(RecipeFinish.finish(plain, source: source),
+                                        caption: caption, onScreenText: onScreenText)
     }
 
     /// The model sometimes writes good steps and an empty ingredient list ("Heat 1 tbsp butter in

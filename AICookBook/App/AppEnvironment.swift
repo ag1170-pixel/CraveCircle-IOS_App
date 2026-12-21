@@ -372,7 +372,7 @@ final class AppEnvironment {
         }
         let savedIds = Set(merged.map(\.id))
         for sample in Recipe.placeholderRecipes where !savedIds.contains(sample.id) { merged.append(sample) }
-        recipes = merged.map(NutritionEstimator.replacingCalorieHeadline)
+        recipes = merged.map { RecipeFinish.clean(NutritionEstimator.replacingCalorieHeadline($0)) }
 
         ownedCollections = loadScoped([CollectionItem].self, "owned_collections.json", userId: userId) ?? []
         sharedCollections = loadScoped([CollectionItem].self, "shared_collections.json", userId: userId) ?? []
@@ -1143,6 +1143,50 @@ final class AppEnvironment {
     /// Estimate missing nutrition off-main with the bundled offline food database. Persist only
     /// this bounded per-account cache, including the ingredient breakdown. Server nutrition wins.
     func refreshAuthoritativeNutrition(for recipe: Recipe) {
+        guard recipe.needsEnglishIngredients else { return computeNutrition(for: recipe) }
+        // Saved in Hindi, Tamil... with no English copy: get one first, then count.
+        Task { [weak self] in
+            let ready = await self?.withEnglishIngredients(recipe) ?? recipe
+            self?.computeNutrition(for: ready)
+        }
+    }
+
+    /// `recipe` with its ingredients in English too, stored for next time. From its original text
+    /// when that was English, else from the server or the phone's translator. Unchanged when
+    /// neither can: the next open tries again.
+    private func withEnglishIngredients(_ recipe: Recipe) async -> Recipe {
+        let shown = recipe.ingredients.map(\.items), lines = shown.flatMap { $0 }
+        func usable(_ english: [String]?) -> [String]? {
+            guard let english, english.count == lines.count, !Recipe.isMostlyNonLatin(english) else { return nil }
+            return english
+        }
+        let original = libraryLanguage[recipe.id]?.original
+        var english = usable(original.map { ($0.englishIngredients ?? $0.ingredients).flatMap(\.items) })
+        if english == nil { english = usable(try? await apiClient.translateTexts(lines, target: AppLanguage.english.rawValue)) }
+        if english == nil { english = usable(await OnDeviceTranslator.translate(lines, to: .english)) }
+        guard var rest = english?[...] else { return recipe }
+        var out = recipe
+        out.englishIngredients = recipe.ingredients.map { group in
+            var copy = group
+            copy.items = Array(rest.prefix(group.items.count))
+            rest = rest.dropFirst(group.items.count)
+            return copy
+        }
+        // Only onto the recipe as it was read; an edit made meanwhile wins.
+        if let i = recipes.firstIndex(where: { $0.id == recipe.id }), recipes[i].ingredients == recipe.ingredients {
+            if var entry = libraryLanguage[recipe.id], RecipeText(recipes[i]) == entry.translated {
+                entry.translated.englishIngredients = out.englishIngredients
+                libraryLanguage[recipe.id] = entry
+            }
+            recipes[i].englishIngredients = out.englishIngredients
+        }
+        if selectedRecipe?.id == recipe.id, selectedRecipe?.ingredients == recipe.ingredients {
+            selectedRecipe?.englishIngredients = out.englishIngredients
+        }
+        return out
+    }
+
+    private func computeNutrition(for recipe: Recipe) {
         let estimated = recipe.nutrition?.estimated == true
         guard recipe.nutrition == nil || estimated else { return }
         let signature = NutritionEstimator.cacheSignature(for: recipe)
@@ -2314,7 +2358,15 @@ final class AppEnvironment {
     /// launch. Only Library recipes change, and only on this phone.
     func ensureLibraryLanguage(retry: Int = 0) {
         libraryLanguageTask?.cancel()
-        if retry == 0 { repairLibraryRecipes() }
+        if retry == 0 {
+            repairLibraryRecipes()
+            // Allergy and diet warnings read English food names: fill in any that are missing.
+            Task { [weak self] in
+                for recipe in self?.myLibraryRecipes.filter(\.needsEnglishIngredients) ?? [] {
+                    _ = await self?.withEnglishIngredients(recipe)
+                }
+            }
+        }
         let target = AppLanguage.preferred
         libraryLanguageTask = Task { [weak self] in
             guard let self else { return }
@@ -2450,7 +2502,7 @@ final class AppEnvironment {
             if !step.isEmpty { out.directions[di].text = step }
         }
         if target == .english { out.englishIngredients = nil }
-        return out
+        return RecipeFinish.clean(out)
     }
 
     /// Build a recipe from a photo of a written/printed recipe (Vision OCR → extractor). The photo
@@ -2511,8 +2563,11 @@ final class AppEnvironment {
         }
         var recipe = await RecipeExtractor.extract(
             transcript: "", caption: note.isEmpty ? nil : note, ownerId: currentUser?.id ?? "",
-            sourceLanguage: nil, onScreenText: ocr, targetLanguage: AppLanguage.preferred
+            sourceLanguage: nil, onScreenText: ocr, targetLanguage: .english
         )
+        // Built in English first, so nutrition, allergies and shopping read real food names; the
+        // person's language is put on top of it (translateToPreferredLanguage).
+        if AppLanguage.preferred != .english, !recipe.needsEnglishIngredients { recipe.englishIngredients = recipe.ingredients }
         if Task.isCancelled { return }
         guard recipeHasContent(recipe) else {
             importState = .failed(message: "That photo didn't have enough to build a recipe — try a clearer shot of the ingredients and steps.")
@@ -2718,8 +2773,11 @@ final class AppEnvironment {
         if Task.isCancelled { return }
         var recipe = await RecipeExtractor.extract(
             transcript: transcript, caption: fullCaption.isEmpty ? nil : fullCaption, ownerId: currentUser?.id ?? "",
-            sourceLanguage: nil, onScreenText: onScreen, targetLanguage: AppLanguage.preferred
+            sourceLanguage: nil, onScreenText: onScreen, targetLanguage: .english
         )
+        // Built in English first, so nutrition, allergies and shopping read real food names; the
+        // person's language is put on top of it (translateToPreferredLanguage).
+        if AppLanguage.preferred != .english, !recipe.needsEnglishIngredients { recipe.englishIngredients = recipe.ingredients }
         // Caption is still in hand here. A stated per-serving line must not be replaced by the USDA fill-in.
         let captionSource = [fullCaption, onScreen].filter { !$0.isEmpty }.joined(separator: "\n")
         if let stated = NutritionEstimator.statedPerServing(in: captionSource) {
@@ -3628,7 +3686,7 @@ final class AppEnvironment {
 
     /// The ingredient list is part of the key, so an edited recipe is checked again.
     nonisolated private static func healthFlagKey(_ recipe: Recipe) -> String {
-        recipe.id + "|" + String(recipe.ingredients.flatMap(\.items).joined(separator: "\u{1F}").hashValue)
+        recipe.id + "|" + String(recipe.linesForChecks.joined(separator: "\u{1F}").hashValue)
     }
 
     /// Check every recipe against the diet and allergy rules in the background and fill the
@@ -3698,7 +3756,7 @@ final class AppEnvironment {
         guard healthProfile.diets.contains(.mediterranean) else { return fitting }
         let medWords = ["olive oil", "feta", "chickpea", "hummus", "tomato", "lentil", "salmon", "olive", "greek"]
         func boosted(_ r: Recipe) -> Bool {
-            let text = (r.title + " " + r.ingredients.flatMap(\.items).joined(separator: " ")).lowercased()
+            let text = (r.title + " " + r.linesForChecks.joined(separator: " ")).lowercased()
             return medWords.contains { text.contains($0) }
         }
         return fitting.filter(boosted) + fitting.filter { !boosted($0) }
@@ -4232,7 +4290,7 @@ final class AppEnvironment {
                         self.importState = .polling(jobId: jobId, status: job.status)
                     }
                     if job.status == .done, let recipeId = job.recipeId {
-                        var recipe = try await self.apiClient.fetchRecipe(id: recipeId)
+                        var recipe = RecipeFinish.finish(try await self.apiClient.fetchRecipe(id: recipeId), servingsKnown: true)
                         if let myId = self.currentUser?.id, !myId.isEmpty {
                             recipe = Recipe(
                                 id: recipe.id,

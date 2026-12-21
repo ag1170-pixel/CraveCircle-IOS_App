@@ -239,6 +239,22 @@ struct Recipe: Codable, Identifiable, Hashable {
     /// What nutrition and shopping should read: English names when we have them.
     var ingredientsForMatching: [IngredientGroup] { englishIngredients ?? ingredients }
 
+    /// Every ingredient line to check food names against: the English ones, plus what is on screen.
+    /// Allergy and diet checks read both, so a line missing from one is still caught by the other.
+    var linesForChecks: [String] {
+        guard let englishIngredients else { return ingredients.flatMap(\.items) }
+        return englishIngredients.flatMap(\.items) + ingredients.flatMap(\.items)
+    }
+
+    /// The food names are still in another script, so nutrition and allergy checks can't read them.
+    var needsEnglishIngredients: Bool { Self.isMostlyNonLatin(ingredientsForMatching.flatMap(\.items)) }
+
+    static func isMostlyNonLatin(_ lines: [String]) -> Bool {
+        let letters = lines.joined(separator: " ").unicodeScalars.filter { CharacterSet.letters.contains($0) }
+        guard !letters.isEmpty else { return false }
+        return letters.filter { $0.value > 0x24F }.count * 2 > letters.count
+    }
+
     /// The English line for one shown ingredient line, matched by position. Nil when the recipe
     /// was never translated or the line isn't one of its ingredients.
     func englishLine(for line: String) -> String? {
@@ -258,7 +274,7 @@ struct Recipe: Codable, Identifiable, Hashable {
         // Worked out once per recipe version (see RecipeMemo): Home reads this for every
         // recipe on every redraw.
         return RecipeMemo.mealSlots.value(for: RecipeMemo.key(for: self)) {
-            let names = ingredients.flatMap { $0.items }
+            let names = linesForChecks
             let inferred = MealSlot.classify(title: title, description: description, ingredients: names)
             return inferred.isEmpty ? [.lunch, .dinner] : inferred
         }

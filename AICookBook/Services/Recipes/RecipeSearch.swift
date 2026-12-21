@@ -194,7 +194,7 @@ enum RecipeSearch {
         if r.title.lowercased().contains(q) { return true }
         if r.ownerUsername?.lowercased().contains(q) == true { return true }
         if r.description?.lowercased().contains(q) == true { return true }
-        return r.ingredients.contains { $0.items.contains { $0.lowercased().contains(q) } }
+        return r.linesForChecks.contains { $0.lowercased().contains(q) }
     }
 
     // MARK: - Diet (inferred from ingredients; egg counts as non-veg, Indian convention)
@@ -206,7 +206,7 @@ enum RecipeSearch {
         "yoghurt","curd","khoya","mozzarella","parmesan","ricotta","mascarpone"]
 
     private static func ingredientText(_ r: Recipe) -> String {
-        r.ingredients.flatMap { $0.items }.joined(separator: " ").lowercased()
+        r.linesForChecks.joined(separator: " ").lowercased()
     }
 
     static func dietClass(_ r: Recipe) -> DietFilter {

@@ -71,9 +71,11 @@ struct RecipeNutrition: Codable, Hashable {
     var dailyCalories: Double = 2000
     var breakdown: [IngredientMacro]? = nil   // per-ingredient contributions (server or on-device)
     var estimated: Bool = false   // true when computed on-device rather than server-verified
+    /// Ingredients left out because their amount or food isn't known. The page names them.
+    var uncounted: [String]?
 
     init(calories: Double, carbsG: Double, proteinG: Double, fatG: Double, dailyCalories: Double = 2000,
-         breakdown: [IngredientMacro]? = nil, estimated: Bool = false) {
+         breakdown: [IngredientMacro]? = nil, estimated: Bool = false, uncounted: [String]? = nil) {
         self.calories = calories
         self.carbsG = carbsG
         self.proteinG = proteinG
@@ -81,6 +83,7 @@ struct RecipeNutrition: Codable, Hashable {
         self.dailyCalories = dailyCalories
         self.breakdown = breakdown
         self.estimated = estimated
+        self.uncounted = uncounted
     }
 
     /// Server rows often leave out the optional fields; fall back to the defaults instead of
@@ -94,10 +97,11 @@ struct RecipeNutrition: Codable, Hashable {
         dailyCalories = try c.decodeIfPresent(Double.self, forKey: .dailyCalories) ?? 2000
         breakdown = try? c.decodeIfPresent([IngredientMacro].self, forKey: .breakdown)
         estimated = try c.decodeIfPresent(Bool.self, forKey: .estimated) ?? false
+        uncounted = try? c.decodeIfPresent([String].self, forKey: .uncounted)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case calories, carbsG, proteinG, fatG, dailyCalories, breakdown, estimated
+        case calories, carbsG, proteinG, fatG, dailyCalories, breakdown, estimated, uncounted
     }
 
     /// Ingredients contributing to `kind`, biggest first, each with its % share of that macro.
@@ -223,8 +227,7 @@ enum OfflineFoodDB {
         loadIfNeeded()
         let tokens = key.split(separator: " ").map(String.init)
         let head = tokens.last ?? ""
-        var cands = entries.filter { e in tokens.allSatisfy { e.words.contains($0) } }
-        if cands.isEmpty, !head.isEmpty { cands = entries.filter { $0.words.contains(head) } }
+        let cands = entries.filter { e in tokens.allSatisfy { e.words.contains($0) } }
         var result: Macro? = nil
         if let best = cands.max(by: { score($0, head: head) < score($1, head: head) }) {
             result = Macro(kcal: best.k, carbs: best.c, protein: best.p, fat: best.f)
@@ -249,6 +252,7 @@ enum NutritionEstimator {
     static func cacheSignature(for recipe: Recipe) -> String {
         struct Inputs: Encodable {
             let ingredients: [IngredientGroup]
+            let shown: [IngredientGroup]     // the breakdown is named in the language on screen
             let servings: Int?
         }
         // Sorted keys: without them JSONEncoder writes keys in a random order, so the same recipe
@@ -256,76 +260,87 @@ enum NutritionEstimator {
         // read and missed on the next, and the card flickered between "0 kcal" and "Calculating…".
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let data = (try? encoder.encode(Inputs(ingredients: recipe.ingredientsForMatching, servings: recipe.servings))) ?? Data()
-        let versionedData = Data("nutrition-estimate-v3|".utf8) + data
+        let data = (try? encoder.encode(Inputs(ingredients: recipe.ingredientsForMatching, shown: recipe.ingredients, servings: recipe.servings))) ?? Data()
+        let versionedData = Data("nutrition-estimate-v4|".utf8) + data
         return SHA256.hash(data: versionedData).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Rough per-serving estimate from ingredient lines. Server values always win.
+    /// One counted line: its food figures and weight.
+    private struct Counted {
+        let name: String
+        let grams: Double
+        let macro: IngredientMacro
+    }
+
+    /// Per-serving estimate from the ingredient lines, in English whatever language is on screen.
+    /// Lines that can't be counted are listed in `uncounted`, never silently left out.
     static func estimate(for recipe: Recipe) -> RecipeNutrition {
         let servings = Double(max(recipe.servings ?? 2, 1))
-        var kcal = 0.0, carbs = 0.0, protein = 0.0, fat = 0.0
-        var contribs: [IngredientMacro] = []
-
-        for group in recipe.ingredientsForMatching {
-            for item in group.items where !item.trimmingCharacters(in: .whitespaces).isEmpty {
-                // Water / pasta-water contributes ~0 kcal and otherwise mis-matches ("pasta water"
-                // -> pasta). Skip it (coconut/rose water are the rare exceptions).
-                let low = item.lowercased()
-                if GrocerySort.coreName(item).lowercased().split(separator: " ").last == "water",
-                   !low.contains("coconut"), !low.contains("rose") { continue }
-                guard let (grams, name) = parse(item) else { continue }
-                // Curated table FIRST (correct for common & Indian items), then the bundled offline
-                // USDA dataset for the long tail — same order and data as the server.
-                let macro: Macro
-                if let t = lookup(name) {
-                    macro = t
-                } else if let db = OfflineFoodDB.lookup(offlineQuery(item)) {
-                    macro = Macro(kcal: db.kcal, carbs: db.carbs, protein: db.protein, fat: db.fat)
-                } else {
-                    continue
-                }
-                let f = grams / 100.0
-                kcal += macro.kcal * f
-                carbs += macro.carbs * f
-                protein += macro.protein * f
-                fat += macro.fat * f
-                contribs.append(IngredientMacro(
-                    name: displayName(item),
-                    kcal: macro.kcal * f, carbsG: macro.carbs * f,
-                    proteinG: macro.protein * f, fatG: macro.fat * f))
-            }
+        let (counted, uncounted) = count(recipe)
+        func total(_ part: KeyPath<IngredientMacro, Double>) -> Double {
+            (counted.reduce(0) { $0 + $1.macro[keyPath: part] } / servings).rounded()
+        }
+        // The same food on two lines ("butter" in the gravy and on top) is one row.
+        var rows: [String: IngredientMacro] = [:]
+        for c in counted {
+            var row = rows[c.name] ?? IngredientMacro(name: c.name, kcal: 0, carbsG: 0, proteinG: 0, fatG: 0)
+            row.kcal += c.macro.kcal; row.carbsG += c.macro.carbsG
+            row.proteinG += c.macro.proteinG; row.fatG += c.macro.fatG
+            rows[c.name] = row
         }
         // Per-serving breakdown, biggest calorie contributor first (matches the server shape).
-        let breakdown = contribs.sorted { $0.kcal > $1.kcal }.map {
+        let breakdown = rows.values.sorted { ($0.kcal, $1.name) > ($1.kcal, $0.name) }.map {
             IngredientMacro(name: $0.name,
                             kcal: ($0.kcal / servings).rounded(),
                             carbsG: ($0.carbsG / servings * 10).rounded() / 10,
                             proteinG: ($0.proteinG / servings * 10).rounded() / 10,
                             fatG: ($0.fatG / servings * 10).rounded() / 10)
         }
-        return RecipeNutrition(
-            calories: (kcal / servings).rounded(),
-            carbsG: (carbs / servings).rounded(),
-            proteinG: (protein / servings).rounded(),
-            fatG: (fat / servings).rounded(),
-            breakdown: breakdown.isEmpty ? nil : breakdown,
-            estimated: true
-        )
+        return RecipeNutrition(calories: total(\.kcal), carbsG: total(\.carbsG), proteinG: total(\.proteinG),
+                               fatG: total(\.fatG), breakdown: breakdown.isEmpty ? nil : breakdown, estimated: true,
+                               uncounted: uncounted.isEmpty ? nil : uncounted)
+    }
+
+    private static func count(_ recipe: Recipe) -> (counted: [Counted], uncounted: [String]) {
+        let servings = Double(max(recipe.servings ?? 2, 1))
+        let english = recipe.ingredientsForMatching.flatMap(\.items)
+        let onScreen = recipe.ingredients.flatMap(\.items)
+        // Counted in English, named as the person reads it: "प्याज", not "Onion".
+        let names = onScreen.count == english.count ? onScreen : english
+        var counted: [Counted] = [], uncounted: [String] = []
+        for (line, shown) in zip(english, names) where !line.trimmingCharacters(in: .whitespaces).isEmpty {
+            guard let (food, grams) = weigh(line, servings: servings) else {
+                if IngredientListFormat.isDisplayableIngredient(line) { uncounted.append(displayName(shown)) }
+                continue
+            }
+            let per = FoodTable.per100(food, line: line), f = grams / 100
+            let name = displayName(shown)
+            counted.append(Counted(name: name, grams: grams, macro: IngredientMacro(
+                name: name, kcal: per.kcal * f, carbsG: per.carbs * f, proteinG: per.protein * f, fatG: per.fat * f)))
+        }
+        return (counted, uncounted)
+    }
+
+    /// The curated table first, then the bundled USDA/IFCT data for rarer foods given by weight.
+    private static func weigh(_ line: String, servings: Double) -> (food: Food, grams: Double)? {
+        let food = FoodTable.match(line) ?? OfflineFoodDB.lookup(offlineQuery(line)).map {
+            Food(kcal: $0.kcal, carbs: $0.carbs, protein: $0.protein, fat: $0.fat,
+                 cup: nil, piece: nil, kind: .plain, cooked: nil)
+        }
+        guard let food, let grams = IngredientAmount.grams(in: line, food: food, servings: servings) else { return nil }
+        return (food, grams)
+    }
+
+    /// Grams of one line, with the line lowercased. Nil when its food or amount isn't known.
+    static func parse(_ line: String) -> (grams: Double, name: String)? {
+        weigh(line, servings: 2).map { ($0.grams, line.lowercased()) }
     }
 
     /// How much of each ingredient the whole recipe uses, in grams, keyed by the same short name
     /// the breakdown shows ("Flour"). Lets the nutrition page say "12 g protein, from 120 g" so a
     /// macro amount is never mistaken for the ingredient's weight.
     static func ingredientGrams(for recipe: Recipe) -> [String: Double] {
-        var out: [String: Double] = [:]
-        for group in recipe.ingredientsForMatching {
-            for item in group.items where !item.trimmingCharacters(in: .whitespaces).isEmpty {
-                guard let (grams, _) = parse(item), grams > 0 else { continue }
-                out[displayName(item), default: 0] += grams
-            }
-        }
-        return out
+        count(recipe).counted.reduce(into: [:]) { $0[$1.name, default: 0] += $1.grams }
     }
 
     /// Colloquial/regional term -> a term USDA indexes well (used only for the offline DB fallback).
@@ -355,235 +370,6 @@ enum NutritionEstimator {
         return (core.isEmpty ? item : core)
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,."))
             .capitalized
-    }
-
-    /// grams per one unit — matched as a WHOLE word (so "garlic" never matches "g").
-    private static let unitGrams: [String: Double] = [
-        "kg": 1000, "g": 1, "gram": 1, "grams": 1, "mg": 0.001,
-        "lb": 454, "lbs": 454, "oz": 28,
-        "clove": 5, "cloves": 5, "slice": 20, "slices": 20,
-        "can": 400, "pinch": 0.5, "egg": 50, "eggs": 50,
-        "roti": 45, "rotis": 45, "chapati": 45
-    ]
-
-    // Typical grams per US cup (236.588 mL), for named foods in standard preparation.
-    // These are estimates, not universal densities. Unknown volume foods are omitted from
-    // the estimate instead of being assigned an arbitrary mass.
-    private static let volumeGramsPerCup: [(String, Double)] = [
-        ("coconut milk", 240), ("almond flour", 96), ("chickpea flour", 92),
-        ("gram flour", 92), ("brown sugar", 220), ("granulated sugar", 200),
-        ("powdered sugar", 120), ("sugar", 200), ("all purpose flour", 120),
-        ("wheat flour", 120), ("flour", 120), ("cornstarch", 128), ("rice", 185),
-        ("oats", 90), ("spinach", 30), ("shredded cheese", 113), ("cheese", 113),
-        ("onion", 160), ("tomato", 180), ("honey", 340), ("butter", 227),
-        ("oil", 218), ("yogurt", 245), ("yoghurt", 245), ("curd", 245),
-        ("dahi", 245), ("cream", 240), ("milk", 240), ("water", 236.588),
-        ("vanilla extract", 237)
-    ]
-    private static let volumeMilliliters: [String: Double] = [
-        "cup": 236.588, "cups": 236.588,
-        "tbsp": 14.787, "tablespoon": 14.787, "tablespoons": 14.787,
-        "tsp": 4.929, "teaspoon": 4.929, "teaspoons": 4.929,
-        "ml": 1, "milliliter": 1, "milliliters": 1,
-        "l": 1000, "litre": 1000, "litres": 1000, "liter": 1000, "liters": 1000
-    ]
-
-    /// Typical grams of ONE piece for count items — nuts & whole spices included, so "15 cashews"
-    /// or "1 bay leaf" aren't counted as 60g each (mirrors the server).
-    private static let pieceGrams: [String: Double] = [
-        "egg": 50, "onion": 110, "tomato": 120, "potato": 170, "garlic": 3, "clove": 3,
-        "chilli": 15, "chili": 15, "capsicum": 120, "carrot": 60, "lemon": 60, "lime": 45,
-        "banana": 120, "apple": 180, "bread": 30, "roti": 45, "chapati": 45, "cucumber": 300,
-        "beetroot": 80, "avocado": 150,
-        "cashew": 1.5, "almond": 1.2, "walnut": 5, "pistachio": 0.7, "peanut": 0.5, "pecan": 2,
-        "cardamom": 0.3, "bay leaf": 0.2, "cinnamon": 3, "star anise": 1, "peppercorn": 0.05,
-        "curry leaf": 0.1
-    ]
-    private static let spiceWords: Set<String> = ["salt","pepper","paprika","cumin","turmeric",
-        "cinnamon","cardamom","chili","chilli","flakes","powder","oregano","thyme","rosemary",
-        "basil","nutmeg","cloves","masala","seasoning","spice","zest","bay","coriander","parsley","mint"]
-    private static let condimentWords: Set<String> = ["sauce","honey","vinegar","oil","mirin","syrup",
-        "juice","paste","ketchup","mustard","mayo","garlic","ginger","sake","wine"]
-
-    /// Extract a gram amount + the lowercased ingredient line (used for the table lookup).
-    static func parse(_ line: String) -> (grams: Double, name: String)? {
-        let lower = line.lowercased()
-        // A blog writes the real weight in parentheses: "2 tablespoons (30 grams) butter".
-        // The first number is often a count, so the parenthetical weight wins.
-        if let weighed = explicitMass(lower) { return (weighed, lower) }
-        var s = lower
-
-        // ranges "2-3" and "250 to 300" -> midpoint
-        s = midpointRanges(s)
-        if let m = s.range(of: #"(\d+)\s*[-–—]\s*(\d+)"#, options: .regularExpression) {
-            let nums = s[m].split { !$0.isNumber }.compactMap { Double($0) }
-            if nums.count == 2 { s.replaceSubrange(m, with: String((nums[0] + nums[1]) / 2)) }
-        }
-
-        // quantity: "1 1/2", "1/2", unicode fraction, plain number, or a word-number
-        var qty: Double? = nil
-        if let m = s.range(of: #"^\s*(\d+)\s+(\d+)/(\d+)"#, options: .regularExpression) {
-            let n = s[m].split { !$0.isNumber }.compactMap { Double($0) }
-            if n.count == 3, n[2] != 0 { qty = n[0] + n[1] / n[2] }
-        }
-        if qty == nil, let m = s.range(of: #"(\d+(?:\.\d+)?)\s*/\s*(\d+)"#, options: .regularExpression) {
-            let n = s[m].split { !($0.isNumber || $0 == ".") }.compactMap { Double($0) }
-            if n.count == 2, n[1] != 0 { qty = n[0] / n[1] }
-        }
-        if qty == nil {
-            for (ch, v) in [("½",0.5),("¼",0.25),("¾",0.75),("⅓",1.0/3),("⅔",2.0/3)] where s.contains(ch) { qty = v; break }
-        }
-        if qty == nil, let m = s.range(of: #"\d+(?:\.\d+)?"#, options: .regularExpression) {
-            qty = Double(s[m])
-        }
-        if qty == nil {
-            for (w, v) in [("one",1.0),("two",2.0),("three",3.0),("four",4.0),("five",5.0),("half",0.5),("dozen",12.0)]
-            where s.range(of: "\\b\(w)\\b", options: .regularExpression) != nil { qty = v; break }
-        }
-        let hasNumber = qty != nil
-        let q = qty ?? 1.0
-
-        // unit — first whole word that is a known unit
-        let letters = s.split { !$0.isLetter }.map(String.init)
-        if let unit = letters.first(where: { unitGrams[$0] != nil }), let g = unitGrams[unit] {
-            return (q * g, lower)
-        }
-        if let unit = letters.first(where: { volumeMilliliters[$0] != nil }) {
-            let core = GrocerySort.coreName(s).lowercased()
-            guard let gramsPerCup = volumeGramsPerCup.first(where: { core.contains($0.0) })?.1 else {
-                return nil
-            }
-            let gramsPerMilliliter = gramsPerCup / 236.588
-            return (q * volumeMilliliters[unit]! * gramsPerMilliliter, lower)
-        }
-        if s.contains("to taste") || s.contains("pinch") { return (1.0, lower) }
-        if s.contains("handful") { return (30.0, lower) }
-
-        let core = GrocerySort.coreName(s).lowercased()
-        for (k, g) in pieceGrams where core.contains(k) { return (q * g, lower) }
-        if spiceWords.contains(where: { core.contains($0) }) { return (hasNumber ? q * 2.0 : 2.0, lower) }
-        if condimentWords.contains(where: { s.contains($0) }) { return (hasNumber ? q * 15.0 : 15.0, lower) }
-        return (hasNumber ? q * 40.0 : 80.0, lower)   // bare count of unknown food (was 60)
-    }
-
-    /// "(30 grams)", "(15 ml)", "(9 to 10 oz)" anywhere in the line. Nil when no weighed amount is written.
-    private static func explicitMass(_ line: String) -> Double? {
-        guard let regex = try? NSRegularExpression(pattern: #"\(([^)]{0,48})\)"#) else { return nil }
-        var found: Double?
-        let ns = line as NSString
-        regex.enumerateMatches(in: line, range: NSRange(location: 0, length: ns.length)) { match, _, _ in
-            guard let match, match.numberOfRanges > 1 else { return }
-            let inner = midpointRanges(ns.substring(with: match.range(at: 1)))
-            guard let qty = inner.range(of: #"\d+(?:\.\d+)?"#, options: .regularExpression).map({ Double(inner[$0]) }) ?? nil,
-                  qty > 0 else { return }
-            if inner.range(of: #"\bkg\b"#, options: .regularExpression) != nil { found = qty * 1000 }
-            else if inner.range(of: #"\bgrams?\b"#, options: .regularExpression) != nil { found = qty }
-            else if inner.range(of: #"\boz\b"#, options: .regularExpression) != nil { found = qty * 28 }
-            else if inner.range(of: #"\bg\b"#, options: .regularExpression) != nil { found = qty }
-            else {
-                let words = inner.lowercased().split { !$0.isLetter }.map(String.init)
-                if let unit = words.first(where: { volumeMilliliters[$0] != nil }),
-                   let gramsPerCup = volumeGramsPerCup.first(where: {
-                       GrocerySort.coreName(line).lowercased().contains($0.0)
-                   })?.1 {
-                    found = qty * volumeMilliliters[unit]! * gramsPerCup / 236.588
-                }
-            }
-        }
-        return found
-    }
-
-    private static func midpointRanges(_ s: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: #"(\d+(?:\.\d+)?)\s+to\s+(\d+(?:\.\d+)?)"#) else { return s }
-        let ns = s as NSString
-        var out = s
-        for match in regex.matches(in: s, range: NSRange(location: 0, length: ns.length)).reversed() {
-            guard match.numberOfRanges > 2,
-                  let aRange = Range(match.range(at: 1), in: out),
-                  let bRange = Range(match.range(at: 2), in: out),
-                  let span = Range(match.range, in: out),
-                  let a = Double(out[aRange]), let b = Double(out[bRange]) else { continue }
-            out.replaceSubrange(span, with: String((a + b) / 2))
-        }
-        return out
-    }
-
-    private struct Macro { let kcal, carbs, protein, fat: Double }
-
-    /// Compact table of common ingredients, per 100g. Server DB replaces this.
-    private static func lookup(_ name: String) -> Macro? {
-        // Ordered specific → generic; first substring match wins (so "buttermilk" ≠ "butter").
-        let table: [(String, Macro)] = [
-            ("buttermilk", Macro(kcal: 40, carbs: 4.8, protein: 3.3, fat: 0.9)),
-            ("ghee", Macro(kcal: 900, carbs: 0, protein: 0, fat: 100)),
-            ("butter", Macro(kcal: 717, carbs: 0.1, protein: 0.9, fat: 81)),
-            ("cornstarch", Macro(kcal: 381, carbs: 91, protein: 0.3, fat: 0.1)),
-            ("cornflour", Macro(kcal: 381, carbs: 91, protein: 0.3, fat: 0.1)),
-            ("paneer", Macro(kcal: 265, carbs: 6, protein: 18, fat: 20)),
-            // meats & seafood (mutton/lamb/goat were missing → main ingredient counted as 0)
-            ("mutton", Macro(kcal: 165, carbs: 0, protein: 26, fat: 6)),
-            ("goat", Macro(kcal: 143, carbs: 0, protein: 27, fat: 3)),
-            ("lamb", Macro(kcal: 258, carbs: 0, protein: 25, fat: 17)),
-            ("keema", Macro(kcal: 165, carbs: 0, protein: 26, fat: 6)),
-            ("qeema", Macro(kcal: 165, carbs: 0, protein: 26, fat: 6)),
-            ("mince", Macro(kcal: 165, carbs: 0, protein: 26, fat: 6)),
-            ("chicken", Macro(kcal: 165, carbs: 0, protein: 31, fat: 3.6)),
-            ("bacon", Macro(kcal: 541, carbs: 1.4, protein: 37, fat: 42)),
-            ("beef", Macro(kcal: 250, carbs: 0, protein: 26, fat: 15)),
-            ("pork", Macro(kcal: 242, carbs: 0, protein: 27, fat: 14)),
-            ("prawn", Macro(kcal: 99, carbs: 0.2, protein: 24, fat: 0.3)),
-            ("shrimp", Macro(kcal: 99, carbs: 0.2, protein: 24, fat: 0.3)),
-            ("fish", Macro(kcal: 206, carbs: 0, protein: 22, fat: 12)),
-            ("egg", Macro(kcal: 155, carbs: 1.1, protein: 13, fat: 11)),
-            // legumes / flours / grains
-            ("chickpea", Macro(kcal: 164, carbs: 27, protein: 9, fat: 2.6)),
-            ("chana", Macro(kcal: 164, carbs: 27, protein: 9, fat: 2.6)),
-            ("rajma", Macro(kcal: 127, carbs: 23, protein: 9, fat: 0.5)),
-            ("lentil", Macro(kcal: 116, carbs: 20, protein: 9, fat: 0.4)),
-            ("dal", Macro(kcal: 116, carbs: 20, protein: 9, fat: 0.4)),
-            ("bean", Macro(kcal: 127, carbs: 23, protein: 9, fat: 0.5)),
-            ("besan", Macro(kcal: 387, carbs: 58, protein: 22, fat: 7)),
-            ("flour", Macro(kcal: 364, carbs: 76, protein: 10, fat: 1)),
-            ("roti", Macro(kcal: 297, carbs: 46, protein: 11, fat: 7)),
-            ("chapati", Macro(kcal: 297, carbs: 46, protein: 11, fat: 7)),
-            ("bread", Macro(kcal: 265, carbs: 49, protein: 9, fat: 3.2)),
-            ("pasta", Macro(kcal: 158, carbs: 31, protein: 6, fat: 0.9)),
-            ("rice", Macro(kcal: 130, carbs: 28, protein: 2.7, fat: 0.3)),
-            // nuts (rich gravies)
-            ("cashew", Macro(kcal: 553, carbs: 30, protein: 18, fat: 44)),
-            ("almond", Macro(kcal: 579, carbs: 22, protein: 21, fat: 50)),
-            ("peanut", Macro(kcal: 567, carbs: 16, protein: 26, fat: 49)),
-            // vegetables / aromatics
-            ("onion", Macro(kcal: 40, carbs: 9, protein: 1.1, fat: 0.1)),
-            ("tomato", Macro(kcal: 18, carbs: 3.9, protein: 0.9, fat: 0.2)),
-            ("potato", Macro(kcal: 77, carbs: 17, protein: 2, fat: 0.1)),
-            ("ginger", Macro(kcal: 80, carbs: 18, protein: 1.8, fat: 0.8)),
-            ("garlic", Macro(kcal: 149, carbs: 33, protein: 6.4, fat: 0.5)),
-            ("spinach", Macro(kcal: 23, carbs: 3.6, protein: 2.9, fat: 0.4)),
-            ("carrot", Macro(kcal: 41, carbs: 10, protein: 0.9, fat: 0.2)),
-            ("parsley", Macro(kcal: 36, carbs: 6, protein: 3, fat: 0.8)),
-            ("mint", Macro(kcal: 44, carbs: 8, protein: 3.3, fat: 0.7)),
-            ("lemon", Macro(kcal: 29, carbs: 9, protein: 1.1, fat: 0.3)),
-            ("mayonnaise", Macro(kcal: 680, carbs: 0.6, protein: 1, fat: 75)),
-            ("mayo", Macro(kcal: 680, carbs: 0.6, protein: 1, fat: 75)),
-            // dairy (coconut BEFORE milk/cream so "coconut milk" isn't read as milk)
-            ("coconut milk", Macro(kcal: 230, carbs: 6, protein: 2.3, fat: 24)),
-            ("coconut", Macro(kcal: 354, carbs: 15, protein: 3.3, fat: 33)),
-            ("cheese", Macro(kcal: 402, carbs: 1.3, protein: 25, fat: 33)),
-            ("cream", Macro(kcal: 340, carbs: 2.8, protein: 2.1, fat: 36)),
-            ("curd", Macro(kcal: 61, carbs: 4.7, protein: 3.5, fat: 3.3)),
-            ("dahi", Macro(kcal: 61, carbs: 4.7, protein: 3.5, fat: 3.3)),
-            ("yogurt", Macro(kcal: 61, carbs: 4.7, protein: 3.5, fat: 3.3)),
-            ("yoghurt", Macro(kcal: 61, carbs: 4.7, protein: 3.5, fat: 3.3)),
-            ("milk", Macro(kcal: 42, carbs: 5, protein: 3.4, fat: 1)),
-            ("brown sugar", Macro(kcal: 380, carbs: 98, protein: 0, fat: 0)),
-            ("sugar", Macro(kcal: 387, carbs: 100, protein: 0, fat: 0)),
-            ("honey", Macro(kcal: 304, carbs: 82, protein: 0.3, fat: 0)),
-            ("salt", Macro(kcal: 0, carbs: 0, protein: 0, fat: 0)),
-            ("oil", Macro(kcal: 884, carbs: 0, protein: 0, fat: 100))
-        ]
-        for (key, macro) in table where name.contains(key) { return macro }
-        return nil
     }
 
     /// One line that states kcal and protein, carbs, and fat, and is marked per serving.

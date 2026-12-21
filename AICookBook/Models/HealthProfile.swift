@@ -356,7 +356,7 @@ enum HealthCheck {
         // Each line becomes " word word word " (letters and digits only), so a whole word or phrase
         // is a plain substring search: " ham " never hits "shampoo". No regex: this runs for
         // every suggested recipe, and building patterns here made Home stutter while scrolling.
-        let lines = recipe.ingredients.flatMap(\.items).map(normalized)
+        let lines = recipe.linesForChecks.map(normalized)
         func has(_ words: [String], except: [String] = []) -> Bool {
             // Each word is cleaned once per check, not once per ingredient line (it was, and
             // this ran for every recipe on Home's first draw).
@@ -502,7 +502,8 @@ enum HealthCheck {
     static func flaggedIngredients(for recipe: Recipe, profile: HealthProfile) -> [String: String] {
         var flagged: [String: String] = [:]
         for item in recipe.ingredients.flatMap(\.items) {
-            let line = normalized(item)
+            // The rules are English words; the line on screen may be in Hindi or Tamil.
+            let line = normalized([item, recipe.englishLine(for: item) ?? ""].joined(separator: " "))
             func lineHas(_ words: [String], except: [String] = []) -> Bool {
                 let skip = except.map(normalized)
                 let cleaned = skip.reduce(line) { $0.replacingOccurrences(of: $1, with: " ") }
