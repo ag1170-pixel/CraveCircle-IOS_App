@@ -20,7 +20,8 @@
 //  WebImportScreen.swift
 //  CraveCircle (AICookBook)
 //
-//  In-app browser. Starts on Google, or on Google's results for a dish (Home search). The save bar turns on only when the open page
+//  In-app Safari-style browser with iOS Liquid Glass floating chrome. Starts on Google, or on
+//  Google's results for a dish (Home search). The save bar lights up when the open page
 //  publishes a recipe. Safari View cannot read the page, so this is a web view.
 //
 
@@ -31,6 +32,8 @@ import WebKit
 struct WebImportScreen: View {
     var onSaved: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppEnvironment.self) private var environment
     @State private var model: WebImportModel
     @State private var saving = false
@@ -42,107 +45,274 @@ struct WebImportScreen: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            addressBar
-            WebImportGuideBar(guide: model.guide)
-            WebImportRepresentable(model: model)
-            bottomBar
-        }
-        .background(AppScreenBackground())
-        .onAppear { model.ownerId = environment.currentUser?.id ?? "" }
+        WebImportRepresentable(model: model)
+            .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+            .safeAreaInset(edge: .top, spacing: 0) {
+                topChrome
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomChrome
+            }
+            .background(AppScreenBackground())
+            .onAppear { model.ownerId = environment.currentUser?.id ?? "" }
+            .onDisappear { model.stop() }
+            .onChange(of: model.recipe != nil) { wasReady, isReady in
+                if !wasReady && isReady { Haptics.success() }
+            }
     }
 
-    private var addressBar: some View {
+    private var topChrome: some View {
+        VStack(spacing: AppSpacing.xs) {
+            addressRow
+            WebImportGuideBanner(guide: model.guide)
+        }
+        .padding(.horizontal, AppSpacing.md)
+        .padding(.top, AppSpacing.xs)
+        .padding(.bottom, AppSpacing.xs)
+        .background { chromeFadeBackground(fromTop: true) }
+    }
+
+    private var addressRow: some View {
         HStack(spacing: AppSpacing.xs) {
-            Button { Haptics.tap(); dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(AppTheme.textSecondary)
-                    .frame(width: 32, height: 32)
+            GlassCircleButton(systemImage: "xmark", label: "Close browser", reduceTransparency: reduceTransparency) {
+                dismiss()
             }
-            .buttonStyle(.plain)
-            Text(model.address)
-                .font(AppFont.body(13))
-                .foregroundStyle(AppTheme.textSecondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, AppSpacing.sm)
-                .frame(height: 36)
-                .background(AppTheme.surface, in: Capsule())
-            Button { Haptics.tap(); model.reload() } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(AppTheme.textPrimary)
-                    .frame(width: 32, height: 32)
+            addressCapsule
+            GlassCircleButton(
+                systemImage: model.isLoading ? "xmark" : "arrow.clockwise",
+                label: model.isLoading ? "Stop loading" : "Reload page",
+                reduceTransparency: reduceTransparency
+            ) {
+                model.isLoading ? model.stopLoading() : model.reload()
             }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, AppSpacing.sm)
-        .padding(.vertical, AppSpacing.xs)
     }
 
-    private var bottomBar: some View {
+    private var addressCapsule: some View {
+        HStack(spacing: 6) {
+            Image(systemName: model.isSearchHost ? "magnifyingglass" : "lock.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AppTheme.textTertiary)
+                .accessibilityHidden(true)
+            Text(model.displayHost)
+                .font(AppFont.body(14, weight: .medium))
+                .foregroundStyle(AppTheme.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(.horizontal, AppSpacing.md)
+        .frame(maxWidth: .infinity, minHeight: 40, alignment: .center)
+        .background { glassCapsuleSurface(reduceTransparency: reduceTransparency) }
+        .overlay(alignment: .bottom) { progressBar }
+        .clipShape(Capsule(style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Address: \(model.displayHost)")
+    }
+
+    @ViewBuilder private var progressBar: some View {
+        if model.isLoading || (model.progress > 0 && model.progress < 1) {
+            GeometryReader { geo in
+                Rectangle()
+                    .fill(AppTheme.brand)
+                    .frame(width: max(12, geo.size.width * min(1, max(0.05, model.progress))), height: 2.5)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.progress)
+            }
+            .frame(height: 2.5)
+            .transition(.opacity)
+        }
+    }
+
+    private var bottomChrome: some View {
         HStack(spacing: AppSpacing.sm) {
-            Button { model.goBack() } label: {
+            navigationCapsule
+            saveButton
+        }
+        .padding(.horizontal, AppSpacing.md)
+        .padding(.top, AppSpacing.xs)
+        .padding(.bottom, AppSpacing.xs)
+        .background { chromeFadeBackground(fromTop: false) }
+    }
+
+    private var navigationCapsule: some View {
+        HStack(spacing: 0) {
+            Button {
+                Haptics.select()
+                model.goBack()
+            } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(model.canGoBack ? AppTheme.textPrimary : AppTheme.textTertiary)
-                    .frame(width: 36, height: 44)
+                    .frame(width: 46, height: 48)
+                    .contentShape(Rectangle())
             }
             .disabled(!model.canGoBack)
-            .buttonStyle(.plain)
-            Button { model.goForward() } label: {
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("Back")
+
+            Divider()
+                .frame(height: 20)
+                .overlay(AppTheme.hairline)
+
+            Button {
+                Haptics.select()
+                model.goForward()
+            } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(model.canGoForward ? AppTheme.textPrimary : AppTheme.textTertiary)
-                    .frame(width: 36, height: 44)
+                    .frame(width: 46, height: 48)
+                    .contentShape(Rectangle())
             }
             .disabled(!model.canGoForward)
-            .buttonStyle(.plain)
-            Button {
-                guard let recipe = model.recipe, !saving else { return }
-                saving = true
-                Haptics.tap()
-                model.stop()
-                environment.saveWebRecipe(recipe)
-                onSaved()
-            } label: {
-                Text(saving ? "Saving…" : (model.recipe == nil ? "Open a recipe website" : "Save this recipe"))
-                    .font(AppFont.body(16, weight: .semibold))
-                    .foregroundStyle(model.recipe == nil ? AppTheme.textTertiary : AppTheme.onAccent)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(model.recipe == nil ? AppTheme.accentSoft : AppTheme.accent, in: Capsule())
-            }
-            .disabled(model.recipe == nil || saving)
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("Forward")
         }
-        .padding(.horizontal, AppSpacing.md)
-        .padding(.vertical, AppSpacing.sm)
-        .background(AppTheme.background)
+        .background { glassCapsuleSurface(reduceTransparency: reduceTransparency) }
+        .clipShape(Capsule(style: .continuous))
+    }
+
+    private var saveButton: some View {
+        let ready = model.recipe != nil
+        return Button {
+            guard let recipe = model.recipe, !saving else { return }
+            saving = true
+            Haptics.tap()
+            model.stop()
+            environment.saveWebRecipe(recipe)
+            onSaved()
+        } label: {
+            HStack(spacing: 8) {
+                if saving {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(AppTheme.onBrand)
+                } else if ready {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .transition(.scale.combined(with: .opacity))
+                }
+                Text(saving ? "Saving…" : (ready ? "Save Recipe" : "Open a recipe website"))
+                    .font(AppFont.body(16, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(ready ? AppTheme.onBrand : AppTheme.textTertiary)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background { saveButtonSurface(ready: ready) }
+            .contentShape(Capsule(style: .continuous))
+        }
+        .disabled(!ready || saving)
+        .buttonStyle(PressableStyle())
+        .animation(reduceMotion ? nil : AppMotion.snappy, value: ready)
+        .animation(reduceMotion ? nil : AppMotion.snappy, value: saving)
+    }
+
+    @ViewBuilder private func saveButtonSurface(ready: Bool) -> some View {
+        if ready {
+            if reduceTransparency {
+                Capsule(style: .continuous).fill(AppTheme.brand)
+            } else {
+                Capsule(style: .continuous)
+                    .fill(AppTheme.brand)
+                    .glassEffect(.regular.tint(AppTheme.brand).interactive(), in: Capsule(style: .continuous))
+            }
+        } else {
+            glassCapsuleSurface(reduceTransparency: reduceTransparency)
+        }
+    }
+
+    @ViewBuilder private func chromeFadeBackground(fromTop: Bool) -> some View {
+        LinearGradient(
+            colors: fromTop
+                ? [AppTheme.background.opacity(0.92), AppTheme.background.opacity(0.6), AppTheme.background.opacity(0)]
+                : [AppTheme.background.opacity(0), AppTheme.background.opacity(0.65), AppTheme.background.opacity(0.94)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .allowsHitTesting(false)
     }
 }
 
-/// One line under the address: what to do next. Read out by VoiceOver when it changes.
-private struct WebImportGuideBar: View {
-    let guide: WebImportGuide
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+private struct GlassCircleButton: View {
+    let systemImage: String
+    let label: String
+    let reduceTransparency: Bool
+    let action: () -> Void
 
     var body: some View {
-        HStack(spacing: AppSpacing.sm) {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(AppTheme.textPrimary)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 40)
+                .background { glassCircleSurface }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(label)
+    }
+
+    @ViewBuilder private var glassCircleSurface: some View {
+        if reduceTransparency {
+            Circle()
+                .fill(AppTheme.surfaceElevated)
+                .overlay(Circle().stroke(AppTheme.hairline, lineWidth: 1))
+        } else {
+            Circle()
+                .fill(AppTheme.surface.opacity(0.7))
+                .glassEffect(.regular.interactive(), in: Circle())
+        }
+    }
+}
+
+@ViewBuilder
+private func glassCapsuleSurface(reduceTransparency: Bool) -> some View {
+    if reduceTransparency {
+        Capsule(style: .continuous)
+            .fill(AppTheme.surfaceElevated)
+            .overlay(Capsule(style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+    } else {
+        Capsule(style: .continuous)
+            .fill(AppTheme.surface.opacity(0.72))
+            .glassEffect(.regular, in: Capsule(style: .continuous))
+    }
+}
+
+/// Floating Liquid Glass hint pill under the address: what to do next. Read by VoiceOver when it changes.
+private struct WebImportGuideBanner: View {
+    let guide: WebImportGuide
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var accentColor: Color {
+        switch guide {
+        case .found: AppTheme.brand
+        case .thatWasVideo, .robotCheck: Color(hex: "C97A16")
+        default: AppTheme.accentInk
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: AppSpacing.xs) {
             Image(systemName: guide.symbol)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(AppTheme.accentInk)
-                .frame(width: 28)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(accentColor)
+                .frame(width: 24)
                 .contentTransition(.symbolEffect(.replace))
                 .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 1) {
                 Text(guide.title)
-                    .font(AppFont.body(15, weight: .bold))
+                    .font(AppFont.body(13, weight: .semibold))
                     .foregroundStyle(AppTheme.textPrimary)
                 if let detail = guide.detail {
                     Text(detail)
-                        .font(AppFont.body(13))
+                        .font(AppFont.body(12))
                         .foregroundStyle(AppTheme.textSecondary)
                 }
             }
@@ -150,13 +320,27 @@ private struct WebImportGuideBar: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, AppSpacing.md)
-        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-        .background(AppTheme.surface)
-        .overlay(alignment: .bottom) { Rectangle().fill(AppTheme.hairline).frame(height: 1) }
-        .animation(reduceMotion ? nil : AppMotion.snappy, value: guide)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { bannerSurface }
+        .animation(reduceMotion ? nil : AppMotion.smooth, value: guide)
         .accessibilityElement(children: .combine)
         .onChange(of: guide) { _, now in
             AccessibilityNotification.Announcement([now.title, now.detail].compactMap(\.self).joined(separator: ". ")).post()
+        }
+    }
+
+    @ViewBuilder private var bannerSurface: some View {
+        let shape = RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+        if reduceTransparency {
+            shape
+                .fill(AppTheme.surfaceElevated)
+                .overlay(shape.stroke(guide == .found ? AppTheme.brand.opacity(0.45) : AppTheme.hairline, lineWidth: 1))
+        } else {
+            shape
+                .fill(AppTheme.surface.opacity(0.72))
+                .glassEffect(.regular, in: shape)
+                .overlay(shape.stroke(guide == .found ? AppTheme.brand.opacity(0.45) : .clear, lineWidth: 1.2))
         }
     }
 }
@@ -170,6 +354,8 @@ final class WebImportModel {
     @ObservationIgnored private(set) lazy var webView: WKWebView = Self.makeWebView()
     var address: String
     var recipe: Recipe?
+    var progress: Double = 0
+    var isLoading = false
     /// The page on screen was read to the end (with or without a recipe in it).
     private(set) var pageRead = false
     /// The last tap was on a video, which was not opened. Cleared by the next page.
@@ -179,10 +365,21 @@ final class WebImportModel {
     var guide: WebImportGuide {
         WebImportGuide.step(url: pageURL, hasRecipe: recipe != nil, pageRead: pageRead, tappedVideo: tappedVideo)
     }
+    var isSearchHost: Bool {
+        pageURL.map(WebRecipeParser.isSearchHost) ?? true
+    }
+    var displayHost: String {
+        if let host = pageURL?.host?.replacingOccurrences(of: "www.", with: ""), !host.isEmpty {
+            return host
+        }
+        return address
+    }
     var canGoBack = false
     var canGoForward = false
     @ObservationIgnored var ownerId = ""
     @ObservationIgnored private var readTask: Task<Void, Never>?
+    @ObservationIgnored private var progressObservation: NSKeyValueObservation?
+    @ObservationIgnored private var loadingObservation: NSKeyValueObservation?
     @ObservationIgnored private let startURL: URL
 
     init(startURL: URL) {
@@ -206,15 +403,28 @@ final class WebImportModel {
     func start() {
         guard !didStart else { return }
         didStart = true
+        progressObservation = webView.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] _, change in
+            let next = change.newValue ?? 0
+            Task { @MainActor [weak self] in self?.progress = next }
+        }
+        loadingObservation = webView.observe(\.isLoading, options: [.initial, .new]) { [weak self] _, change in
+            let next = change.newValue ?? false
+            Task { @MainActor [weak self] in self?.isLoading = next }
+        }
         webView.load(URLRequest(url: startURL))
     }
 
     func reload() { webView.reload() }
+    func stopLoading() { webView.stopLoading() }
     func goBack() { if webView.canGoBack { webView.goBack() } }
     func goForward() { if webView.canGoForward { webView.goForward() } }
 
     func stop() {
         readTask?.cancel()
+        progressObservation?.invalidate()
+        loadingObservation?.invalidate()
+        progressObservation = nil
+        loadingObservation = nil
         webView.stopLoading()
         webView.navigationDelegate = nil
     }

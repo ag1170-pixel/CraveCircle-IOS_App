@@ -33,6 +33,8 @@ import PhotosUI
 // MARK: - SwiftUI View Component
 struct AddRecipeSheet: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var showing: Bool
 
     @State private var link = ""
@@ -126,22 +128,22 @@ struct AddRecipeSheet: View {
             columns: [GridItem(.flexible(), spacing: AppSpacing.sm), GridItem(.flexible(), spacing: AppSpacing.sm)],
             spacing: AppSpacing.sm
         ) {
-            optionCard("Write from scratch", systemImage: "square.and.pencil") { startWrite() }
-            optionCard("Import from web", systemImage: "globe") {
+            optionCard("Write from scratch", subtitle: "Step by step", systemImage: "square.and.pencil", hint: "Open the recipe builder") { startWrite() }
+            optionCard("Import from web", subtitle: "Browse any site", systemImage: "safari", accentTint: AppTheme.brand, hint: "Opens an in-app browser to find and save a recipe") {
                 if environment.canStartImport { showWeb = true } else { askToSignIn(.importLimit) }
             }
             photoCard
             // Always four tiles (2 × 2), whatever the role: the fourth is Studio, the creator
             // request, or the request waiting on approval.
             if environment.canPublish {
-                optionCard("Open Studio", systemImage: "sparkles") { showStudio = true }
+                optionCard("Open Studio", subtitle: "Publish dishes", systemImage: "sparkles") { showStudio = true }
             } else if environment.hasPendingCreatorRequest {
-                cardBody("ID being checked", "hourglass")
+                cardBody("ID being checked", subtitle: "Pending review", systemImage: "hourglass")
                     .accessibilityHint("The CraveCircle team is confirming your ID.")
             } else {
                 // Studio is for creators the team has confirmed. A guest signs in first; then they
                 // send their social ID with the request.
-                optionCard("Become a Creator", systemImage: "person.badge.plus") {
+                optionCard("Become a Creator", subtitle: "Share recipes", systemImage: "person.badge.plus") {
                     if environment.isGuest || !environment.hasRealSession { askToSignIn(.publishRecipe) }
                     else { showCreatorRequest = true }
                 }
@@ -177,15 +179,29 @@ struct AddRecipeSheet: View {
                 .font(AppFont.display(24, weight: .bold))
                 .foregroundStyle(AppTheme.textPrimary)
             Spacer()
-            Button { Haptics.tap(); showing = false } label: {
+            Button {
+                Haptics.tap()
+                showing = false
+            } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(AppTheme.textSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(AppTheme.surface, in: Circle())
-                    .overlay(Circle().stroke(AppTheme.hairline, lineWidth: 1))
+                    .frame(width: 36, height: 36)
+                    .background { closeSurface }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("Close")
+        }
+    }
+
+    @ViewBuilder private var closeSurface: some View {
+        if reduceTransparency {
+            Circle().fill(AppTheme.surface).overlay(Circle().stroke(AppTheme.hairline, lineWidth: 1))
+        } else {
+            Circle().fill(AppTheme.surface.opacity(0.75))
+                .glassEffect(.regular.interactive(), in: Circle())
         }
     }
 
@@ -244,33 +260,58 @@ struct AddRecipeSheet: View {
 
     // MARK: Option cards
 
-    private func optionCard(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button { Haptics.tap(); action() } label: { cardBody(title, systemImage) }
-            .buttonStyle(PressableStyle())
+    private func optionCard(
+        _ title: String,
+        subtitle: String? = nil,
+        systemImage: String,
+        accentTint: Color? = nil,
+        hint: String? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            cardBody(title, subtitle: subtitle, systemImage: systemImage, accentTint: accentTint)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityHint(hint ?? "")
     }
 
     private var photoCard: some View {
         PhotosPicker(selection: $pickedPhotos, maxSelectionCount: 6, matching: .images) {
-            cardBody("Import from photo", "photo")
+            cardBody("Import from photo", subtitle: "Scan recipe", systemImage: "photo")
         }
         .buttonStyle(PressableStyle())
+        .accessibilityHint("Pick up to 6 recipe photos to scan")
     }
 
-    private func cardBody(_ title: String, _ systemImage: String) -> some View {
-        VStack(spacing: 8) {
+    private func cardBody(_ title: String, subtitle: String? = nil, systemImage: String, accentTint: Color? = nil) -> some View {
+        VStack(spacing: 6) {
             Image(systemName: systemImage)
-                .font(.system(size: 22, weight: .medium))
-                .foregroundStyle(AppTheme.textPrimary)
+                .font(.system(size: 23, weight: .semibold))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(accentTint ?? AppTheme.textPrimary)
                 .frame(height: 30)
-            Text(title)
-                .font(AppFont.body(14, weight: .semibold))
-                .foregroundStyle(AppTheme.textPrimary)
-                .multilineTextAlignment(.center)
+            VStack(spacing: 2) {
+                Text(title)
+                    .font(AppFont.body(14, weight: .semibold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(AppFont.body(12))
+                        .foregroundStyle(AppTheme.textTertiary)
+                        .multilineTextAlignment(.center)
+                }
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, AppSpacing.lg)
+        .frame(maxWidth: .infinity, minHeight: 92)
+        .padding(.vertical, AppSpacing.md)
+        .padding(.horizontal, AppSpacing.xs)
         .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
     }
 
     // MARK: Paste link field
@@ -306,7 +347,7 @@ struct AddRecipeSheet: View {
                     .padding(.horizontal, 16).padding(.vertical, 9)
                     .background(canImportLink ? AppTheme.accent : AppTheme.accentSoft, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .disabled(!canImportLink)
             }
         }
@@ -336,7 +377,7 @@ struct AddRecipeSheet: View {
     // MARK: Reveal + focus the paste-link field (from the social-media option)
 
     private func revealLinkField() {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showLink = true }
+        withAnimation(reduceMotion ? nil : AppMotion.snappy) { showLink = true }
         // Field is mounted after the state change renders; focus on the next runloop tick so it sticks.
         DispatchQueue.main.async { linkFocused = true }
     }
