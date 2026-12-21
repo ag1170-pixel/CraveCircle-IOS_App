@@ -74,6 +74,8 @@ fi
 # G14 Food names are checked in English: allergy, diet, search and cuisine checks read
 #     `linesForChecks`, never the lines on screen. In Hindi "contains peanuts" silently vanished
 #     (2026-12-21).
+# G15 Database files write to `cravecircle.*`, where the app's tables live. `public.recipes` is not
+#     what the app reads, so a fix there changes nothing people see (2026-12-21).
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -171,6 +173,10 @@ rule G14 "allergy, diet and search checks read English food names"
 out=$(grep -nE '\.ingredients\.(flatMap|contains|map).*(lowercased|joined|normalized)' AICookBook/Models/HealthProfile.swift \
     AICookBook/Models/RecipeMemo.swift AICookBook/Services/Recipes/*.swift AICookBook/App/AppEnvironment.swift)
 if [ -z "$out" ]; then pass; else fail 'Use recipe.linesForChecks (English lines plus the ones on screen).' "$out"; fi
+
+rule G15 "database files use the cravecircle schema"
+out=$(grep -nE '\b(update|into|from|table|on)[[:space:]]+(if (not )?exists[[:space:]]+)?public\.(recipes|profiles|comments|shares|likes|saves|follows)\b' supabase/*.sql)
+if [ -z "$out" ]; then pass; else fail 'Write cravecircle.<table>, not public.<table>.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then
