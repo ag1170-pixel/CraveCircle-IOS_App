@@ -144,8 +144,8 @@ enum RecipeSearch {
         if title.contains(raw) { s += 100 }                 // whole-query title hit = strongest
         for t in terms {
             if title.contains(t) { s += 30 }
-            else if titleWords.contains(where: { $0.hasPrefix(t) || t.hasPrefix($0) }) { s += 22 }
-            else if titleWords.contains(where: { fuzzyEqual($0, t) }) { s += 18 }   // typo tolerance
+            else if titleWords.contains(where: { $0.hasPrefix(t) || ($0.count >= 4 && t.hasPrefix($0)) }) { s += 22 }
+            else if titleWords.contains(where: { DishSpelling.same($0, t) }) { s += 18 }   // biryani, briyani
             if ing.contains(t) { s += 12 }
             if creator.contains(t) { s += 8 }
             if desc.contains(t) { s += 5 }
@@ -161,13 +161,6 @@ enum RecipeSearch {
             let best = titleWords.map { 100 - min(levenshtein($0, t), 100) }.max() ?? 0
             return acc + best
         }
-    }
-
-    /// Words count as the "same" when within one edit (handles single typos on words ≥4 chars).
-    private static func fuzzyEqual(_ a: String, _ b: String) -> Bool {
-        if a == b { return true }
-        guard max(a.count, b.count) >= 4, abs(a.count - b.count) <= 1 else { return false }
-        return levenshtein(a, b) <= 1
     }
 
     /// Classic Levenshtein edit distance (small strings — fine for a food query).
