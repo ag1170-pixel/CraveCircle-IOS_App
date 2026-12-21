@@ -2473,6 +2473,19 @@ final class RecipeFinishTests: XCTestCase {
         }
     }
 
+    func testFoodsUsedInTheStepsAreNotForgotten() {
+        var r = makeRecipe(title: "Caramelised onion toast", ingredients: ["1 onion", "1 tbsp butter"])
+        r.directions = ["Heat the butter and fry the onions.", "Spread on the bread and add cheese.", "Serve with rice."].enumerated()
+            .map { DirectionStep(stepIndex: $0.offset + 1, text: $0.element) }
+        let items = RecipeFinish.finish(r).ingredients.flatMap(\.items)
+        XCTAssertTrue(items.contains("bread"), "a toast needs its bread")
+        XCTAssertTrue(items.contains("cheese"))
+        XCTAssertFalse(items.contains("rice"), "only served with it")
+        XCTAssertEqual(items.filter { $0.contains("onion") }.count, 1)
+        XCTAssertEqual(items.filter { $0.contains("butter") }.count, 1)
+        XCTAssertEqual(RecipeFinish.finish(r, servingsKnown: true).ingredients.flatMap(\.items).count, 2, "a website's list is left alone")
+    }
+
     func testServingsComeFromTheSource() {
         XCTAssertEqual(RecipeFinish.statedServings(in: "Best dal ever! Serves 4"), 4)
         XCTAssertEqual(RecipeFinish.statedServings(in: "Servings: 4-6"), 5)

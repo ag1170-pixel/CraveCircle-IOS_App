@@ -17,6 +17,8 @@ enum RecipeFinish {
     static func finish(_ recipe: Recipe, source: String = "", servingsKnown: Bool = false) -> Recipe {
         var out = clean(recipe)
         if out.ingredients.isEmpty { out = clean(RecipeExtractor.withIngredientsFromSteps(out)) }
+        // A website's own list is complete; a reel's often forgets the bread of the toast.
+        if !servingsKnown { out = addingFoodsFromSteps(out) }
         if let stated = statedServings(in: source) {
             out.servings = stated
         } else if !servingsKnown || out.servings == nil {
@@ -61,6 +63,32 @@ enum RecipeFinish {
                 copy.section = step.section.flatMap { hasLetters($0) ? $0 : nil }
                 return copy
             }
+        return out
+    }
+
+    /// Foods the steps use that the list forgot, added to the end of it. What the dish is only
+    /// served with ("serve with rice") is not part of it.
+    static func addingFoodsFromSteps(_ recipe: Recipe) -> Recipe {
+        guard !recipe.ingredients.isEmpty else { return recipe }
+        let steps = recipe.directions.map {
+            $0.text.replacingOccurrences(of: #"\b(?:serve|enjoy|garnish|goes (?:well|great)|pair)\b.*"#, with: "",
+                                         options: [.regularExpression, .caseInsensitive])
+        }
+        var listed = Set(recipe.ingredients.flatMap(\.items).flatMap(FoodTable.words))
+        var foods = recipe.ingredients.flatMap(\.items).compactMap(FoodTable.match)
+        var missing: [String] = []
+        for line in RecipeExtractor.ingredientsNamed(in: steps) {
+            let words = FoodTable.words(line)
+            guard let food = FoodTable.match(line), food.kcal > 0 || words.contains("salt"),
+                  let name = words.last, !listed.contains(name),
+                  !foods.contains(where: { $0.kcal == food.kcal && $0.carbs == food.carbs && $0.protein == food.protein }) else { continue }
+            listed.insert(name)
+            foods.append(food)
+            missing.append(line)
+        }
+        guard !missing.isEmpty else { return recipe }
+        var out = recipe
+        out.ingredients[out.ingredients.count - 1].items += missing
         return out
     }
 
