@@ -900,12 +900,9 @@ final class AppEnvironment {
     /// A "recipe ready" push was tapped → open the finished recipe (already synced to the library),
     /// and refresh so it's present even if the sync hadn't landed yet.
     func handlePushOpen(_ userInfo: [AnyHashable: Any]) {
-        Task {
-            await refreshRecipes()
-            if let id = userInfo["recipe_id"] as? String, !id.isEmpty {
-                openRecipe(id: id)
-            }
-        }
+        // Open it first: a slow connection must not hold a recipe that is already here.
+        if let id = userInfo["recipe_id"] as? String, !id.isEmpty { openRecipe(id: id) }
+        Task { await refreshRecipes() }
     }
 
 
@@ -4397,6 +4394,7 @@ final class AppEnvironment {
                 content.title = "Recipe Ready!"
                 content.body = "Your recipe '\(recipeTitle)' has been successfully extracted and is ready to cook."
                 content.sound = .default
+                content.userInfo = ["recipe_id": recipeId]   // tapping it opens this recipe
                 let request = UNNotificationRequest(
                     identifier: "import-done-\(recipeId)",
                     content: content,
