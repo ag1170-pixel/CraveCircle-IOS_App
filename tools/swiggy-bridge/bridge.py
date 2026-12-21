@@ -61,6 +61,7 @@ STATE_DIR = os.path.expanduser("~/.cravecircle-swiggy")
 USERS_DIR = os.path.join(STATE_DIR, "users")           # one token file per user, named by key hash
 CLIENT_FILE = os.path.join(STATE_DIR, "client.json")
 SEARCH_FILE = os.path.join(STATE_DIR, "search-cache.json")
+SNAP_DIR = os.path.join(STATE_DIR, "snapshots")         # per user: the last real cart Swiggy answered with
 CARTS_DIR = os.path.join(STATE_DIR, "carts")           # per user: which cart lines CraveCircle put there
 APP_RETURN = "cravecircle://swiggy/connected"          # where the sign-in sheet hands back to the app
 MAX_ITEMS = 30                       # keep tool calls modest (Swiggy asks for reasonable volume)
@@ -223,7 +224,7 @@ class SwiggyAuth:
         self.oauth, self.user_key = oauth, user_key
         self.path = os.path.join(USERS_DIR, f"{user_key}.json")
         self.refresh_lock = threading.Lock()
-        self.backoff = Backoff.SHARED      # one limit for every user (see Backoff)
+        self.backoff = Backoff()           # this account's own cool-down; Backoff.SHARED is the short pause everyone shares
 
     def store(self, tok):
         tok["obtained_at"] = int(time.time())
@@ -250,9 +251,14 @@ class SwiggyAuth:
                     "client_id": tok.get("client_id") or self.oauth.client_id()}
             status, _, text = _http_json("POST", self.oauth.metadata()["token_endpoint"], body)
             if status != 200:
-                _log(f"Token refresh failed (HTTP {status}) for user {self.user_key[:8]}; they must connect again")
-                self.forget()
-                return None
+                # Swiggy's docs: 400 invalid_grant (or 401) means the sign-in is over, so they must
+                # connect again. A 429 or 5xx is passing trouble: keep the tokens, try later.
+                if status in (400, 401):
+                    _log(f"Token refresh refused (HTTP {status}) for user {self.user_key[:8]}; they must connect again")
+                    self.forget()
+                    return None
+                _log(f"Token refresh failed (HTTP {status}) for user {self.user_key[:8]}; keeping the sign-in, trying later")
+                raise TryLater("Swiggy couldn't refresh the sign-in just now. Trying again shortly.", 120)
             new = json.loads(text)
             new.setdefault("client_id", tok.get("client_id"))
             self.store(new)
@@ -368,20 +374,30 @@ class Backoff:
         self.step = 0
 
     def check(self):
-        left = self.until - time.time()
+        # Short pause shared by everyone, then this account's own longer cool-down.
+        left = max(self.until, Backoff.SHARED.until) - time.time()
         if left > 0:
             raise RateLimited(left)
 
-    def hit(self):
+    FIRST, CAP = 300, 1800        # an account's pause: 5 min, doubling to 30 min
+
+    def hit(self, retry_after=None):
+        """Swiggy's docs: honour Retry-After. It sent none to us (an empty 429 from its gateway),
+        and probing a limit only prolongs it, so back off hard: this account waits 5 min,
+        doubling on each repeat to 30 min. Other accounts only share a short 60 s pause."""
         with self.lock:
-            wait = min(60 * (2 ** self.step), 600)
+            wait = retry_after if retry_after else min(self.FIRST * (2 ** self.step), self.CAP)
             self.step += 1
             self.until = time.time() + wait
-        _log(f"Swiggy rate limit (429). Pausing Swiggy calls for every user for {wait} s.")
+        if self is not Backoff.SHARED:
+            Backoff.SHARED.until = max(Backoff.SHARED.until, time.time() + 60)
+        _log(f"Swiggy rate limit (429). Pausing this account for {wait} s (others for 60 s).")
         raise RateLimited(wait)
 
     def ok(self):
-        if self.step:
+        # A good answer clears the escalation only after a quiet spell, so one lucky call
+        # between 429s doesn't bring back the short waits.
+        if self.step and time.time() - self.until > 3600:
             with self.lock:
                 self.step = 0
 
@@ -439,6 +455,11 @@ class MCPServer:
         self.next_id = 1
         self.lock = threading.Lock()
 
+    # Swiggy runs "stateless JSON mode" (its protocol docs): no session id is issued and every
+    # request stands alone. Once one handshake has shown that, nobody repeats it: it cost two
+    # Swiggy calls per server, per worker thread, per restart, and 429s often landed on it.
+    STATELESS = set()
+
     def _post(self, payload, retry_auth=True):
         self.auth.backoff.check()                  # this account is cooling down from a 429
         _Limiter.acquire()                         # wait our turn in the shared queue
@@ -468,7 +489,8 @@ class MCPServer:
             _log(f"429 from Swiggy ({payload.get('method')}): {' '.join(text.split())[:300]!r} headers={seen}")
             CallLog.for_user(self.auth.user_key).limited()
             _Limiter.throttled()
-            self.auth.backoff.hit()                # raises; never loop on a rate limit
+            ra = next((v for k, v in (resp_headers or {}).items() if k.lower() == "retry-after"), None)
+            self.auth.backoff.hit(int(ra) if ra and str(ra).isdigit() else None)   # raises; never loop on a rate limit
         if status >= 400:
             raise MCPError(f"Swiggy MCP HTTP {status}: {text[:300]}")
         self.auth.backoff.ok()
@@ -481,6 +503,9 @@ class MCPServer:
     def _ensure_session(self):
         if self.session_id is not None:
             return
+        if self.url in MCPServer.STATELESS:
+            self.session_id = ""
+            return
         self._post({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
             "protocolVersion": "2025-06-18", "capabilities": {},
             "clientInfo": {"name": "cravecircle-bridge", "version": "0.1"}}})
@@ -490,6 +515,7 @@ class MCPServer:
             pass                                   # some servers return 202 with no body
         if self.session_id is None:
             self.session_id = ""                    # stateless server: don't initialize again
+            MCPServer.STATELESS.add(self.url)
 
     def call(self, tool, arguments):
         with self.lock:                                  # session + id only; requests run in parallel
@@ -1132,8 +1158,14 @@ class Swiggy:
              f" unserviceable {len(cart.get('unserviceableItems') or [])},"
              f" reduced {len(cart.get('reducedQuantityItems') or [])}")
         lines = []
+        unavailable = []
         for item in cart.get("items", []):
             spin = item.get("spinId")
+            if _line_unavailable(item):
+                # Swiggy keeps it in the cart but flags it (store closed, no stock): showing it at
+                # a price of 0 would read as a free item.
+                unavailable.append(item.get("itemName", ""))
+                continue
             quantity = _cart_quantity(item, asked.get(spin))
             if spin in asked and quantity != asked[spin]:
                 fields = ", ".join(sorted(k for k in item if "quant" in k.lower() or "count" in k.lower()))
@@ -1159,6 +1191,7 @@ class Swiggy:
                 "mrp": item.get("mrp", 0),
                 "imageUrl": item.get("imageUrl"),
             })
+        not_found.extend(n for n in unavailable if n)
         for gone in (cart.get("removedOutOfStockItems") or []) + (cart.get("unserviceableItems") or []):
             name = self.queries.get(gone.get("spinId"), gone.get("itemName", ""))
             not_found.append(name)
@@ -1326,9 +1359,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         b = self.bridge
         url = urllib.parse.urlparse(self.path)
-        if url.path == "/health":
-            # Public, for an outside uptime monitor. Says only that the bridge is running.
-            return self._send(200, {"ok": True})
         if url.path == "/status":
             if not self._authorized():
                 return self._send(401, {"error": "Missing or wrong bridge key."})
@@ -1428,15 +1458,27 @@ class Handler(BaseHTTPRequestHandler):
                 mode = "quality" if body.get("mode") == "quality" else "value"     # "value" = lowest price
                 address_id = body.get("addressId") if isinstance(body.get("addressId"), str) else None
                 address_id = address_id.strip() or None if address_id else None
-                return self._send(200, sw.instamart_cart(names, needs, mode, people, scale, address_id=address_id) if live else b.demo.build(names, needs))
+                if not live:
+                    return self._send(200, b.demo.build(names, needs))
+                try:
+                    built = sw.instamart_cart(names, needs, mode, people, scale, address_id=address_id)
+                except TryLater:
+                    # Swiggy is limiting this account. For the same list, show the last real cart
+                    # Swiggy answered with, plainly marked as a replay (the app treats it as a
+                    # sample: no "Open Swiggy cart", never recorded as built).
+                    replay = snapshot_load(user, names, mode)
+                    if replay:
+                        _log("  Swiggy is limiting this account: showing the saved real cart as a replay")
+                        return self._send(200, replay)
+                    raise
+                snapshot_save(user, names, mode, built)
+                return self._send(200, built)
             if path == "/instamart/peek":
                 return self._send(200, sw.instamart_peek() if live else {"spinIds": [], "count": 0, "demo": True})
             if path == "/instamart/update":
                 items = [i for i in body.get("items", []) if isinstance(i, dict)]
-                address_id = body.get("addressId") if isinstance(body.get("addressId"), str) else None
-                address_id = address_id.strip() or None if address_id else None
                 _log(f"Instamart update, {len(items)} line(s) [{'live' if live else 'demo'}]")
-                return self._send(200, sw.instamart_update(items, address_id=address_id) if live else b.demo.update(items))
+                return self._send(200, sw.instamart_update(items, address_id=(body.get("addressId").strip() or None) if isinstance(body.get("addressId"), str) else None) if live else b.demo.update(items))
             if path == "/food/search":
                 q = (body.get("query") or "").strip()
                 if not q:
@@ -1468,6 +1510,47 @@ class Handler(BaseHTTPRequestHandler):
                 _log(f"  {path} used {calls.total - calls_before} Swiggy call(s). "
                      f"User {user[:8]} so far: {calls.summary()}")
         return self._send(404, {"error": "not found"})
+
+
+def _line_unavailable(item):
+    """A cart line Swiggy marks as not purchasable right now, or one priced at 0."""
+    if item.get("isInStockAndAvailable") is False:
+        return True
+    price = item.get("discountedFinalPrice", item.get("mrp"))
+    try:
+        return price is not None and float(price) <= 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _snap_path(user):
+    return os.path.join(SNAP_DIR, f"{user}.json")
+
+
+def _snap_sig(names, mode):
+    return hashlib.sha1((mode + "|" + "|".join(sorted(n.strip().lower() for n in names))).encode()).hexdigest()
+
+
+def snapshot_save(user, names, mode, cart):
+    """Keep the last real cart for this list, so a rate limit doesn't leave the sheet empty."""
+    if not user or cart.get("mode") != "live" or not cart.get("lines"):
+        return
+    try:
+        _save_private(_snap_path(user), {"sig": _snap_sig(names, mode), "at": int(time.time()), "cart": cart})
+    except OSError:
+        pass
+
+
+def snapshot_load(user, names, mode):
+    """That cart as a replay, or None when the saved one is for another list (or none exists)."""
+    snap = _load(_snap_path(user)) if user else None
+    if not snap or snap.get("sig") != _snap_sig(names, mode) or not isinstance(snap.get("cart"), dict):
+        return None
+    stamp = time.strftime("%d %b, %H:%M", time.localtime(snap.get("at", 0)))
+    cart = dict(snap["cart"])
+    cart["mode"] = "replay"
+    cart["warnings"] = [f"Replay of your real cart from {stamp}. Swiggy is limiting requests right now, so nothing was sent to Swiggy."] + list(cart.get("warnings") or [])
+    return cart
 
 
 class Bridge:

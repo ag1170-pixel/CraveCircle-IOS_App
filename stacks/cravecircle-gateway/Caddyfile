@@ -1,0 +1,45 @@
+{
+    admin off
+    auto_https off
+}
+
+# Public: db.cravecircle.cc  (cravecircle-only Supabase surface)
+:8000 {
+    handle_path /rest/v1/* {
+        reverse_proxy cravecircle-rest:3000
+    }
+    handle_path /auth/v1/* {
+        reverse_proxy supabase-auth:9999
+    }
+    handle_path /storage/v1/* {
+        # Long-cache public recipe covers so Cloudflare serves them from the edge, not the homelab.
+        @pub path /object/public/*
+        header @pub Cache-Control "public, max-age=31536000, immutable"
+        reverse_proxy supabase-storage:5000
+    }
+    handle /health {
+        respond "ok" 200
+    }
+    handle {
+        respond "cravecircle gateway" 200
+    }
+}
+
+# Public: import.cravecircle.cc  (whisper reel-import backend on the host)
+:8009 {
+    # Swiggy MCP bridge (Food for Thought prototype, own stack ~/stacks/cravecircle-swiggy).
+    # Only the app routes; each needs X-Bridge-Key, except /callback, where Swiggy sends each user back
+    # after they sign in (it only accepts a one-time state the bridge handed out).
+    handle_path /swiggy/* {
+        @app path /health /status /addresses /connect /disconnect /callback /instamart/cart /instamart/peek /instamart/update /food/search /dineout/search
+        handle @app {
+            reverse_proxy cravecircle-swiggy:8787
+        }
+        handle {
+            respond 404
+        }
+    }
+    handle {
+        reverse_proxy cravecircle-whisper:8000
+    }
+}
