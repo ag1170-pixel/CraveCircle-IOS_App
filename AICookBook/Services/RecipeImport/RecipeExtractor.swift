@@ -182,7 +182,7 @@ enum RecipeExtractor {
     struct GGroup {
         @Guide(description: "A section label like \"Sauce\" or \"Marinade\", or an empty string. Never a quantity or an ingredient line.")
         var name: String
-        @Guide(description: "Ingredient lines with quantities, e.g. \"200g paneer\", \"1 tbsp oil\". Never hashtags or social-tag lists.")
+        @Guide(description: "Ingredient lines with quantities, e.g. \"200g paneer\", \"1 tbsp oil\". Never hashtags or social-tag lists. Never steps, sentences or headings such as \"How to make\".")
         var items: [String]
     }
 

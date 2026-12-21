@@ -98,6 +98,8 @@ enum LibraryLanguage {
     /// guess wrong, and an empty list is better than a wrong one).
     static func repaired(_ text: RecipeText, on recipe: Recipe) -> RecipeText {
         var r = text.applied(to: recipe)
+        // Imports only: a list the person typed is theirs.
+        if recipe.staysOnThisPhone { r = RecipeFinish.movingStepsOut(r) }
         r.directions = r.directions.compactMap { step in
             var s = step
             s.text = step.text.replacingOccurrences(of: #"^\s*(?:[-–—•*]|\d+[.)])\s+"#, with: "", options: .regularExpression)
