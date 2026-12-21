@@ -2363,6 +2363,63 @@ final class BlankIngredientSanitizationTests: XCTestCase {
     }
 }
 
+final class RecipeWebSearchTests: XCTestCase {
+    private func q(_ query: String?) -> String? {
+        URLComponents(url: RecipeWebSearch.url(for: query), resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "q" }?.value
+    }
+
+    func testTheDishTypedIsWhatGoogleSearches() {
+        XCTAssertEqual(q("  jalebi "), "jalebi recipe")
+        XCTAssertEqual(q("Paneer   butter masala"), "Paneer butter masala recipe")
+        XCTAssertEqual(q("जलेबी"), "जलेबी recipe")
+        XCTAssertTrue(WebRecipeParser.isSearchHost(RecipeWebSearch.url(for: "jalebi")))
+    }
+
+    func testRecipeIsNotSaidTwice() {
+        XCTAssertEqual(q("Jalebi Recipe"), "Jalebi Recipe")
+        XCTAssertEqual(q("how to make jalebi"), "how to make jalebi")
+    }
+
+    func testSpecialCharactersStayInTheSearch() {
+        XCTAssertEqual(q("mac & cheese"), "mac & cheese recipe")
+        XCTAssertTrue(RecipeWebSearch.url(for: "rice + dal?").absoluteString.contains("%2B"))
+    }
+
+    func testNothingTypedOpensGooglesFrontPage() {
+        for empty in [nil, "", "  ", "a"] as [String?] {
+            XCTAssertEqual(RecipeWebSearch.url(for: empty), RecipeWebSearch.home)
+        }
+        XCTAssertNil(RecipeWebSearch.dish(" "))
+    }
+}
+
+final class WebImportGuideTests: XCTestCase {
+    private func step(_ url: String, recipe: Bool = false, read: Bool = false, video: Bool = false) -> WebImportGuide {
+        WebImportGuide.step(url: URL(string: url), hasRecipe: recipe, pageRead: read, tappedVideo: video)
+    }
+
+    func testEachPageSaysWhatToDoNext() {
+        XCTAssertEqual(step("https://www.google.com/"), .search)
+        XCTAssertEqual(step("https://www.google.com/search?q=jalebi+recipe"), .pickWebsite)
+        XCTAssertEqual(step("https://www.google.com/search?q=jalebi+recipe", video: true), .thatWasVideo)
+        XCTAssertEqual(step("https://www.google.com/sorry/index?continue=x"), .robotCheck)
+        XCTAssertEqual(step("https://food.example/jalebi"), .looking)
+        XCTAssertEqual(step("https://food.example/jalebi", read: true), .noRecipe)
+        XCTAssertEqual(step("https://food.example/jalebi", recipe: true, read: true), .found)
+    }
+
+    func testVideoSitesAreKnownAndFoodSitesAreNot() throws {
+        for site in ["https://www.youtube.com/watch?v=1", "https://m.youtube.com/shorts/1", "https://youtu.be/1",
+                     "https://www.instagram.com/reel/1/"] {
+            XCTAssertTrue(WebImportGuide.isVideoSite(try XCTUnwrap(URL(string: site))), site)
+        }
+        for site in ["https://www.indianhealthyrecipes.com/jalebi/", "https://notyoutube.com/x", "https://www.google.com/search?q=youtube.com"] {
+            XCTAssertFalse(WebImportGuide.isVideoSite(try XCTUnwrap(URL(string: site))), site)
+        }
+    }
+}
+
 /// An import must never freeze the screen. With SWIFT_APPROACHABLE_CONCURRENCY on, a plain
 /// `static func … async` runs on its caller's thread, and imports are started from the main
 /// thread: reading audio, video frames and text there froze the app for seconds (2026-12-21).

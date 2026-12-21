@@ -20,7 +20,7 @@
 //  WebImportScreen.swift
 //  CraveCircle (AICookBook)
 //
-//  In-app browser. Starts on Google. The save bar turns on only when the open page
+//  In-app browser. Starts on Google, or on Google's results for a dish (Home search). The save bar turns on only when the open page
 //  publishes a recipe. Safari View cannot read the page, so this is a web view.
 //
 
@@ -32,12 +32,19 @@ struct WebImportScreen: View {
     var onSaved: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
-    @State private var model = WebImportModel()
+    @State private var model: WebImportModel
     @State private var saving = false
+
+    /// `search`: a dish to look up straight away ("jalebi"). Nil starts on Google's front page.
+    init(search: String? = nil, onSaved: @escaping () -> Void) {
+        self.onSaved = onSaved
+        _model = State(initialValue: WebImportModel(startURL: RecipeWebSearch.url(for: search)))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             addressBar
+            WebImportGuideBar(guide: model.guide)
             WebImportRepresentable(model: model)
             bottomBar
         }
@@ -100,7 +107,7 @@ struct WebImportScreen: View {
                 environment.saveWebRecipe(recipe)
                 onSaved()
             } label: {
-                Text(saving ? "Saving…" : (model.recipe == nil ? "Open a recipe to import" : "Save this recipe"))
+                Text(saving ? "Saving…" : (model.recipe == nil ? "Open a recipe website" : "Save this recipe"))
                     .font(AppFont.body(16, weight: .semibold))
                     .foregroundStyle(model.recipe == nil ? AppTheme.textTertiary : AppTheme.onAccent)
                     .frame(maxWidth: .infinity)
@@ -116,6 +123,44 @@ struct WebImportScreen: View {
     }
 }
 
+/// One line under the address: what to do next. Read out by VoiceOver when it changes.
+private struct WebImportGuideBar: View {
+    let guide: WebImportGuide
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: AppSpacing.sm) {
+            Image(systemName: guide.symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(AppTheme.accentInk)
+                .frame(width: 28)
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(guide.title)
+                    .font(AppFont.body(15, weight: .bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                if let detail = guide.detail {
+                    Text(detail)
+                        .font(AppFont.body(13))
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, AppSpacing.md)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .background(AppTheme.surface)
+        .overlay(alignment: .bottom) { Rectangle().fill(AppTheme.hairline).frame(height: 1) }
+        .animation(reduceMotion ? nil : AppMotion.snappy, value: guide)
+        .accessibilityElement(children: .combine)
+        .onChange(of: guide) { _, now in
+            AccessibilityNotification.Announcement([now.title, now.detail].compactMap(\.self).joined(separator: ". ")).post()
+        }
+    }
+}
+
 @MainActor
 // MARK: - Observable State Manager (Single source of truth for UI observers)
 @Observable
@@ -123,19 +168,36 @@ final class WebImportModel {
     /// Lazy: `@State` evaluates `WebImportModel()` on every rebuild of the owning view, so the
     /// (expensive) web view is only built when the representable first asks for it.
     @ObservationIgnored private(set) lazy var webView: WKWebView = Self.makeWebView()
-    var address = "https://www.google.com/"
+    var address: String
     var recipe: Recipe?
+    /// The page on screen was read to the end (with or without a recipe in it).
+    private(set) var pageRead = false
+    /// The last tap was on a video, which was not opened. Cleared by the next page.
+    private(set) var tappedVideo = false
+    private var pageURL: URL?
+    /// What the line at the top says.
+    var guide: WebImportGuide {
+        WebImportGuide.step(url: pageURL, hasRecipe: recipe != nil, pageRead: pageRead, tappedVideo: tappedVideo)
+    }
     var canGoBack = false
     var canGoForward = false
     @ObservationIgnored var ownerId = ""
     @ObservationIgnored private var readTask: Task<Void, Never>?
+    @ObservationIgnored private let startURL: URL
+
+    init(startURL: URL) {
+        self.startURL = startURL
+        address = startURL.absoluteString
+        pageURL = startURL
+    }
 
     private static func makeWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        // Kept between visits, so Google's "are you a person" check is answered once, not every time.
+        // No made-up Safari name either: Google treats a browser that misstates itself as a robot.
+        config.websiteDataStore = .default()
         config.mediaTypesRequiringUserActionForPlayback = .all
         let view = WKWebView(frame: .zero, configuration: config)
-        view.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
         view.allowsBackForwardNavigationGestures = true
         return view
     }
@@ -144,7 +206,7 @@ final class WebImportModel {
     func start() {
         guard !didStart else { return }
         didStart = true
-        webView.load(URLRequest(url: URL(string: "https://www.google.com/")!))
+        webView.load(URLRequest(url: startURL))
     }
 
     func reload() { webView.reload() }
@@ -160,7 +222,25 @@ final class WebImportModel {
     fileprivate func noteNavigation() {
         canGoBack = webView.canGoBack
         canGoForward = webView.canGoForward
-        if let url = webView.url { address = url.absoluteString }
+        if let url = webView.url { address = url.absoluteString; pageURL = url }
+    }
+
+    fileprivate func pageStarted() {
+        recipe = nil
+        pageRead = false
+        tappedVideo = false
+        noteNavigation()
+    }
+
+    /// A page that failed or never finishes must not say "Looking…" for ever.
+    fileprivate func pageFailed() {
+        noteNavigation()
+        pageRead = true
+    }
+
+    fileprivate func refusedVideo() {
+        tappedVideo = true
+        Haptics.warning()
     }
 
     /// One read per pause. Ad frames finish many times; parsing each of them is what makes the page hitch.
@@ -187,6 +267,7 @@ final class WebImportModel {
                 await MainActor.run { [weak self] in
                     guard let self, self.webView.url == page else { return }
                     self.recipe = found
+                    self.pageRead = true
                 }
             }
         }
@@ -237,10 +318,19 @@ private struct WebImportRepresentable: UIViewRepresentable {
         init(model: WebImportModel) { self.model = model }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            DispatchQueue.main.async {
-                self.model.recipe = nil
-                self.model.noteNavigation()
-            }
+            DispatchQueue.main.async { self.model.pageStarted() }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            guard (error as? URLError)?.code != .cancelled else { return }
+            DispatchQueue.main.async { self.model.pageFailed() }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            // Stopped by us (a refused video, a new tap): not a failure.
+            let ours = (error as NSError).domain == "WebKitErrorDomain" || (error as? URLError)?.code == .cancelled
+            guard !ours else { return }
+            DispatchQueue.main.async { self.model.pageFailed() }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -248,6 +338,13 @@ private struct WebImportRepresentable: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            // A video has no written recipe to save, and could open the YouTube app instead. Stay here.
+            if navigationAction.targetFrame?.isMainFrame ?? true,
+               let url = navigationAction.request.url, WebImportGuide.isVideoSite(url) {
+                decisionHandler(.cancel)
+                DispatchQueue.main.async { self.model.refusedVideo() }
+                return
+            }
             if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
                 webView.load(URLRequest(url: url))
                 decisionHandler(.cancel)
