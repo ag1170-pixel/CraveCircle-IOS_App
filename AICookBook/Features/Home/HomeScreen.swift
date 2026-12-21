@@ -68,6 +68,8 @@ struct HomeScreen: View {
     /// The dish showing in the swipeable meal picks at the top.
     @State private var pickID: String?
     @State private var showShared = false
+    /// Set when the person asks for a dish we don't have: opens the web import on that search.
+    @State private var webSearch: WebDishSearch?
     @State private var voiceSearch = VoiceSearchController()
     @FocusState private var searchFocused: Bool
     @State private var catHeld = false                   // true while dragging the chef-cat → freeze scroll
@@ -207,6 +209,10 @@ struct HomeScreen: View {
             }
             .sheet(isPresented: $showShared) {
                 SharedScreen()
+            }
+            .fullScreenCover(item: $webSearch) { search in
+                WebImportScreen(search: search.dish) { webSearch = nil }
+                    .environment(environment)
             }
         }
         .tint(AppTheme.accentInk)
@@ -782,9 +788,11 @@ struct HomeScreen: View {
                         .foregroundStyle(AppTheme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     if result.isGuess {
-                        Text("These are close. We'll keep an eye on this search.")
+                        Text("Pick a recipe from the web and save it here, or try these close ones.")
                             .font(AppFont.body(13))
                             .foregroundStyle(AppTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        webSearchPrompt(.button).padding(.top, AppSpacing.sm)
                     }
                 }
                 .padding(.horizontal, AppSpacing.md)
@@ -797,8 +805,27 @@ struct HomeScreen: View {
                     }
                 }
                 .padding(.horizontal, AppSpacing.md)
+                if !result.isGuess { webSearchPrompt(.link) }
             }
         }
+    }
+
+    /// "Find “jalebi” on the web", when a dish was typed (filters alone have nothing to look up).
+    @ViewBuilder private func webSearchPrompt(_ style: WebSearchPrompt.Style) -> some View {
+        if let dish = RecipeWebSearch.dish(query) {
+            WebSearchPrompt(dish: dish, style: style) { findOnWeb(dish) }
+        }
+    }
+
+    private func findOnWeb(_ dish: String) {
+        searchFocused = false
+        recordRecentSearch(query)
+        // A guest who has used up the free imports signs in before looking for one.
+        guard environment.canStartImport else {
+            environment.promptGuestToSignIn(reason: .importLimit)
+            return
+        }
+        webSearch = WebDishSearch(dish: dish)
     }
 
     private var noResults: some View {
@@ -807,8 +834,10 @@ struct HomeScreen: View {
             Text(query.isEmpty ? "No recipes match those filters" : "We don't have “\(query.trimmingCharacters(in: .whitespaces))” yet")
                 .font(AppFont.body(16, weight: .semibold)).foregroundStyle(AppTheme.textPrimary)
                 .multilineTextAlignment(.center)
-            Text(query.isEmpty ? "Try fewer filters." : "Try another name, or take off a filter. We'll keep an eye on this search.")
+            Text(query.isEmpty ? "Try fewer filters." : "Pick a recipe from the web and save it here, or try another name.")
                 .font(AppFont.body(14)).foregroundStyle(AppTheme.textSecondary)
+                .multilineTextAlignment(.center)
+            webSearchPrompt(.button).padding(.top, AppSpacing.xs)
         }
         .frame(maxWidth: .infinity).padding(.vertical, AppSpacing.xl).padding(.horizontal, AppSpacing.md)
     }
