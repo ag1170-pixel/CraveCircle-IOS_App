@@ -47,6 +47,7 @@ enum RecipeExtractor {
     /// `targetLanguage` — when set and different from the source, the LLM writes the recipe's
     /// user-facing text in that language, so a Tamil user importing an English reel gets a Tamil
     /// recipe in one pass. The heuristic fallback can't translate; it delivers in source language.
+    @concurrent
     static func extract(transcript: String, caption: String?, ownerId: String,
                         sourceLanguage: String?, onScreenText: String? = nil,
                         targetLanguage: AppLanguage? = nil) async -> Recipe {
@@ -182,6 +183,7 @@ enum RecipeExtractor {
     }
 
     @available(iOS 26, *)
+    @concurrent
     private static func generate(transcript: String, caption: String?, onScreenText: String?,
                                 ownerId: String, sourceLanguage: String?,
                                 targetLanguage: AppLanguage?) async throws -> Recipe {

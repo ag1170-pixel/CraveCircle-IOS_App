@@ -2525,13 +2525,8 @@ final class AppEnvironment {
         recipe = await translateToPreferredLanguage(recipe)
         if Task.isCancelled { return }
         let names = Self.photoImportFilenames(recipeId: recipe.id, count: shots.count)
-        var saved: [String] = []
-        for (image, name) in zip(shots, names) {
-            guard let data = image.jpegData(compressionQuality: 0.8),
-                  LocalStore.saveData(ImageDownscale.jpeg(from: data, maxPixel: 720, quality: 0.6) ?? data, to: name) != nil
-            else { continue }
-            saved.append(name)
-        }
+        let saved = await ImportPhotos.save(shots, as: names)
+        if Task.isCancelled { return }
         recipe.thumbnailUrl = saved.first
         recipe.galleryUrls = saved.count > 1 ? saved : nil
         recipe.sourceUrl = "cravecircle://import/photo/\(recipe.id)"

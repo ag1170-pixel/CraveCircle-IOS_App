@@ -34,7 +34,8 @@ RESULTS=""; FAILED=0
 step() { printf '\n=== %s ===\n' "$1"; }
 record() { # name, status
     RESULTS="$RESULTS$(printf '%-28s %s' "$1" "$2")"$'\n'
-    [ "$2" = "FAIL" ] && FAILED=1
+    # "FAIL (...details)" counts too: an exact match let a broken build print VERIFY PASSED (2026-12-21).
+    case "$2" in FAIL*) FAILED=1 ;; esac
 }
 
 step "1. Guardrails"

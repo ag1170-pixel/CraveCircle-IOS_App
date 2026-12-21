@@ -30,6 +30,7 @@ import UIKit
 
 enum PhotoTextOCR {
     /// OCR a photo into newline-joined text lines (top-to-bottom). "" on failure or no text.
+    @concurrent
     static func recognize(_ image: UIImage) async -> String {
         guard let cg = image.cgImage else { return "" }
         // Swift-native Vision API (iOS 18+): an async request, no callback/continuation bridging.

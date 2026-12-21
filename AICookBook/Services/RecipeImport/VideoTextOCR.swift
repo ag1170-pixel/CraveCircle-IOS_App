@@ -34,6 +34,7 @@ enum VideoTextOCR {
 
     /// Sample up to `maxFrames` frames evenly across the clip and OCR them.
     /// Returns de-duplicated on-screen lines joined by newlines; "" on failure or no text.
+    @concurrent
     static func recognizeText(url: URL, maxFrames: Int = 14) async -> String {
         let asset = AVURLAsset(url: url)
         guard
