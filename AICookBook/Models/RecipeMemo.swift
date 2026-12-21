@@ -24,6 +24,7 @@ enum RecipeMemo {
         h.combine(r.title)
         h.combine(r.description)
         h.combine(r.mealTypes)
+        h.combine(r.ownerUsername)   // part of the suggestion words
         h.combine(r.linesForChecks)
         return Key(id: r.id, content: h.finalize())
     }
@@ -53,6 +54,7 @@ enum RecipeMemo {
     static let mealSlots = Table<Set<MealSlot>>()
     static let cuisineIds = Table<[String]>()
     static let courses = Table<MealCourse?>()
+    static let tokens = Table<Set<String>>()
 
     /// Work the answers out in the background as soon as recipes arrive, so the first Home draw
     /// finds them ready instead of computing all of them on the main thread. Recipes already
@@ -64,6 +66,7 @@ enum RecipeMemo {
                 _ = r.mealSlots
                 _ = RecommendationEngine.cuisineIds(for: r)
                 _ = MealCourse.classify(r)
+                RecommendationEngine.warmTokens(for: r)
             }
         }
     }

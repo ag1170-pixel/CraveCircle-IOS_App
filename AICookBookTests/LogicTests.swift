@@ -2515,6 +2515,14 @@ final class ImportKeepsScreenFreeTests: XCTestCase {
         XCTAssertLessThan(stall, Self.limit)
     }
 
+    func testReadingTheCaptionsLanguageLeavesTheScreenFree() async {
+        var locale = ""
+        let stall = await longestStall { locale = await SpokenLanguage.speechLocale(forHint: "Mix the flour and butter, then bake for twelve minutes") }
+        print("STALL language \(stall)")
+        XCTAssertEqual(locale, "en-US")
+        XCTAssertLessThan(stall, Self.limit)
+    }
+
     func testAddingARecipeToABigLibraryLeavesTheScreenFree() async {
         let env = AppEnvironment()
         env.recipes = (0..<2_000).map { i in
@@ -2830,5 +2838,41 @@ final class StepsInTheIngredientListTests: XCTestCase {
         for recipe in Recipe.placeholderRecipes {
             XCTAssertEqual(RecipeFinish.movingStepsOut(recipe).ingredients, recipe.ingredients, recipe.title)
         }
+    }
+}
+
+/// Sharing a link into the app (2026-12-21): a second link did nothing, and the screen froze.
+final class SharedLinkTests: XCTestCase {
+    func testAFinishedOrFailedImportDoesNotBlockTheNextLink() {
+        XCTAssertFalse(ImportFlowState.idle.isBusy)
+        XCTAssertFalse(ImportFlowState.done(recipeId: "1").isBusy)
+        XCTAssertFalse(ImportFlowState.failed(message: "x").isBusy)
+        XCTAssertTrue(ImportFlowState.submitting.isBusy)
+        XCTAssertTrue(ImportFlowState.polling(jobId: "1", status: .downloading).isBusy)
+    }
+
+    func testServerLogLinesAreNeverShown() {
+        XCTAssertFalse(ImportErrorText.shown("ERROR: [youtube] abc: Requested format is not available").contains("ERROR"))
+        XCTAssertFalse(ImportErrorText.shown(ImportErrorText.badKey).contains("key"))
+        let real = "That video is unavailable or was removed."
+        XCTAssertEqual(ImportErrorText.shown(real), real)
+    }
+
+    /// The feed is read several times per share. The second read must cost next to nothing.
+    func testReadingTheSameFeedAgainIsFast() throws {
+        let feed = (0..<200).map { i in
+            makeRecipe(id: "feed-\(i)", title: "Dish \(i)", ingredients: (0..<12).map { "\($0 + i) cups chopped onion no \($0) (\(i) grams)" })
+        }
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let data = try encoder.encode(feed)
+        let clock = ContinuousClock()
+        var first: [Recipe] = [], again: [Recipe] = []
+        let cold = try clock.measure { first = try SupabaseRecipeDecoder.decode(data) }
+        let warm = try clock.measure { again = try SupabaseRecipeDecoder.decode(data) }
+        print("FEED first \(cold) again \(warm)")
+        XCTAssertEqual(first, again)
+        XCTAssertEqual(first.count, 200)
+        XCTAssertLessThan(warm, .milliseconds(250))
     }
 }

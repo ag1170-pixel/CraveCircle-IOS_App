@@ -266,9 +266,9 @@ def _friendly_ytdlp_error(stderr: str, url: str) -> str:
         return "That link isn't a supported video. Paste a public Reel, Short, TikTok, or Facebook video link."
     if "unavailable" in s or "not found" in s or "404" in s:
         return "That video is unavailable or was removed."
-    # last non-empty line of stderr, trimmed
-    lines = [ln.strip() for ln in (stderr or "").splitlines() if ln.strip()]
-    return (lines[-1][:180] if lines else "Couldn't fetch that video. Try another link.")
+    # The rest is yt-dlp talking to developers: log it, never show it.
+    print(f"yt-dlp failed for {url}: {(stderr or '').strip()[-400:]}", file=sys.stderr)
+    return "We couldn't download that video. Try again in a moment, or try another link."
 
 
 def _run_ytdlp(extra_args: list[str], url: str) -> subprocess.CompletedProcess:
@@ -277,7 +277,9 @@ def _run_ytdlp(extra_args: list[str], url: str) -> subprocess.CompletedProcess:
     Auth order: mounted cookies.txt (preferred) -> browser profile (dev) -> anonymous.
     Raises RuntimeError with a friendly message on failure.
     """
-    base = [sys.executable, "-m", "yt_dlp", "--no-warnings", "--extractor-args", "youtube:player_client=android"]
+    # No fixed YouTube player: yt-dlp picks one that works. "android" was forced here until YouTube
+    # stopped giving it any formats, and every YouTube link failed (2026-12-21).
+    base = [sys.executable, "-m", "yt_dlp", "--no-warnings"]
 
     auth: list[str] = []
     tmp_cookies_path = None

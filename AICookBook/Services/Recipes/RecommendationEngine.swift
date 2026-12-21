@@ -190,6 +190,13 @@ enum RecommendationEngine {
     /// Tokens that describe a recipe: words from its title and ingredient names, plus the creator
     /// handle as a strong single token (following a creator's taste is a real signal).
     private static func tokens(for recipe: Recipe) -> Set<String> {
+        RecipeMemo.tokens.value(for: RecipeMemo.key(for: recipe)) { readTokens(recipe) }
+    }
+
+    /// For RecipeMemo.prewarm: worked out in the background before the suggestions ask.
+    static func warmTokens(for recipe: Recipe) { _ = tokens(for: recipe) }
+
+    private static func readTokens(_ recipe: Recipe) -> Set<String> {
         var out = Set<String>()
         out.formUnion(words(recipe.title))
         for item in recipe.linesForChecks { out.formUnion(words(item)) }

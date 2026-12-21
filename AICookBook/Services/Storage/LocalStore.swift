@@ -63,6 +63,10 @@ enum LocalStore {
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
+    static func names(endingWith suffix: String) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(suffix) }
+    }
+
     static func delete(_ name: String) {
         try? FileManager.default.removeItem(at: url(name))
     }

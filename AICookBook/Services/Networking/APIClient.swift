@@ -251,6 +251,11 @@ actor APIClient {
             guard (200..<300).contains(http.statusCode) else {
                 switch http.statusCode {
                 case 401:
+                    // The app's own key was refused, not the person's sign-in. Refreshing the session
+                    // can't help, and a failed refresh would sign them out.
+                    if Self.serverDetail(from: data) == ImportErrorText.badKey {
+                        throw APIError.serverError(ImportErrorText.badKey)
+                    }
                     guard !didRetryAfterRefresh else { throw APIError.unauthorized }
                     let refreshed = try await refreshAccessTokenIfNeeded()
                     guard refreshed else { throw APIError.unauthorized }
