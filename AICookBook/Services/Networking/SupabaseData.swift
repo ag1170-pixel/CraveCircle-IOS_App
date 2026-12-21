@@ -84,6 +84,7 @@ struct SupabaseData {
 
     /// Cross-user personalized feed from the server RPC. Returns nil (not empty) on any failure so
     /// the caller can tell "server said no recipes" from "couldn't reach server" and fall back.
+    @concurrent
     func suggestedRecipes(limit: Int) async -> [Recipe]? {
         guard hasSession, var req = request(path: "rest/v1/rpc/get_suggested_recipes") else { return nil }
         guard let body = try? JSONSerialization.data(withJSONObject: ["p_limit": limit]) else { return nil }
@@ -465,6 +466,7 @@ struct SupabaseData {
     /// Pull recipes the current viewer is allowed to see. Works signed-out too — RLS still returns
     /// every `visibility = 'everyone'` recipe, which is how newly published creator/developer recipes
     /// show up in the app. Returns nil on failure so the caller keeps its local library untouched.
+    @concurrent
     func fetchRecipes(limit: Int = 200, offset: Int = 0) async -> [Recipe]? {
         guard let req = request(path: "rest/v1/recipes?select=*&order=updated_at.desc&limit=\(limit)&offset=\(offset)", method: "GET") else { return nil }
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -474,6 +476,7 @@ struct SupabaseData {
 
     /// Fetch a single recipe by id (for deep links). Returns nil if it doesn't exist or RLS hides
     /// it (e.g. a followers-only recipe the viewer can't see).
+    @concurrent
     func fetchRecipe(id: String) async -> Recipe? {
         guard let enc = id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let req = request(path: "rest/v1/recipes?select=*&id=eq.\(enc)&limit=1", method: "GET") else { return nil }

@@ -76,6 +76,14 @@ fi
 #     (2026-12-21).
 # G15 Database files write to `cravecircle.*`, where the app's tables live. `public.recipes` is not
 #     what the app reads, so a fix there changes nothing people see (2026-12-21).
+# G16 Tapping a notification never uses the `async` delegate method: it answers iOS from a background
+#     thread and the app crashes (crash report, 2026-12-20).
+# G17 The recipe feed is read in the background: every SupabaseData function that decodes recipes is
+#     `@concurrent`. On the main thread each shared link froze the screen (2026-12-21).
+# G18 "Is an import running?" is `importState.isBusy`, never `!= .idle`: a finished import's message
+#     counted as running, so the next shared link was dropped without a word (2026-12-21).
+# G19 AppEnvironment never loads an AI model: it lives on the main thread, and reading a caption's
+#     language there froze the screen after a share (2026-12-21).
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -177,6 +185,26 @@ if [ -z "$out" ]; then pass; else fail 'Use recipe.linesForChecks (English lines
 rule G15 "database files use the cravecircle schema"
 out=$(grep -nE '\b(update|into|from|table|on)[[:space:]]+(if (not )?exists[[:space:]]+)?public\.(recipes|profiles|comments|shares|likes|saves|follows)\b' supabase/*.sql)
 if [ -z "$out" ]; then pass; else fail 'Write cravecircle.<table>, not public.<table>.' "$out"; fi
+
+rule G16 "notification taps answer on the main thread"
+out=$(awk 'FNR == 1 { at = "" }
+    /didReceive response: UNNotificationResponse/ { at = FILENAME ":" FNR; sig = "" }
+    at != "" { sig = sig $0; if ($0 ~ /\{/) { sub(/\{.*/, "", sig); if (sig ~ /async/) print at; at = "" } }' $(git ls-files 'AICookBook/*.swift'))
+if [ -z "$out" ]; then pass; else fail 'Use didReceive:withCompletionHandler: and call the handler on the main queue.' "$out"; fi
+
+rule G17 "the recipe feed is read in the background"
+out=$(awk '/^[[:space:]]*(private )?func / { ok = (prev ~ /@concurrent/); at = FNR; first = $0 }
+    /SupabaseRecipeDecoder\.decode/ && !ok { print FILENAME ":" at ": " first }
+    { prev = $0 }' AICookBook/Services/Networking/SupabaseData.swift)
+if [ -z "$out" ]; then pass; else fail 'Put @concurrent on the line above the function.' "$out"; fi
+
+rule G18 "a finished import never blocks the next link"
+out=$(grep -nE 'importState (!=|==) \.idle' AICookBook/App/AppEnvironment.swift | grep -v 'importState\.is\(Failed\|Done\)')
+if [ -z "$out" ]; then pass; else fail 'Use importState.isBusy.' "$out"; fi
+
+rule G19 "AI models never load on the main thread"
+out=$(grep -nE '(NLLanguageRecognizer|NLTagger|NLTokenizer|LanguageModelSession|VNImageRequestHandler)\(' AICookBook/App/*.swift)
+if [ -z "$out" ]; then pass; else fail 'Move it to a service, in a @concurrent function.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then

@@ -38,10 +38,15 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
         [.banner, .list, .sound]
     }
 
+    /// Not the `async` version: that one tells iOS "done" from a background thread, and UIKit
+    /// crashes the app when a notification is tapped (crash report, 2026-12-20).
     func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                didReceive response: UNNotificationResponse) async {
-        await MainActor.run {
-            AppEnvironment.shared?.handlePushOpen(response.notification.request.content.userInfo)
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        DispatchQueue.main.async {
+            AppEnvironment.shared?.handlePushOpen(info)
+            completionHandler()
         }
     }
 }

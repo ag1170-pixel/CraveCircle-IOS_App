@@ -19,7 +19,6 @@
 import SwiftUI
 import Foundation
 import UserNotifications
-import NaturalLanguage
 #if !targetEnvironment(macCatalyst)
 import ActivityKit
 #endif
@@ -100,6 +99,7 @@ final class AppEnvironment {
         }
     }
     @ObservationIgnored private var offlineRetryTask: Task<Void, Never>?
+    @ObservationIgnored private var recipeRefresh: (run: Task<Void, Never>, account: String?)?
     /// The last shared link was already in the Library: the banner says so instead of "Plated".
     private(set) var lastImportWasDuplicate = false
     /// The last shared link couldn't reach any server and waits to import: the banner says "Saved for later".
@@ -223,7 +223,7 @@ final class AppEnvironment {
     private var queuePumpTask: Task<Void, Never>?
     /// The running "recipe cooking" Live Activity (Dynamic Island + Lock Screen), if any.
     #if !targetEnvironment(macCatalyst)
-    private var cookingActivity: Activity<CookingImportAttributes>?
+    @ObservationIgnored private var liveActivityTask: Task<Void, Never>?
     #endif
     private(set) var groceryItems: [GroceryItem] = [] { didSet { persist(groceryItems, "grocery.json") } }
     var groceryError: String?
@@ -340,6 +340,14 @@ final class AppEnvironment {
 
     /// Load this user's library, photo, grocery, and the rest of their on-device setup.
     /// Sample recipes are still merged in so Discover works offline; they are not owned.
+    /// Reads the saved recipes once in the background, so `hydrateLocal` finds every ingredient
+    /// list already cleaned (IngredientListFormat keeps them) and the first screen isn't held up.
+    /// Runs once; everything that needs recipes at launch waits for the same run.
+    private static let warmedRecipes = Task.detached(priority: .userInitiated) {
+        _ = Recipe.placeholderRecipes
+        for name in LocalStore.names(endingWith: "recipes.json") { _ = LocalStore.load([Recipe].self, from: name) }
+    }
+
     private func hydrateLocal() {
         let performanceStart = PerformanceDiagnostics.start()
         defer { PerformanceDiagnostics.record("Local hydration", since: performanceStart) }
@@ -471,6 +479,7 @@ final class AppEnvironment {
         #if DEBUG
         _ = CraveCircleInvariantChecks._runChecks
         #endif
+        await Self.warmedRecipes.value
         guard tokenStore.readAccessToken() != nil else {
             if !guestUserId.isEmpty {
                 continueAsGuest()
@@ -653,7 +662,7 @@ final class AppEnvironment {
         // "sign in first"? Kick that URL back into the import queue now. One-shot: consumed and
         // cleared. No-op if there's nothing stashed.
         if let deferred = UserDefaults.standard.string(forKey: Self.deferredImportKey),
-           !deferred.isEmpty, importState == .idle {
+           !deferred.isEmpty, !importState.isBusy {
             UserDefaults.standard.removeObject(forKey: Self.deferredImportKey)
             Task { await self.startImport(from: deferred) }
         }
@@ -907,7 +916,21 @@ final class AppEnvironment {
         isOwner(of: recipe) || unsyncedRecipeIds.contains(recipe.id)
     }
 
+    /// Opening the app from a share asks for this several times at once: they share one run.
     func refreshRecipes() async {
+        let account = currentUser?.id
+        if let running = recipeRefresh {
+            await running.run.value
+            if running.account == account { return }   // someone just signed in: read it again as them
+        }
+        let run = Task { await loadLatestRecipes() }
+        recipeRefresh = (run, account)
+        await run.value
+        if recipeRefresh?.run == run { recipeRefresh = nil }
+    }
+
+    private func loadLatestRecipes() async {
+        await Self.warmedRecipes.value
         let performanceStart = PerformanceDiagnostics.start()
         defer { PerformanceDiagnostics.record("Recipe refresh + sync", since: performanceStart) }
         // Instant day-0 fallback: seed with static samples if local store is empty
@@ -2000,7 +2023,7 @@ final class AppEnvironment {
         guard let urlString, !urlString.isEmpty else { return }
         // Busy? Queue it instead of dropping. The pump will auto-start it when the current
         // import finishes, fails (after a 15s grace) or is cancelled.
-        if importState != .idle {
+        if importState.isBusy {
             await MainActor.run { enqueueImport(urlString) }
             return
         }
@@ -2025,7 +2048,7 @@ final class AppEnvironment {
     /// On launch/foreground, resume a share's server job if the extension left one in the App Group
     /// (paid-team builds). No-op on free teams (no App Group) — there the deep link or refresh covers it.
     func checkPendingSharedImport() {
-        guard importState == .idle, let d = UserDefaults(suiteName: Self.appGroupID) else { return }
+        guard !importState.isBusy, let d = UserDefaults(suiteName: Self.appGroupID) else { return }
         if let job = d.string(forKey: "pending_import_job"), !job.isEmpty {
             d.removeObject(forKey: "pending_import_job")
             resumeSharedImport(jobId: job)
@@ -2073,7 +2096,7 @@ final class AppEnvironment {
     /// fetches the recipe, marks it as the user's, and files it in the library — same as an in-app
     /// import, but the heavy work ran on the server so it worked even while the app was closed.
     func resumeSharedImport(jobId: String) {
-        guard importState == .idle else { return }   // don't stomp an import already in progress
+        guard !importState.isBusy else { return }   // don't stomp an import already in progress
         importState = .polling(jobId: jobId, status: .transcribing)
         beginPolling(jobId: jobId)
     }
@@ -2090,7 +2113,7 @@ final class AppEnvironment {
         // copy. When idle, open the existing recipe instead of downloading it again.
         // (When busy, the queue path below handles it — the pump re-enters here when
         // the current import finishes, by which time the first copy is in `recipes`.)
-        let isIdle = await MainActor.run { importState == .idle }
+        let isIdle = await MainActor.run { !importState.isBusy }
         if isIdle, let key = ReelURL.canonicalKey(instagramURL),
            let existing = await MainActor.run(body: {
                recipes.first(where: { ReelURL.canonicalKey($0.sourceUrl ?? "") == key })
@@ -2104,7 +2127,7 @@ final class AppEnvironment {
         // Busy with another import? Queue plain-URL calls (no caption/OCR extras) and bail.
         // The pump will auto-start the queued URL when the current one finishes/fails/cancels.
         let plainURLCall = (extraOnScreen == nil) && (extraCaption == nil)
-        if plainURLCall, await MainActor.run(body: { importState != .idle }) {
+        if plainURLCall, await MainActor.run(body: { importState.isBusy }) {
             await MainActor.run { enqueueImport(instagramURL) }
             return
         }
@@ -2251,7 +2274,7 @@ final class AppEnvironment {
         // instead of replacing a specific explanation with a generic failure.
         if let apiError = error as? APIError, case .serverError(let message) = apiError,
            !message.hasPrefix("Server error") {
-            return message
+            return ImportErrorText.shown(message)
         }
         if let urlError = error as? URLError {
             switch urlError.code {
@@ -2269,31 +2292,6 @@ final class AppEnvironment {
     /// No backend, no auth, no download. Drives the same import-progress UI.
     /// Translate a recipe's text into the user's chosen language via the server translator.
     /// Best-effort: returns the original if anything fails or it's already in the target language.
-    /// Best-guess speech-recognition locale for a reel, inferred from its caption/title language
-    /// (captions usually match the spoken audio). Only returns a locale the on-device recognizer
-    /// actually supports; otherwise en-US — the most common cooking-reel language and most robust
-    /// recognizer. This picks the language to LISTEN in; the recipe's output language is separate.
-    static func speechLocale(forHint hint: String) async -> String {
-        let fallback = "en-US"
-        let text = hint.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count >= 12 else { return fallback }
-        let recognizer = NLLanguageRecognizer()
-        recognizer.processString(text)
-        guard let code = recognizer.dominantLanguage?.rawValue else { return fallback }
-        // NL language codes ("en","ta","hi"…) → a speech locale with a region.
-        let map: [String: String] = [
-            "en": "en-US", "ta": "ta-IN", "hi": "hi-IN", "te": "te-IN", "bn": "bn-IN",
-            "mr": "mr-IN", "kn": "kn-IN", "ml": "ml-IN", "gu": "gu-IN", "pa": "pa-IN",
-            "es": "es-ES", "fr": "fr-FR", "it": "it-IT", "pt": "pt-BR", "de": "de-DE",
-            "ar": "ar-SA", "ja": "ja-JP", "ko": "ko-KR", "zh": "zh-CN", "ru": "ru-RU",
-        ]
-        let candidate = map[code] ?? fallback
-        if candidate != fallback, await OnDeviceTranscriber.isSupported(localeID: candidate) {
-            return candidate
-        }
-        return fallback
-    }
-
     /// Deliver a recipe in the person's recipe language (Profile > Recipe language), written in that
     /// language's own script: a Portuguese reel shared by someone who picked Hindi arrives in Hindi.
     /// For any language but English it also keeps the ingredients in English, because nutrition and
@@ -2734,7 +2732,7 @@ final class AppEnvironment {
         //    install it under its own status so that wait isn't labeled as the listen.
         var transcript = ""
         do {
-            let locale = await Self.speechLocale(forHint: [title, caption].compactMap { $0 }.joined(separator: " "))
+            let locale = await SpokenLanguage.speechLocale(forHint: [title, caption].compactMap { $0 }.joined(separator: " "))
             if await OnDeviceTranscriber.isAssetInstalled(localeID: locale) {
                 importState = .polling(jobId: "on-device", status: .transcribing)
             } else {
@@ -4235,16 +4233,13 @@ final class AppEnvironment {
     /// Start / update / end the "recipe cooking" Live Activity to mirror the import state. Driven by
     /// importState's didSet, so there's one source of truth.
     private func reflectImportInLiveActivity() {
-        #if !targetEnvironment(macCatalyst)
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-
         // Map ImportFlowState → the Live Activity stage.
         let stage: CookingImportAttributes.ContentState.Stage
         var recipeId: String? = nil
         var message: String? = nil
         switch importState {
         case .idle:
-            endCookingActivity(); return
+            showLiveActivity(nil); return
         case .submitting:
             stage = .downloading
         case .polling(_, let status):
@@ -4262,40 +4257,18 @@ final class AppEnvironment {
         }
 
         let title = recipeId.flatMap { id in recipes.first { $0.id == id }?.title } ?? "New recipe"
-        let content = CookingImportAttributes.ContentState(
+        showLiveActivity(CookingImportAttributes.ContentState(
             stage: stage, recipeTitle: title, recipeId: recipeId,
-            estimatedEnd: Date().addingTimeInterval(45), message: message)
-
-        // Adopt an existing activity started by the Share Extension if we don't have one yet.
-        if cookingActivity == nil {
-            cookingActivity = Activity<CookingImportAttributes>.activities.first
-        }
-
-        if let activity = cookingActivity {
-            if stage == .done || stage == .failed {
-                // Keep the final card up briefly so the user can tap it, then auto-dismiss.
-                let after = Date().addingTimeInterval(stage == .done ? 180 : 8)
-                Task { await activity.end(ActivityContent(state: content, staleDate: nil), dismissalPolicy: .after(after)) }
-                cookingActivity = nil
-            } else {
-                Task { await activity.update(ActivityContent(state: content, staleDate: nil)) }
-            }
-        } else if stage != .done && stage != .failed {
-            let attrs = CookingImportAttributes(startedAt: Date())
-            cookingActivity = try? Activity.request(
-                attributes: attrs,
-                content: ActivityContent(state: content, staleDate: nil))
-        }
-        #endif
+            estimatedEnd: Date().addingTimeInterval(45), message: message))
     }
 
-    private func endCookingActivity() {
-        #if !targetEnvironment(macCatalyst)
-        cookingActivity = nil
-        for activity in Activity<CookingImportAttributes>.activities {
-            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+    /// Off the main thread, each change after the one before it.
+    private func showLiveActivity(_ content: CookingImportAttributes.ContentState?) {
+        let previous = liveActivityTask
+        liveActivityTask = Task.detached(priority: .utility) {
+            await previous?.value
+            await ImportLiveActivity.shared.show(content)
         }
-        #endif
     }
 
     private func beginPolling(jobId: String) {
@@ -4478,6 +4451,15 @@ enum ImportFlowState: Equatable {
     case done(recipeId: String)
     case failed(message: String)
 
+    /// An import is running, so a new link has to wait. A finished or failed one only has its
+    /// message on screen: counting that as busy left the next shared link in a queue that nothing
+    /// ever started (2026-12-21).
+    var isBusy: Bool {
+        switch self {
+        case .submitting, .polling: return true
+        case .idle, .done, .failed: return false
+        }
+    }
     var isDone: Bool { if case .done = self { return true }; return false }
     var isFailed: Bool { if case .failed = self { return true }; return false }
 }

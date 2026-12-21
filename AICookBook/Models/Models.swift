@@ -442,7 +442,31 @@ struct IngredientGroup: Codable, Hashable {
 enum IngredientListFormat {
     private static let socialTokens = ["recipe", "reel", "viral", "blogger", "foodporn", "shorts", "foodie"]
 
+    /// Every recipe read from disk or the server comes through here, and the same feed is read many
+    /// times. The answer only depends on the lines, so each list is cleaned once.
     static func normalize(groupName: String?, items: [String]) -> (groupName: String?, items: [String]) {
+        let key = [groupName ?? "\u{0}"] + items
+        if let hit = cleaned.value(for: key) { return hit }
+        let made = normalizeNow(groupName: groupName, items: items)
+        cleaned.keep(made, for: key)
+        return made
+    }
+
+    private static let cleaned = CleanedLists()
+
+    private final class CleanedLists: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lists: [[String]: (groupName: String?, items: [String])] = [:]
+        func value(for key: [String]) -> (groupName: String?, items: [String])? { lock.withLock { lists[key] } }
+        func keep(_ value: (groupName: String?, items: [String]), for key: [String]) {
+            lock.withLock {
+                if lists.count >= 5_000 { lists.removeAll(keepingCapacity: true) }
+                lists[key] = value
+            }
+        }
+    }
+
+    private static func normalizeNow(groupName: String?, items: [String]) -> (groupName: String?, items: [String]) {
         let name = groupName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let keptName = (name?.isEmpty == true || (name != nil && isTagDump(name!))) ? nil : name
         let rows = items.compactMap { cleanedItem($0) }
@@ -607,9 +631,8 @@ enum IngredientListFormat {
     /// Drop blog asides so a line can be cooked from. A weight such as "(30 grams)" stays. "((adjust to taste))" goes.
     static func cookLine(_ raw: String) -> String {
         var s = raw
-        let inner = #"\(([^()]*)\)"#
         var guardrail = 0
-        while guardrail < 12, let regex = try? NSRegularExpression(pattern: inner) {
+        while guardrail < 12, s.contains("("), let regex = bracket {
             guardrail += 1
             let matches = regex.matches(in: s, range: NSRange(s.startIndex..., in: s))
             if matches.isEmpty { break }
@@ -628,9 +651,13 @@ enum IngredientListFormat {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private static let bracket = try? NSRegularExpression(pattern: #"\(([^()]*)\)"#)
+    private static let weight = try? NSRegularExpression(
+        pattern: #"^(\d+(?:\.\d+)?(?:\s*(?:to|-|–)\s*\d+(?:\.\d+)?)?)\s*(grams?|g|ml|oz|kg)$"#)
+
     private static func measurement(_ inner: String) -> String? {
         let t = inner.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard let regex = try? NSRegularExpression(pattern: #"^(\d+(?:\.\d+)?(?:\s*(?:to|-|–)\s*\d+(?:\.\d+)?)?)\s*(grams?|g|ml|oz|kg)$"#),
+        guard let regex = weight,
               let match = regex.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
               match.numberOfRanges > 2,
               let number = Range(match.range(at: 1), in: t),
