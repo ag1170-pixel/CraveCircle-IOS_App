@@ -24,7 +24,7 @@ enum RecipeMemo {
         h.combine(r.title)
         h.combine(r.description)
         h.combine(r.mealTypes)
-        for group in r.ingredients { h.combine(group.items) }
+        h.combine(r.linesForChecks)
         return Key(id: r.id, content: h.finalize())
     }
 

@@ -168,7 +168,7 @@ enum RecommendationEngine {
     }
 
     private static func recipeText(_ r: Recipe) -> String {
-        (r.title + " " + r.ingredients.flatMap { $0.items }.joined(separator: " ")).lowercased()
+        (r.title + " " + r.linesForChecks.joined(separator: " ")).lowercased()
     }
 
     private static func cuisineMatchCount(_ r: Recipe, _ ids: Set<String>) -> Int {
@@ -192,9 +192,7 @@ enum RecommendationEngine {
     private static func tokens(for recipe: Recipe) -> Set<String> {
         var out = Set<String>()
         out.formUnion(words(recipe.title))
-        for group in recipe.ingredients {
-            for item in group.items { out.formUnion(words(item)) }
-        }
+        for item in recipe.linesForChecks { out.formUnion(words(item)) }
         if let handle = recipe.ownerUsername, !handle.isEmpty {
             out.insert("@" + handle.replacingOccurrences(of: "@", with: "").lowercased())
         }

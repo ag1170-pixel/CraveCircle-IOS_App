@@ -59,7 +59,7 @@ struct CookModeScreen: View {
             }
         }
     }
-    private var steps: [DirectionStep] { recipe.directions.sorted { $0.stepIndex < $1.stepIndex } }
+    private var steps: [DirectionStep] { recipe.directions.sorted { $0.stepIndex < $1.stepIndex }.filter { RecipeFinish.isRealStep($0.text) } }
     private var total: Int { ingredientKeys.count + steps.count }
     private var done: Int { checkedIngredients.count + checkedSteps.count }
     private var progress: Double { total == 0 ? 0 : Double(done) / Double(total) }

@@ -70,6 +70,7 @@ struct NutritionScreen: View {
                         portionPicker
                         ringCard
                         macros
+                        uncountedNote
                     }
                     .padding(.horizontal, AppSpacing.md)
                     .padding(.top, AppSpacing.sm)
@@ -393,6 +394,16 @@ struct NutritionScreen: View {
             }
         }
         .padding(.vertical, 8)
+    }
+
+    /// Says which ingredients the numbers leave out, so a low figure is never a silent mistake.
+    @ViewBuilder private var uncountedNote: some View {
+        if let left = nutrition.uncounted, !left.isEmpty {
+            Label("Not counted (no clear amount, or a food we don't know yet): \(left.joined(separator: ", ")).", systemImage: "info.circle")
+                .font(AppFont.body(13))
+                .foregroundStyle(AppTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func shareBar(percent: Int, color: Color) -> some View {

@@ -2511,3 +2511,160 @@ final class ImportKeepsScreenFreeTests: XCTestCase {
         XCTAssertLessThan(stall, .milliseconds(250))
     }
 }
+
+/// The nutrition numbers, checked against figures worked out by hand from IFCT 2017 / USDA.
+final class NutritionAccuracyTests: XCTestCase {
+    private func whole(_ line: String) -> RecipeNutrition {
+        var r = makeRecipe(title: "x", ingredients: [line]); r.servings = 1
+        return NutritionEstimator.estimate(for: r)
+    }
+
+    func testTheFoodTableIsReadable() { XCTAssertTrue(FoodTable.isWellFormed) }
+
+    func testAWordInsideAnotherWordIsNotThatFood() {
+        XCTAssertLessThan(whole("100 g eggplant").calories, 40)            // was egg: 155
+        XCTAssertLessThan(whole("2 boiled potatoes").calories, 300)         // "boiled" holds "oil"
+        XCTAssertGreaterThan(whole("100 g peanut butter").proteinG, 20)     // was butter: 1
+        XCTAssertLessThan(whole("1 tbsp fish sauce").calories, 15)
+        XCTAssertLessThan(whole("1 cup chicken stock").calories, 30)
+        XCTAssertLessThan(whole("100 g green beans").calories, 45)
+    }
+
+    func testRiceAndDalAreWeighedRaw() {
+        XCTAssertEqual(whole("100 g basmati rice").calories, 356, accuracy: 10)     // was 130
+        XCTAssertEqual(whole("100 g toor dal").proteinG, 23, accuracy: 2)           // was 9
+        XCTAssertEqual(whole("100 g cooked rice").calories, 130, accuracy: 8)
+        XCTAssertEqual(whole("1 cup cooked rice").calories, 208, accuracy: 15)
+        XCTAssertEqual(whole("100 g pasta").calories, 365, accuracy: 10)
+        XCTAssertGreaterThan(whole("1 cup chickpeas, soaked overnight").calories, 650)
+        XCTAssertLessThan(whole("1 can chickpeas").calories, 420)
+    }
+
+    func testAmountsAreReadAsWritten() throws {
+        func g(_ line: String) throws -> Double { try XCTUnwrap(NutritionEstimator.parse(line)?.grams, line) }
+        XCTAssertEqual(try g("1½ cups sugar"), 300, accuracy: 1)            // was half a cup
+        XCTAssertEqual(try g("1 1/2 cups sugar"), 300, accuracy: 1)
+        XCTAssertEqual(try g("1/4 cup sugar"), 50, accuracy: 1)
+        XCTAssertEqual(try g("2-3 tbsp butter"), 35, accuracy: 2)
+        XCTAssertEqual(try g("2 (400 g) cans tomatoes"), 800, accuracy: 1)
+        XCTAssertEqual(try g("2 x 400g tins tomatoes"), 800, accuracy: 1)
+        XCTAssertEqual(try g("1-inch piece ginger"), 6, accuracy: 1)
+        XCTAssertEqual(try g("4 cloves garlic"), 16, accuracy: 1)
+        XCTAssertLessThan(try g("4 cloves"), 1)                             // the spice
+        XCTAssertLessThan(try g("2 cups oil for deep frying"), 80)          // most stays in the pan
+        XCTAssertEqual(try g("500 g paneer, cut in 1 inch cubes"), 500, accuracy: 1)
+    }
+
+    /// Navratan Korma: the vegetables and the nuts were dropped, so it showed only the paneer.
+    func testNavratanKormaCountsEveryIngredient() throws {
+        var r = makeRecipe(title: "Navratan Korma", ingredients: [
+            "1 cup mixed vegetables (carrots, beans, peas, cauliflower)", "100g paneer, cubed", "1/4 cup mixed nuts and raisins"])
+        r.servings = 4
+        let n = NutritionEstimator.estimate(for: r)
+        XCTAssertNil(n.uncounted)
+        XCTAssertEqual(n.breakdown?.count, 3)
+        XCTAssertEqual(n.calories, 127, accuracy: 12)                       // was 66
+        XCTAssertEqual(n.calories, n.carbsG * 4 + n.proteinG * 4 + n.fatG * 9, accuracy: 25)
+    }
+
+    func testWhatCannotBeCountedIsSaid() {
+        let n = whole("1 cup mystery ingredient")
+        XCTAssertEqual(n.calories, 0)
+        XCTAssertEqual(n.uncounted?.count, 1)
+    }
+}
+
+/// A recipe shown in Hindi is counted and checked from its English ingredients.
+final class HindiRecipeTests: XCTestCase {
+    private func hindi() -> Recipe {
+        var r = makeRecipe(title: "मूंगफली चाट", ingredients: ["200 ग्राम मूंगफली", "2 अंडे"])
+        r.servings = 2
+        r.englishIngredients = [IngredientGroup(groupName: nil, items: ["200 g peanuts", "2 eggs"])]
+        return r
+    }
+
+    func testNutritionIsTheSameInHindiAndNamedInHindi() throws {
+        var english = makeRecipe(title: "Peanut chaat", ingredients: ["200 g peanuts", "2 eggs"]); english.servings = 2
+        let h = NutritionEstimator.estimate(for: hindi()), e = NutritionEstimator.estimate(for: english)
+        XCTAssertEqual(h.calories, e.calories)
+        XCTAssertEqual(h.proteinG, e.proteinG)
+        XCTAssertTrue(try XCTUnwrap(h.breakdown).contains { $0.name.contains("मूंगफली") })
+    }
+
+    func testAllergyWarningsWorkInHindi() {
+        var profile = HealthProfile()
+        profile.allergens = [.peanuts, .eggs]
+        let flags = HealthCheck.flags(for: hindi(), profile: profile).map(\.text)
+        XCTAssertTrue(flags.contains("Contains peanuts"), "a person with a peanut allergy must be warned in any language")
+        XCTAssertTrue(flags.contains("Contains eggs"))
+        XCTAssertEqual(HealthCheck.flaggedIngredients(for: hindi(), profile: profile).count, 2)
+    }
+
+    func testAMissingEnglishCopyIsNoticed() {
+        XCTAssertFalse(hindi().needsEnglishIngredients)
+        XCTAssertTrue(makeRecipe(title: "चाट", ingredients: ["200 ग्राम मूंगफली"]).needsEnglishIngredients)
+        XCTAssertFalse(makeRecipe(title: "Chaat", ingredients: ["200 g peanuts", "1 jalapeño"]).needsEnglishIngredients)
+    }
+}
+
+/// No imported recipe may show an empty box or a blank checklist row.
+final class RecipeFinishTests: XCTestCase {
+    private func messy() -> Recipe {
+        var r = makeRecipe(title: "Dal", ingredients: ["x"])
+        var good = IngredientGroup(groupName: "Main", items: ["1 cup dal"]); good.items = ["1 cup dal", "", " \u{200B}", "•", "2 onions"]
+        var blank = IngredientGroup(groupName: "Tadka", items: []); blank.items = ["", "-"]
+        r.ingredients = [good, blank]
+        r.directions = ["Boil the dal.", "", "  ", "3.", "Step 4:", "\u{200B}", "Add the onions."].enumerated()
+            .map { DirectionStep(stepIndex: $0.offset + 1, text: $0.element) }
+        return r
+    }
+
+    func testBlankLinesGroupsAndStepsAreGone() {
+        let r = RecipeFinish.clean(messy())
+        XCTAssertEqual(r.ingredients.map(\.items), [["1 cup dal", "2 onions"]])
+        XCTAssertEqual(r.directions.map(\.text), ["Boil the dal.", "Add the onions."])
+        XCTAssertEqual(r.directions.map(\.stepIndex), [1, 2])
+    }
+
+    func testTheEnglishCopyStaysInStep() {
+        var r = messy()
+        var e = r.ingredients
+        e[0].items = ["1 cup lentils", "a", "b", "c", "2 onions EN"]; e[1].items = ["d", "e"]
+        r.englishIngredients = e
+        XCTAssertEqual(RecipeFinish.clean(r).englishIngredients?.map(\.items), [["1 cup lentils", "2 onions EN"]])
+    }
+
+    func testMissingIngredientsAreReadFromTheSteps() {
+        var r = makeRecipe(title: "Toast", ingredients: ["x"]); r.ingredients = []
+        r.directions = [DirectionStep(stepIndex: 1, text: "Heat 1 tbsp butter in a pan and add 200g onion.")]
+        XCTAssertFalse(RecipeFinish.finish(r).ingredients.isEmpty)
+    }
+
+    func testEveryImportHasNoBlankRow() async {
+        for text in ["", "• \n - \n\n", "Dal tadka\n200g dal\n1 onion\n\nBoil the dal.\n\n\nFry the onion.", "🔥🔥🔥\n#food #reel\nAdd 2 tbsp oil and fry 100g paneer"] {
+            let r = await RecipeExtractor.extract(transcript: text, caption: nil, ownerId: "", sourceLanguage: nil)
+            XCTAssertTrue(r.ingredients.allSatisfy { !$0.items.isEmpty && $0.items.allSatisfy(IngredientListFormat.isDisplayableIngredient) }, text)
+            XCTAssertTrue(r.directions.allSatisfy { RecipeFinish.isRealStep($0.text) }, text)
+        }
+    }
+
+    func testServingsComeFromTheSource() {
+        XCTAssertEqual(RecipeFinish.statedServings(in: "Best dal ever! Serves 4"), 4)
+        XCTAssertEqual(RecipeFinish.statedServings(in: "Servings: 4-6"), 5)
+        XCTAssertEqual(RecipeFinish.statedServings(in: "makes 3 servings"), 3)
+        XCTAssertEqual(RecipeFinish.statedServings(in: "biryani for 6 people"), 6)
+        XCTAssertNil(RecipeFinish.statedServings(in: "370 kcal per serving, 30 g protein"))
+        XCTAssertNil(RecipeFinish.statedServings(in: "serving 200 g"))
+        XCTAssertGreaterThan(RecipeFinish.likelyServings(makeRecipe(title: "Chicken", ingredients: ["1 kg chicken", "4 tbsp oil", "2 cups rice"])), 3)
+    }
+
+    func testAWebPageKeepsItsFractions() throws {
+        let block = #"{"@type":"Recipe","name":"Dal","recipeIngredient":["&frac12; cup dal","&#189; tsp salt",""," "],"recipeInstructions":["","Boil."],"recipeYield":"4"}"#
+        let r = try XCTUnwrap(WebRecipeParser.recipe(blocks: [block], pageURL: try XCTUnwrap(URL(string: "https://food.example/dal")), ownerId: "me"))
+        XCTAssertEqual(r.ingredients.flatMap(\.items).count, 2)
+        XCTAssertEqual(try XCTUnwrap(NutritionEstimator.parse("½ cup dal")).grams, 97.5, accuracy: 2)
+        XCTAssertTrue(r.ingredients[0].items[0].contains("½") || r.ingredients[0].items[0].contains("1/2"))
+        XCTAssertEqual(r.directions.count, 1)
+        XCTAssertEqual(r.servings, 4)
+    }
+}

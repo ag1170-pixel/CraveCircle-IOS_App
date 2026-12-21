@@ -113,14 +113,15 @@ enum WebRecipeParser {
         let sections = Set(steps.compactMap(\.section))
         guard !title.isEmpty, !items.isEmpty || !steps.isEmpty else { return nil }
         let host = pageURL.host?.replacingOccurrences(of: "www.", with: "") ?? "web"
-        return Recipe(
+        let servings = yieldCount(node["recipeYield"])
+        let recipe = Recipe(
             id: "web-\(UUID().uuidString.prefix(8))",
             ownerId: ownerId,
             title: title,
             description: plain(string(node["description"])).nilIfEmpty,
             prepTime: nil,
             cookTime: duration(node["cookTime"] ?? node["totalTime"]),
-            servings: yieldCount(node["recipeYield"]),
+            servings: servings,
             ingredients: [IngredientGroup(groupName: nil, items: items)],
             // One part named like the recipe itself says nothing: keep headings only for two or more.
             directions: steps.enumerated().map {
@@ -132,6 +133,9 @@ enum WebRecipeParser {
             sourceUrl: pageURL.absoluteString,
             visibility: .followers
         )
+        let finished = RecipeFinish.finish(recipe, servingsKnown: servings != nil)
+        // Only blank lines on the page: that is not a recipe to offer.
+        return finished.ingredients.isEmpty && finished.directions.isEmpty ? nil : finished
     }
 
     private static func ingredients(_ value: Any?) -> [String] {
@@ -231,14 +235,31 @@ enum WebRecipeParser {
         return nil
     }
 
+    /// "&#189;" and "&#x2019;" as the characters they stand for.
+    private static func decodingNumericEntities(_ text: String) -> String {
+        guard text.contains("&#"), let re = try? NSRegularExpression(pattern: "&#(x?)([0-9A-Fa-f]{1,6});") else { return text }
+        var out = text
+        let ns = text as NSString
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
+            let radix = m.range(at: 1).length > 0 ? 16 : 10
+            guard let code = UInt32(ns.substring(with: m.range(at: 2)), radix: radix), let scalar = Unicode.Scalar(code),
+                  let span = Range(m.range, in: out) else { continue }
+            out.replaceSubrange(span, with: String(Character(scalar)))
+        }
+        return out
+    }
+
     private static func plain(_ text: String?) -> String {
         guard let text else { return "" }
         var out = text
             .replacingOccurrences(of: "(?i)<br\\s*/?>", with: "\n", options: .regularExpression)
             .replacingOccurrences(of: "(?i)</p>|</li>|<li[^>]*>", with: "\n", options: .regularExpression)
             .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-        let entities = ["&amp;": "&", "&nbsp;": " ", "&#39;": "'", "&quot;": "\"", "&lt;": "<", "&gt;": ">"]
+        // "&frac12; cup" used to lose its amount.
+        let entities = ["&amp;": "&", "&frac12;": "½", "&frac14;": "¼", "&frac34;": "¾", "&deg;": "°",
+                        "&rsquo;": "'", "&lsquo;": "'", "&ndash;": "-", "&mdash;": "-", "&nbsp;": " ", "&#39;": "'", "&quot;": "\"", "&lt;": "<", "&gt;": ">"]
         for (entity, mark) in entities { out = out.replacingOccurrences(of: entity, with: mark) }
+        out = decodingNumericEntities(out)
         return out.replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
     }
 }
