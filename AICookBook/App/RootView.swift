@@ -828,44 +828,98 @@ struct ImportToastBanner: View {
     @Environment(AppEnvironment.self) private var environment
     var onOpenDetails: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// How far the finger has pushed the message up.
+    @State private var dragY: CGFloat = 0
+    /// Swiped away while the import was still running: it goes on, and says so when it's done.
+    @State private var hiddenWhileRunning = false
+
     var body: some View {
-        if environment.importState != .idle {
-            HStack(spacing: 12) {
-                indicatorIcon
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(titleText)
-                        .font(AppFont.body(14, weight: .bold))
-                        .foregroundStyle(AppTheme.textPrimary)
-                        .lineLimit(1)
-                    Text(subtitleText)
-                        .font(AppFont.body(12))
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
-                actionButton
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(
-                AppTheme.surface
-                    .shadow(color: .black.opacity(0.12), radius: 14, x: 0, y: 6)
-            )
-            .clipShape(Capsule())
-            .overlay(
-                Capsule()
-                    .stroke(borderStrokeColor, lineWidth: 1.5)
-            )
-            .padding(.horizontal, AppSpacing.md)
-            .transition(.move(edge: .top).combined(with: .opacity))
-            .onTapGesture {
-                handleTap()
-            }
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: environment.importState)
+        ZStack {
+            if isShown { banner }
         }
+        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: isShown)
+        .onChange(of: environment.importState) { _, state in
+            if !state.isBusy { hiddenWhileRunning = false }
+        }
+        // Good news goes by itself: at once when that recipe is already on screen, else after a while.
+        .task(id: Finished(state: environment.importState, isOpen: finishedRecipeIsOpen)) {
+            guard isDone else { return }
+            if !finishedRecipeIsOpen { try? await Task.sleep(for: .seconds(8)) }
+            if !Task.isCancelled, isDone { environment.cancelImport() }
+        }
+    }
+
+    private struct Finished: Equatable {
+        let state: ImportFlowState
+        let isOpen: Bool
+    }
+
+    private var isShown: Bool {
+        environment.importState != .idle && !hiddenWhileRunning && !finishedRecipeIsOpen
+    }
+
+    /// "View Recipe" is no use to someone already looking at it.
+    private var finishedRecipeIsOpen: Bool {
+        if case .done(let id) = environment.importState { return environment.selectedRecipe?.id == id }
+        return false
+    }
+
+    /// Up, by a clear push or a quick flick.
+    static func swipesAway(moved: CGFloat, predicted: CGFloat) -> Bool { moved < -24 || (moved < 0 && predicted < -70) }
+
+    private var swipeUp: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { dragY = min($0.translation.height, 0) }
+            .onEnded { value in
+                if Self.swipesAway(moved: value.translation.height, predicted: value.predictedEndTranslation.height) { dismiss() }
+                withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { dragY = 0 }
+            }
+    }
+
+    private func dismiss() {
+        if environment.importState.isBusy { hiddenWhileRunning = true } else { environment.cancelImport() }
+    }
+
+    private var banner: some View {
+        HStack(spacing: 12) {
+            indicatorIcon
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleText)
+                    .font(AppFont.body(14, weight: .bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(1)
+                Text(subtitleText)
+                    .font(AppFont.body(12))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            actionButton
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            AppTheme.surface
+                .shadow(color: .black.opacity(0.12), radius: 14, x: 0, y: 6)
+        )
+        .clipShape(Capsule())
+        .overlay(
+            Capsule()
+                .stroke(borderStrokeColor, lineWidth: 1.5)
+        )
+        .padding(.horizontal, AppSpacing.md)
+        .offset(y: dragY)
+        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+        .onTapGesture {
+            handleTap()
+        }
+        .highPriorityGesture(swipeUp)
+        .accessibilityAction(named: "Dismiss") { dismiss() }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: environment.importState)
     }
 
     private var isDone: Bool {

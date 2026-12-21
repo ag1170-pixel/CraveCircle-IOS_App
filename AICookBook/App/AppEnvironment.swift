@@ -2166,7 +2166,7 @@ final class AppEnvironment {
             let coverTask = Task { await self.fetchCover(resolvedThumb) }
             let caption = [reel.caption, extraCaption].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
             await _importFromVideo(
-                localAudio, caption: caption.isEmpty ? nil : caption, title: reel.title, thumbnailUrl: resolvedThumb,
+                localAudio, caption: caption.isEmpty ? nil : caption, title: ReelCaption.dishTitle(reel.title), thumbnailUrl: resolvedThumb,
                 reelLink: instagramURL, coverTask: coverTask, extraOnScreen: extraOnScreen)
             try? FileManager.default.removeItem(at: localAudio)
         } catch {
@@ -2591,7 +2591,7 @@ final class AppEnvironment {
         // person's language is put on top of it (translateToPreferredLanguage).
         if AppLanguage.preferred != .english, !recipe.needsEnglishIngredients { recipe.englishIngredients = recipe.ingredients }
         if Task.isCancelled { return }
-        guard recipeHasContent(recipe) else {
+        guard ReelCaption.isEnough(recipe) else {
             importState = .failed(message: "That photo didn't have enough to build a recipe — try a clearer shot of the ingredients and steps.")
             return
         }
@@ -2722,6 +2722,7 @@ final class AppEnvironment {
         var videoFile: URL? = reelLink == nil ? url : nil
         var ownedVideo: URL?
         var serverFrame: String?
+        var videoTooSlow = false
         defer { if let ownedVideo { try? FileManager.default.removeItem(at: ownedVideo) } }
 
         // 1) Transcribe narration. A silent / music-only clip just yields an empty string here —
@@ -2763,10 +2764,12 @@ final class AppEnvironment {
         if transcript.count < 40 && !skipVideo {
             if videoFile == nil, let reelLink {
                 importState = .polling(jobId: "on-device", status: .downloading)
-                if let got = try? await downloadServerMedia(from: reelLink, audioOnly: false) {
+                if let got = await TimeLimit.run(TimeLimit.video, { try await self.downloadServerMedia(from: reelLink, audioOnly: false) }) {
                     videoFile = got.file
                     ownedVideo = got.file
                     if let t = got.reel.thumbnail, t.hasPrefix("/") { serverFrame = t }
+                } else {
+                    videoTooSlow = true
                 }
             }
             if let videoFile {
@@ -2821,7 +2824,11 @@ final class AppEnvironment {
 
         // 4) Nothing readable anywhere (no audio, no caption, no on-screen text) => fail with a
         //    clear reason instead of saving an empty recipe.
-        guard recipeHasContent(recipe) else {
+        guard ReelCaption.isEnough(recipe) else {
+            if videoTooSlow {
+                importState = .failed(message: "The recipe may be written on the video, but it was too slow to load. Try again when your internet is better.")
+                return
+            }
             // Food reel, but nothing readable to build from — reassure, don't blame.
             importState = .failed(message: "This one didn't have quite enough for us to read — no spoken steps, caption, or on-screen text. If it's a recipe, try a reel where the creator lists or talks through the ingredients and steps, and we'll plate it up.")
             return
@@ -2842,14 +2849,15 @@ final class AppEnvironment {
         recipe = await translateToPreferredLanguage(recipe)
         if Task.isCancelled { return }
 
-        // 5) Cover is one frame of this reel, after listening. Poster only if that grab fails.
+        // 5) Cover is one frame of this reel, after listening. Poster if that fails or is slow.
         var covered = false
         if videoFile == nil, let reelLink {
             importState = .polling(jobId: "on-device", status: .downloading)
-            if let got = try? await downloadServerMedia(from: reelLink, audioOnly: false) {
-                videoFile = got.file
-                ownedVideo = got.file
-                if let t = got.reel.thumbnail, t.hasPrefix("/") { serverFrame = t }
+            // The server has already made the photo (27 KB). Never fetch the whole video for it.
+            let api = apiClient
+            if let reel = await TimeLimit.run(TimeLimit.cover, { try await api.downloadReel(url: reelLink, audioOnly: false) }),
+               let t = reel.thumbnail, t.hasPrefix("/") {
+                serverFrame = t
             }
             if Task.isCancelled { return }
         }
@@ -2916,9 +2924,6 @@ final class AppEnvironment {
     }
 
     /// True when an extracted recipe actually has ingredients or steps.
-    private func recipeHasContent(_ r: Recipe) -> Bool {
-        r.ingredients.contains { !$0.items.isEmpty } || !r.directions.isEmpty
-    }
 
     func loadGroceryList() async {
         // Grocery is local-first in this build (items carry client-side UUIDs). Only adopt the

@@ -2851,6 +2851,28 @@ final class SharedLinkTests: XCTestCase {
         XCTAssertTrue(ImportFlowState.polling(jobId: "1", status: .downloading).isBusy)
     }
 
+    func testASlowDownloadDoesNotHoldTheImport() async {
+        let clock = ContinuousClock()
+        var late: Int? = 0
+        let took = await clock.measure {
+            late = await TimeLimit.run(.milliseconds(100)) { try await Task.sleep(for: .seconds(30)); return 1 }
+        }
+        XCTAssertNil(late)
+        XCTAssertLessThan(took, .seconds(5))
+        let quick = await TimeLimit.run(.seconds(5)) { 7 }
+        XCTAssertEqual(quick, 7)
+        let failed: Int? = await TimeLimit.run(.seconds(5)) { throw URLError(.badURL) }
+        XCTAssertNil(failed)
+    }
+
+    /// "Recipe Plated!" sat on top of the open recipe and could not be moved (2026-12-21).
+    func testTheImportMessageSwipesAwayUpwardsOnly() {
+        XCTAssertTrue(ImportToastBanner.swipesAway(moved: -40, predicted: -60))
+        XCTAssertTrue(ImportToastBanner.swipesAway(moved: -12, predicted: -200), "a quick flick")
+        XCTAssertFalse(ImportToastBanner.swipesAway(moved: -10, predicted: -15))
+        XCTAssertFalse(ImportToastBanner.swipesAway(moved: 60, predicted: 200))
+    }
+
     func testServerLogLinesAreNeverShown() {
         XCTAssertFalse(ImportErrorText.shown("ERROR: [youtube] abc: Requested format is not available").contains("ERROR"))
         XCTAssertFalse(ImportErrorText.shown(ImportErrorText.badKey).contains("key"))
@@ -2874,5 +2896,66 @@ final class SharedLinkTests: XCTestCase {
         XCTAssertEqual(first, again)
         XCTAssertEqual(first.count, 200)
         XCTAssertLessThan(warm, .milliseconds(250))
+    }
+}
+
+/// Every recipe the app ships can be cooked from. The Food.com ones came with jokes and insults as
+/// steps ("you are too stupid to cook", ":(.", "Hint-."), found 2026-12-21.
+final class BuiltInRecipesTests: XCTestCase {
+    func testEveryBuiltInRecipeHasIngredientsAndRealSteps() {
+        let junk = ["stupid", "idiot", "dominos", "blah", "reviews", "http", ":(", ":)"]
+        XCTAssertGreaterThan(Recipe.placeholderRecipes.count, 80)
+        for r in Recipe.placeholderRecipes {
+            XCTAssertFalse(r.ingredients.flatMap(\.items).isEmpty, r.title)
+            XCTAssertGreaterThanOrEqual(r.directions.count, 2, r.title)
+            XCTAssertEqual(r.directions.map(\.stepIndex), Array(1...max(r.directions.count, 1)), r.title)
+            for step in r.directions {
+                XCTAssertTrue(RecipeFinish.isRealStep(step.text), "\(r.title): \(step.text)")
+                XCTAssertFalse(junk.contains { step.text.lowercased().contains($0) }, "\(r.title): \(step.text)")
+            }
+        }
+    }
+
+    func testALabelAloneIsNotAStep() {
+        for text in ["Hint-.", "Note:", "Tips", "Optional.", ":(."] { XCTAssertFalse(RecipeFinish.isRealStep(text), text) }
+        for text in ["Repeat.", "Drain.", "Note: rest the dough for 10 minutes", "Tip the rice into a bowl"] { XCTAssertTrue(RecipeFinish.isRealStep(text), text) }
+    }
+}
+
+/// The music-only onion toast reel, imported for real on 2026-12-21.
+final class ReelCaptionTests: XCTestCase {
+    private let caption = "Caramelised onion toast😋\n\n#oniontoast #caramalisedoniontoast #cooking #food #breadspread"
+
+    func testWhoPostedItIsNotTheDish() {
+        for t in ["Video by hemas_cookery", "Reel by someone", "Cooking Reel", "hema on Instagram", " "] { XCTAssertNil(ReelCaption.dishTitle(t), t) }
+        for t in ["Caramelised onion toast", "Pasta by the sea", "Video game cookies"] { XCTAssertEqual(ReelCaption.dishTitle(t), t) }
+    }
+
+    func testATitleAndHashtagsAreNotARecipe() async {
+        let r = await RecipeExtractor.extract(transcript: "", caption: caption, ownerId: "", sourceLanguage: nil, onScreenText: "")
+        for step in r.directions {
+            XCTAssertFalse(step.text.contains("#"), step.text)
+            XCTAssertFalse(step.text.contains("Video by"), step.text)
+            XCTAssertFalse(ReelCaption.sameWords(step.text, "Caramelised onion toast"), step.text)
+        }
+        XCTAssertFalse(RecipeFinish.isRealStep("#oniontoast #cooking #food"))
+        XCTAssertTrue(RecipeFinish.isRealStep("Fry the onion until golden #yum"))
+    }
+
+    func testARecipeNeedsStepsOrAList() {
+        var r = makeRecipe(title: "Toast", ingredients: ["onion"]); r.directions = []
+        XCTAssertFalse(ReelCaption.isEnough(r))
+        r.directions = [DirectionStep(stepIndex: 1, text: "Fry the onion")]
+        XCTAssertTrue(ReelCaption.isEnough(r))
+        r = makeRecipe(title: "Toast", ingredients: ["1 onion", "2 slices bread", "1 tbsp butter"]); r.directions = []
+        XCTAssertTrue(ReelCaption.isEnough(r))
+    }
+
+    func testACaptionWithTheRecipeStillWorks() async {
+        let full = "Onion toast\n2 cups onion\n1 tbsp butter\nFry the onion in the butter until golden.\nSpread it on the toast.\n#toast #food"
+        let r = await RecipeExtractor.extract(transcript: "", caption: full, ownerId: "", sourceLanguage: nil, onScreenText: "")
+        XCTAssertTrue(ReelCaption.isEnough(r))
+        XCTAssertGreaterThanOrEqual(r.directions.count, 2)
+        XCTAssertGreaterThanOrEqual(r.ingredients.flatMap(\.items).count, 2)
     }
 }
