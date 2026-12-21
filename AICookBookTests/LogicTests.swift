@@ -8,6 +8,7 @@
 
 import AVFoundation
 import UIKit
+import WebKit
 import XCTest
 @testable import AICookBook
 
@@ -2230,6 +2231,10 @@ final class WebImportGuideTests: XCTestCase {
         XCTAssertEqual(step("https://www.google.com/search?q=jalebi+recipe", video: true), .thatWasVideo)
         XCTAssertEqual(step("https://www.google.com/sorry/index?continue=x"), .robotCheck)
         XCTAssertEqual(step("https://food.example/jalebi"), .looking)
+        XCTAssertEqual(WebImportGuide.step(url: URL(string: "https://www.google.com/url?q=x"), hasRecipe: false, pageRead: false,
+                                           tappedVideo: false, opening: true), .opening, "not \"Search for a dish\" over a recipe page")
+        XCTAssertEqual(WebImportGuide.step(url: URL(string: "https://food.example/"), hasRecipe: false, pageRead: false,
+                                           tappedVideo: false, failed: true), .unreachable)
         XCTAssertEqual(step("https://food.example/jalebi", read: true), .noRecipe)
         XCTAssertEqual(step("https://food.example/jalebi", recipe: true, read: true), .found)
     }
@@ -2504,5 +2509,61 @@ final class RecipeFinishTests: XCTestCase {
         XCTAssertTrue(r.ingredients[0].items[0].contains("½") || r.ingredients[0].items[0].contains("1/2"))
         XCTAssertEqual(r.directions.count, 1)
         XCTAssertEqual(r.servings, 4)
+    }
+}
+
+/// What the in-app browser reads from a real page, in a real web view.
+@MainActor
+final class WebPageReadingTests: XCTestCase, WKNavigationDelegate {
+    private var loaded: CheckedContinuation<Void, Never>?
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        MainActor.assumeIsolated { loaded?.resume(); loaded = nil }
+    }
+
+    private func recipe(_ html: String) async throws -> Recipe? {
+        let page = try XCTUnwrap(URL(string: "https://food.example/jalebi"))
+        let view = WKWebView()
+        view.navigationDelegate = self
+        await withCheckedContinuation { loaded = $0; view.loadHTMLString(html, baseURL: page) }
+        let read = WebImportModel.pageRead(from: try await view.evaluateJavaScript(WebImportModel.script))
+        return WebRecipeParser.recipe(blocks: read.blocks, pageURL: page, ownerId: "me", pageImage: read.image)
+    }
+
+    func testARecipeBehindThousandsOfCommentsIsFound() async throws {
+        let reviews = (0..<1500).map { "{\"@type\":\"Review\",\"reviewBody\":\"Lovely jalebi, made it twice this week \($0)\"}" }.joined(separator: ",")
+        let block = "{\"@graph\":[{\"@type\":\"WebPage\",\"name\":\"x\"},{\"@type\":[\"Recipe\"],\"review\":[\(reviews)],\"name\":\"Jalebi\",\"recipeYield\":\"8\",\"recipeIngredient\":[\"1 cup maida\",\"1 squeeze bottle\"],\"recipeInstructions\":[{\"@type\":\"HowToStep\",\"text\":\"Mix\nwell.\"}]}]}"
+        XCTAssertGreaterThan(block.count, 80_000)
+        let r = try await recipe("<html><body><script type='application/ld+json'>\(block)</script></body></html>")
+        XCTAssertEqual(r?.title, "Jalebi")
+        XCTAssertEqual(r?.servings, 8)
+        XCTAssertEqual(r?.ingredients.flatMap(\.items), ["1 cup maida"], "a bottle is not an ingredient")
+        XCTAssertEqual(r?.directions.count, 1)
+    }
+
+    func testAnOlderSiteWithoutABlockIsRead() async throws {
+        let r = try await recipe("""
+        <html><body><div itemscope itemtype="https://schema.org/Recipe"><h1 itemprop="name">Jalebi</h1>
+        <ul><li itemprop="recipeIngredient">1 cup maida</li><li itemprop="ingredients">2 cups sugar</li></ul>
+        <span itemprop="recipeYield">4</span><div itemprop="recipeInstructions"><ol><li>Mix.</li><li>Fry.</li></ol></div></div></body></html>
+        """)
+        XCTAssertEqual(r?.ingredients.flatMap(\.items).count, 2)
+        XCTAssertEqual(r?.directions.map(\.text), ["Mix.", "Fry."])
+        XCTAssertEqual(r?.servings, 4)
+    }
+
+    func testAnArticleIsNotARecipe() async throws {
+        let r = try await recipe("<html><body><script type='application/ld+json'>{\"@type\":\"Article\",\"name\":\"Best Recipe books\"}</script><p>Hi</p></body></html>")
+        XCTAssertNil(r)
+    }
+
+    func testTheSamePageIsRecognised() {
+        func page(_ id: String, _ url: String?, _ items: [String] = ["1 cup maida"]) -> Recipe {
+            var r = makeRecipe(id: id, title: "Jalebi", ingredients: items); r.sourceUrl = url; return r
+        }
+        let mine = page("a", "https://www.food.example/jalebi/?utm_source=x")
+        XCTAssertEqual(page("b", "https://food.example/jalebi").samePage(in: [mine])?.id, "a")
+        XCTAssertNil(page("b", "https://food.example/imarti").samePage(in: [mine]))
+        XCTAssertNil(page("b", nil).samePage(in: [mine]))
+        XCTAssertNil(page("b", "https://food.example/jalebi").samePage(in: [page("a", "https://food.example/jalebi", [])]), "an empty copy may be saved again")
     }
 }

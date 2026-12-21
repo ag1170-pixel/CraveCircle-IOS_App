@@ -16,12 +16,16 @@ enum WebImportGuide: Equatable {
     case pickWebsite     // Google's results
     case thatWasVideo    // tapped a video; we stayed on the results
     case robotCheck      // Google's "I'm not a robot" page
-    case looking         // a page is opening or being read
+    case opening         // a page was tapped and hasn't arrived yet
+    case unreachable     // no internet, or the site didn't answer
+    case looking         // the page is on screen and being read
     case noRecipe        // read, and it has no recipe we can save
     case found
 
-    static func step(url: URL?, hasRecipe: Bool, pageRead: Bool, tappedVideo: Bool) -> WebImportGuide {
-        guard let url else { return .looking }
+    static func step(url: URL?, hasRecipe: Bool, pageRead: Bool, tappedVideo: Bool,
+                     opening: Bool = false, failed: Bool = false) -> WebImportGuide {
+        if failed { return .unreachable }
+        guard !opening, let url else { return .opening }
         if WebRecipeParser.isSearchHost(url) {
             if url.path.hasPrefix("/sorry") { return .robotCheck }
             if tappedVideo { return .thatWasVideo }
@@ -46,6 +50,8 @@ enum WebImportGuide: Equatable {
         case .pickWebsite: "Tap a recipe website"
         case .thatWasVideo: "That's a video"
         case .robotCheck: "Google wants to check you're a person"
+        case .opening: "Opening the page…"
+        case .unreachable: "Couldn't open the page"
         case .looking: "Looking for the recipe…"
         case .noRecipe: "No recipe on this page"
         case .found: "Recipe found!"
@@ -58,9 +64,12 @@ enum WebImportGuide: Equatable {
         case .pickWebsite: "We'll read the recipe from it. Videos can't be saved."
         case .thatWasVideo: "Pick a website with the written recipe instead."
         case .robotCheck: "Tick the box to go on."
-        case .looking: nil
+        // Always two lines, so the page under the guide doesn't jump when it changes.
+        case .opening: "Just a moment."
+        case .looking: "Reading the page for you."
+        case .unreachable: "Check your internet, then tap reload."
         case .noRecipe: "Go back and try another website."
-        case .found: "Tap Save this recipe below."
+        case .found: "Tap the button below to keep it."
         }
     }
 
@@ -70,6 +79,8 @@ enum WebImportGuide: Equatable {
         case .pickWebsite: "hand.tap"
         case .thatWasVideo: "play.slash"
         case .robotCheck: "checkmark.square"
+        case .opening: "safari"
+        case .unreachable: "wifi.exclamationmark"
         case .looking: "doc.text.magnifyingglass"
         case .noRecipe: "arrow.uturn.backward"
         case .found: "checkmark.circle.fill"

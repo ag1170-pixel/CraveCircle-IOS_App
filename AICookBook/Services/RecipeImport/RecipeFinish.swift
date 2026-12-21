@@ -43,7 +43,10 @@ enum RecipeFinish {
         let paired = english.map { $0.map(\.count) == shown.map(\.count) } ?? false
         var groups: [IngredientGroup] = [], englishGroups: [IngredientGroup] = []
         for (g, group) in recipe.ingredients.enumerated() {
-            let keep = group.items.indices.filter { IngredientListFormat.isDisplayableIngredient(group.items[$0]) }
+            let keep = group.items.indices.filter {
+                IngredientListFormat.isDisplayableIngredient(group.items[$0])
+                    && !isTool(paired ? english?[g][$0] ?? "" : group.items[$0])
+            }
             guard !keep.isEmpty else { continue }
             var copy = group
             copy.items = keep.map { group.items[$0] }
@@ -90,6 +93,12 @@ enum RecipeFinish {
         var out = recipe
         out.ingredients[out.ingredients.count - 1].items += missing
         return out
+    }
+
+    /// "1 squeeze bottle", "piping bag": websites list these with the food.
+    static func isTool(_ line: String) -> Bool {
+        line.range(of: #"\b(?:squeeze|sauce) bottles?\b|\bpiping bags?\b|\bzip ?-?lock\b|\b(?:parchment|baking|butter) paper\b|\btooth ?picks?\b|\b(?:muffin|cupcake) (?:liners?|tins?)\b|\bcookie cutters?\b|\bcling (?:film|wrap)\b|\bskewers?$"#,
+                   options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// Something to do is written there: not "", "•", "3." or "Step 2:".

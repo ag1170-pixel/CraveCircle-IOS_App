@@ -327,6 +327,12 @@ struct Recipe: Codable, Identifiable, Hashable {
         return rem == 0 ? "\(h) hr" : "\(h) hr \(rem) min"
     }
 
+    /// The copy of this same page already in `library`. One that came out empty doesn't count.
+    func samePage(in library: [Recipe]) -> Recipe? {
+        guard let key = Self.importKey(sourceUrl) else { return nil }
+        return library.first { Self.importKey($0.sourceUrl) == key && $0.ingredients.contains { !$0.items.isEmpty } }
+    }
+
     /// The same reel or page whatever the share added: "instagram.com/reel/ABC/?igsh=..." and
     /// "instagram.com/reels/ABC" are one key. Nil for anything that isn't a web link.
     static func importKey(_ raw: String?) -> String? {

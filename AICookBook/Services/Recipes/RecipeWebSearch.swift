@@ -32,7 +32,9 @@ enum RecipeWebSearch {
     static func url(for query: String?) -> URL {
         guard let query, let terms = terms(query) else { return home }
         var parts = URLComponents(url: home.appending(path: "search"), resolvingAgainstBaseURL: false)
-        parts?.queryItems = [URLQueryItem(name: "q", value: terms)]
+        // udm=14 is Google's "Web" results: websites only. The normal page puts an AI answer and
+        // rows of videos first, and none of those can be saved.
+        parts?.queryItems = [URLQueryItem(name: "q", value: terms), URLQueryItem(name: "udm", value: "14")]
         // "+" is a space to Google, and URLComponents leaves a typed one as it is.
         let encoded = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         parts?.percentEncodedQuery = encoded

@@ -2594,6 +2594,8 @@ final class AppEnvironment {
     /// A food page the person opened in the in-app browser. Parsed on the phone.
     /// Nothing is sent to our server. The photo downloads after the screen has closed.
     func saveWebRecipe(_ recipe: Recipe) {
+        // The same page again: open the copy they have. No second one, no free import used up.
+        if let have = savedWebRecipe(recipe) { return openSoon(have.id) }
         var saved = recipe
         saved.visibility = .followers
         saved.ownerId = currentUser?.id ?? saved.ownerId
@@ -2631,6 +2633,16 @@ final class AppEnvironment {
                 }
             }
         }
+        openSoon(id)
+    }
+
+    /// This page's recipe, when it is already in the Library.
+    func savedWebRecipe(_ recipe: Recipe) -> Recipe? {
+        recipe.samePage(in: myLibraryRecipes)
+    }
+
+    /// Open a recipe once the browser has slid away.
+    private func openSoon(_ id: String) {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(250))
             guard let current = self.recipes.first(where: { $0.id == id }) else { return }
