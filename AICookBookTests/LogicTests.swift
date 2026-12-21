@@ -2430,8 +2430,18 @@ final class WebImportGuideTests: XCTestCase {
 /// thread: reading audio, video frames and text there froze the app for seconds (2026-12-21).
 @MainActor
 final class ImportKeepsScreenFreeTests: XCTestCase {
-    /// Longest time the main thread could not answer while `work` ran.
+    private static let limit = Duration.milliseconds(250)
+
+    /// Work done on the main thread stalls it every time; a busy Mac only now and then (0.41 s once,
+    /// 2026-12-21). So a stall counts only when three runs in a row show it. The limit is unchanged.
     private func longestStall(_ work: @MainActor () async -> Void) async -> Duration {
+        var best = await stallOnce(work)
+        for _ in 0..<2 where best >= Self.limit { best = min(best, await stallOnce(work)) }
+        return best
+    }
+
+    /// Longest time the main thread could not answer while `work` ran.
+    private func stallOnce(_ work: @MainActor () async -> Void) async -> Duration {
         let clock = ContinuousClock()
         var worst = Duration.zero
         let beat = Task { @MainActor in
@@ -2475,14 +2485,14 @@ final class ImportKeepsScreenFreeTests: XCTestCase {
             _ = await RecipeExtractor.extract(transcript: steps, caption: steps, ownerId: "", sourceLanguage: nil, onScreenText: steps)
         }
         print("STALL extract \(stall)")
-        XCTAssertLessThan(stall, .milliseconds(250))
+        XCTAssertLessThan(stall, Self.limit)
     }
 
     func testReadingAPhotoLeavesTheScreenFree() async {
         let photo = recipePhoto()
         let stall = await longestStall { _ = await PhotoTextOCR.recognize(photo) }
         print("STALL photo \(stall)")
-        XCTAssertLessThan(stall, .milliseconds(250))
+        XCTAssertLessThan(stall, Self.limit)
     }
 
     func testSavingPhotosLeavesTheScreenFree() async {
@@ -2493,7 +2503,7 @@ final class ImportKeepsScreenFreeTests: XCTestCase {
         names.forEach { LocalStore.remove($0) }
         print("STALL save photos \(stall)")
         XCTAssertEqual(saved, names)
-        XCTAssertLessThan(stall, .milliseconds(250))
+        XCTAssertLessThan(stall, Self.limit)
     }
 
     /// Also proves a failed listen comes back instead of waiting for ever.
@@ -2502,7 +2512,7 @@ final class ImportKeepsScreenFreeTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: audio) }
         let stall = await longestStall { _ = try? await OnDeviceTranscriber.transcribe(url: audio, localeID: "xx-XX") }
         print("STALL listen \(stall)")
-        XCTAssertLessThan(stall, .milliseconds(250))
+        XCTAssertLessThan(stall, Self.limit)
     }
 
     func testAddingARecipeToABigLibraryLeavesTheScreenFree() async {
@@ -2513,7 +2523,12 @@ final class ImportKeepsScreenFreeTests: XCTestCase {
         try? await Task.sleep(for: .seconds(1))
         let stall = await longestStall { env.recipes.insert(Recipe.placeholderRecipes[0], at: 0) }
         print("STALL insert \(stall)")
-        XCTAssertLessThan(stall, .milliseconds(250))
+        XCTAssertLessThan(stall, Self.limit)
+    }
+
+    func testARealFreezeIsStillCaught() async {
+        let stall = await longestStall { Thread.sleep(forTimeInterval: 0.4) }   // on the main thread
+        XCTAssertGreaterThan(stall, Self.limit)
     }
 }
 
