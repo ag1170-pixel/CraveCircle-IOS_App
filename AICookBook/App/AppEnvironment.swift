@@ -2360,6 +2360,7 @@ final class AppEnvironment {
         libraryLanguageTask?.cancel()
         if retry == 0 {
             repairLibraryRecipes()
+            correctImportedServings()
             // Allergy and diet warnings read English food names: fill in any that are missing.
             Task { [weak self] in
                 for recipe in self?.myLibraryRecipes.filter(\.needsEnglishIngredients) ?? [] {
@@ -2438,6 +2439,28 @@ final class AppEnvironment {
                     recipes[i] = fixed.applied(to: recipes[i])
                 }
             }
+        }
+    }
+
+    /// Old imports saved as "2 servings" whatever they made. Each recipe is looked at once, so a
+    /// number the person sets later is never changed. Skips dishes on the grocery list, whose
+    /// amounts were worked out from the old number.
+    private func correctImportedServings() {
+        guard let userId = currentUser?.id else { return }
+        let key = AccountScope.defaultsKey(userId: userId, key: "servings_checked")
+        let done = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        let todo = myLibraryRecipes.filter { $0.staysOnThisPhone && !done.contains($0.id) && groceryServings(for: $0) == nil }
+        guard !todo.isEmpty else { return }
+        Task { [weak self] in
+            let fixes = await Task.detached(priority: .utility) {
+                todo.compactMap { r in RecipeFinish.correctedServings(r).map { (r.id, $0) } }
+            }.value
+            guard let self, self.currentUser?.id == userId else { return }
+            for (id, servings) in fixes {
+                guard let i = self.recipes.firstIndex(where: { $0.id == id }), self.recipes[i].servings == 2 else { continue }
+                self.recipes[i].servings = servings
+            }
+            UserDefaults.standard.set(Array(done.union(todo.map(\.id))), forKey: key)
         }
     }
 

@@ -2352,7 +2352,7 @@ final class ImportKeepsScreenFreeTests: XCTestCase {
     }
 
     func testARealFreezeIsStillCaught() async {
-        let stall = await longestStall { Thread.sleep(forTimeInterval: 0.4) }   // on the main thread
+        let stall = await longestStall { usleep(400_000) }   // on the main thread
         XCTAssertGreaterThan(stall, Self.limit)
     }
 }
@@ -2580,5 +2580,80 @@ final class WebPageReadingTests: XCTestCase, WKNavigationDelegate {
         XCTAssertNil(page("b", "https://food.example/imarti").samePage(in: [mine]))
         XCTAssertNil(page("b", nil).samePage(in: [mine]))
         XCTAssertNil(page("b", "https://food.example/jalebi").samePage(in: [page("a", "https://food.example/jalebi", [])]), "an empty copy may be saved again")
+    }
+}
+
+/// The cookie reel from the screenshot (2026-12-21): "How to make" and a paragraph of steps were
+/// checkboxes in the ingredient list, at 2,554 kcal "per serving".
+final class StepsInTheIngredientListTests: XCTestCase {
+    private func cookies() -> Recipe {
+        var r = makeRecipe(title: "Hazelnut cookies", ingredients: ["x"])
+        var group = IngredientGroup(groupName: nil, items: ["x"])
+        group.items = ["2.5 cups of flour (360 g)", "1 cup brown sugar (160 g)", "1 finger less granulated sugar from 1 cup (100 g)",
+                       "250 g melted butter", "1 egg", "1 egg yolk", "1 level teaspoon of baking soda", "1 pack of vanillin", "pinch of salt",
+                       "1 tea glass of chocolate chips (100 g)", "5 scoops of hazelnut cream", "How to make",
+                       "First of all, let's put the melted butter and sugar in a bowl and mix them well. Let's add the egg and egg yolk and continue mixing. Then, let's prepare a soft cookie dough by adding flour, baking soda, vanillin and salt. Finally, let's add the chocolate chips."]
+        r.ingredients = [group]
+        r.directions = [DirectionStep(stepIndex: 1, text: "Fill each ball with frozen hazelnut cream and bake at 180 degrees for 12 minutes.")]
+        r.servings = 2
+        r.sourceUrl = "https://www.instagram.com/reel/abc"
+        return r
+    }
+
+    func testOnlyFoodIsLeftAndTheStepsMoveToTheSteps() {
+        let r = RecipeFinish.finish(cookies())
+        let items = r.ingredients.flatMap(\.items)
+        XCTAssertEqual(Array(items.prefix(11)), Array(cookies().ingredients[0].items.prefix(11)), "every real ingredient stays")
+        XCTAssertFalse(items.contains { $0.contains("How to make") || $0.contains("First of all") })
+        XCTAssertEqual(r.directions.count, 5)
+        XCTAssertTrue(r.directions[0].text.hasPrefix("First of all"))
+        XCTAssertTrue(r.directions[4].text.contains("bake at 180"), "the steps it had come after")
+        XCTAssertEqual(r.directions.map(\.stepIndex), [1, 2, 3, 4, 5])
+    }
+
+    func testAServingIsOnePlate() throws {
+        XCTAssertGreaterThan(NutritionEstimator.estimate(for: cookies()).calories, 1_500)
+        var fixed = cookies(); fixed.servings = try XCTUnwrap(RecipeFinish.correctedServings(cookies()))
+        XCTAssertLessThan(NutritionEstimator.estimate(for: fixed).calories, 700)
+        var typed = cookies(); typed.sourceUrl = nil
+        XCTAssertNil(RecipeFinish.correctedServings(typed), "a number the person wrote is theirs")
+    }
+
+    func testARecipeAlreadySavedIsRepairedOnceAndStaysRepaired() {
+        let once = LibraryLanguage.repaired(RecipeText(cookies()), on: cookies())
+        XCTAssertFalse(once.ingredients.flatMap(\.items).contains("How to make"))
+        XCTAssertEqual(LibraryLanguage.repaired(once, on: once.applied(to: cookies())), once)
+        var typed = cookies(); typed.sourceUrl = nil
+        XCTAssertEqual(LibraryLanguage.repaired(RecipeText(typed), on: typed).ingredients, typed.ingredients)
+    }
+
+    func testStepsAlreadyInTheMethodAreNotRepeated() {
+        var r = makeRecipe(title: "Dal", ingredients: ["1 cup dal", "Add the dal to the pot and boil it", "Method"])
+        r.directions = [DirectionStep(stepIndex: 1, text: "Add the dal to the pot and boil it for 20 minutes.")]
+        let out = RecipeFinish.movingStepsOut(r)
+        XCTAssertEqual(out.ingredients.flatMap(\.items), ["1 cup dal"])
+        XCTAssertEqual(out.directions.count, 1)
+    }
+
+    func testHindiStepsMoveWithTheirEnglishCopy() {
+        var r = makeRecipe(title: "दाल", ingredients: ["1 कप दाल", "बनाने की विधि", "दाल को 20 मिनट उबालें।"])
+        r.englishIngredients = [IngredientGroup(groupName: nil, items: ["1 cup dal", "How to make", "Boil the dal for 20 minutes."])]
+        r.directions = []
+        let out = RecipeFinish.movingStepsOut(r)
+        XCTAssertEqual(out.ingredients.flatMap(\.items), ["1 कप दाल"])
+        XCTAssertEqual(out.englishIngredients?.flatMap(\.items), ["1 cup dal"])
+        XCTAssertEqual(out.directions.map(\.text), ["दाल को 20 मिनट उबालें।"])
+    }
+
+    /// Lines that look a little like steps but are food.
+    func testRealIngredientsAreNeverTakenAway() {
+        for line in ["Salt and freshly ground black pepper to taste", "Mix vegetables, 1 cup", "Oil for deep frying the jalebi until crisp",
+                     "Roast chicken, shredded and still warm", "Set curd, thick and not sour", "Mixed fresh herbs such as basil, parsley and thyme",
+                     "1 finger less granulated sugar from 1 cup (100 g)", "Bake beans in tomato sauce"] {
+            XCTAssertEqual(IngredientLine.kind(line), .ingredient, line)
+        }
+        for recipe in Recipe.placeholderRecipes {
+            XCTAssertEqual(RecipeFinish.movingStepsOut(recipe).ingredients, recipe.ingredients, recipe.title)
+        }
     }
 }

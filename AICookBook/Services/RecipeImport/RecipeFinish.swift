@@ -15,7 +15,7 @@ import Foundation
 enum RecipeFinish {
     /// `source`: the caption, transcript and on-screen text, to read "serves 4" from.
     static func finish(_ recipe: Recipe, source: String = "", servingsKnown: Bool = false) -> Recipe {
-        var out = clean(recipe)
+        var out = clean(movingStepsOut(clean(recipe)))
         if out.ingredients.isEmpty { out = clean(RecipeExtractor.withIngredientsFromSteps(out)) }
         // A website's own list is complete; a reel's often forgets the bread of the toast.
         if !servingsKnown { out = addingFoodsFromSteps(out) }
@@ -29,11 +29,53 @@ enum RecipeFinish {
 
     /// Fill what `recipe` is missing from a second reading of the same source.
     static func filled(_ recipe: Recipe, from second: Recipe) -> Recipe {
-        var out = clean(recipe)
-        let other = clean(second)
+        var out = clean(movingStepsOut(clean(recipe)))
+        let other = clean(movingStepsOut(clean(second)))
         if out.ingredients.isEmpty { out.ingredients = other.ingredients }
         if out.directions.isEmpty { out.directions = other.directions }
         return out
+    }
+
+    /// Steps and headings that landed in the ingredient list: headings go, steps go to the steps
+    /// (unless they are already there). "How to make" and a paragraph used to be checkboxes.
+    static func movingStepsOut(_ recipe: Recipe) -> Recipe {
+        let shown = recipe.ingredients.map(\.items), english = recipe.englishIngredients?.map(\.items)
+        let paired = english.map { $0.map(\.count) == shown.map(\.count) } ?? false
+        var out = recipe, englishGroups = recipe.englishIngredients ?? []
+        var steps: [String] = [], inMethod = false
+        for g in shown.indices {
+            var keep: [Int] = []
+            for i in shown[g].indices {
+                // Judged in English when there is a copy: the rules know more English.
+                switch IngredientLine.kind(paired ? english?[g][i] ?? shown[g][i] : shown[g][i], inMethod: inMethod) {
+                case .ingredient: keep.append(i)
+                case .heading(let startsMethod): inMethod = startsMethod
+                case .step: steps.append(shown[g][i])
+                }
+            }
+            out.ingredients[g].items = keep.map { shown[g][$0] }
+            if paired, let english { englishGroups[g].items = keep.map { english[g][$0] } }
+        }
+        guard out.ingredients != recipe.ingredients else { return recipe }
+        if paired { out.englishIngredients = englishGroups }
+        let known = Set(recipe.directions.flatMap { FoodTable.words($0.text) })
+        let new = steps.flatMap(sentences).filter { step in
+            let words = FoodTable.words(step)
+            return Double(words.filter { !known.contains($0) }.count) > Double(words.count) * 0.25 || known.isEmpty
+        }
+        // The list comes before the method in a caption, so what ran over is how it starts.
+        out.directions = (new + recipe.directions.sorted { $0.stepIndex < $1.stepIndex }.map(\.text)).enumerated().map { i, text in
+            let old = i >= new.count ? recipe.directions.sorted { $0.stepIndex < $1.stepIndex }[i - new.count] : nil
+            return DirectionStep(stepIndex: i + 1, text: text, section: old?.section)
+        }
+        return clean(out)
+    }
+
+    /// One step per sentence, so a paragraph reads as steps.
+    private static func sentences(_ text: String) -> [String] {
+        let tidy = text.replacingOccurrences(of: #"^\s*(?:step\s*)?\d{1,2}\s*[.):]\s+(?=\D)"#, with: "", options: [.regularExpression, .caseInsensitive])
+        let marked = tidy.replacingOccurrences(of: #"([.!?।])\s+(?=\S)"#, with: "$1\n", options: .regularExpression)
+        return marked.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
     static func clean(_ recipe: Recipe) -> Recipe {
@@ -135,6 +177,14 @@ enum RecipeFinish {
         whole.servings = 1
         let kcal = NutritionEstimator.estimate(for: whole).calories
         guard kcal > 0 else { return 2 }
-        return min(max(Int((kcal / 500).rounded()), 1), 8)
+        return min(max(Int((kcal / 500).rounded()), 1), 12)
+    }
+
+    /// Reels saved before servings were read were all "2", so a tray of cookies said 2,554 kcal
+    /// each. Nil unless the recipe is one of those and the number is impossible for one plate.
+    static func correctedServings(_ recipe: Recipe) -> Int? {
+        guard recipe.staysOnThisPhone, recipe.servings == 2,
+              NutritionEstimator.estimate(for: recipe).calories > 1_500 else { return nil }
+        return likelyServings(recipe)
     }
 }
