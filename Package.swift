@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "AICookBook",
-    platforms: [.iOS(.v26)],
+    platforms: [.iOS("26.4")],   // matches IPHONEOS_DEPLOYMENT_TARGET in the Xcode project; code uses iOS 26.4 APIs (TranslationSession installedSource init, .translationTask)
     products: [
         .library(name: "AICookBook", targets: ["AICookBook"]),
     ],
