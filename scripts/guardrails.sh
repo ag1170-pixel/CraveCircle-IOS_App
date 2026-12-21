@@ -68,6 +68,9 @@ fi
 # G9  Picked videos go through VideoFile: copied as a file with their own extension. Studio read a
 #     whole clip into memory as Data (out of memory on long clips) and saved every clip as .mov
 #     (2026-12-19). No ".mov" names typed in, and any screen picking `.videos` uses VideoFile.
+# G13 Import work never runs on the main thread: every `static func ... async` in RecipeImport and
+#     OnDeviceTranslator is `@concurrent`. SWIFT_APPROACHABLE_CONCURRENCY runs a plain async function
+#     on its caller's thread, so imports froze the screen for seconds (2026-12-21).
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -149,6 +152,17 @@ if [ -z "$out" ]; then pass; else fail 'Studio takes only photos and videos from
 rule G12 "Studio needs a confirmed creator, never guest access"
 out=$(grep -nE 'var canPublish: Bool.*(guestHasFullAccess|guestRestrictionsEnabled|isGuest \|\|)' AICookBook/App/AppEnvironment.swift)
 if [ -z "$out" ]; then pass; else fail 'canPublish must come from the approved role only (creator / admin).' "$out"; fi
+
+rule G13 "import work stays off the main thread (@concurrent)"
+out=$(awk '
+    FNR == 1 { prev = ""; sig = "" }
+    sig == "" && /^[[:space:]]*(private )?static func / { ok = (prev ~ /@concurrent/ || $0 ~ /@concurrent/); at = FILENAME ":" FNR; sig = $0; open = 1; first = $0 }
+    sig != "" && !open { sig = sig $0 }
+    sig != "" { open = 0
+        if (sig ~ /\{/) { head = sig; sub(/\{.*/, "", head); if (head ~ /\)[[:space:]]*async/ && !ok) print at ": " first; sig = "" } }
+    { prev = $0 }
+' AICookBook/Services/RecipeImport/*.swift AICookBook/Services/Translation/OnDeviceTranslator.swift)
+if [ -z "$out" ]; then pass; else fail 'Put @concurrent on the line above, so the work runs in the background.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then

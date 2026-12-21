@@ -40,6 +40,7 @@ enum OnDeviceTranscriber {
     enum TranscribeError: Error { case exportFailed, notAuthorized, unsupportedLocale }
 
     /// Ask for speech-recognition permission (gates on-device transcription too).
+    @concurrent
     static func ensureAuthorized() async -> Bool {
         if SFSpeechRecognizer.authorizationStatus() == .authorized { return true }
         return await withCheckedContinuation { cont in
@@ -49,12 +50,14 @@ enum OnDeviceTranscriber {
 
     /// All languages this device can transcribe on-device (BCP-47 ids), sorted.
     /// Used to offer every supported language, not a hardcoded few.
+    @concurrent
     static func supportedLocaleIDs() async -> [String] {
         let locales = await SpeechTranscriber.supportedLocales
         return locales.map { $0.identifier(.bcp47) }.sorted()
     }
 
     /// True if this device can transcribe the given language on-device.
+    @concurrent
     static func isSupported(localeID: String) async -> Bool {
         let target = Locale(identifier: localeID).identifier(.bcp47)
         let supported = await SpeechTranscriber.supportedLocales
@@ -68,12 +71,14 @@ enum OnDeviceTranscriber {
 
     /// Download/install the speech model for a locale. Call this when the user picks a recipe
     /// language — not from inside `transcribe`, so an import doesn't count setup as listening.
+    @concurrent
     static func isAssetInstalled(localeID: String) async -> Bool {
         let target = Locale(identifier: localeID).identifier(.bcp47)
         let installed = await SpeechTranscriber.installedLocales
         return installed.contains { $0.identifier(.bcp47) == target }
     }
 
+    @concurrent
     static func installAssetIfNeeded(localeID: String) async throws {
         try await ensureAssetInstalled(for: Locale(identifier: localeID))
     }
@@ -82,6 +87,7 @@ enum OnDeviceTranscriber {
     /// `localeID` e.g. "en-US", "hi-IN" — the source language to transcribe in.
     /// Assumes the speech model is already installed (language selection). Stops once the
     /// narration is already a recipe, or once `TranscriptListen.timeCapSeconds` is reached.
+    @concurrent
     static func transcribe(url: URL, localeID: String) async throws -> Output {
         let start = Date()
         let audioURL = try await audioFile(from: url)
@@ -120,6 +126,10 @@ enum OnDeviceTranscriber {
                 await analyzer.cancelAndFinishNow()
             }
         } catch {
+            // End the results stream first: after a failure it may never end by itself, and the
+            // import would sit on "Listening" for ever (2026-12-21).
+            await analyzer.cancelAndFinishNow()
+            collect.cancel()
             if box.plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !box.didStop {
                 await collect.value
                 throw error
@@ -135,6 +145,7 @@ enum OnDeviceTranscriber {
 
     /// Extract an m4a from a video, capped so a long clip isn't exported in full.
     /// An audio file is returned as-is — no AVAssetExportSession.
+    @concurrent
     private static func audioFile(from url: URL) async throws -> URL {
         if passesThroughAudio(pathExtension: url.pathExtension) { return url }
 
@@ -183,6 +194,7 @@ enum OnDeviceTranscriber {
     }
 
     /// Download/install the on-device model for this locale if it isn't already present.
+    @concurrent
     private static func ensureAssetInstalled(for locale: Locale) async throws {
         let supported = await SpeechTranscriber.supportedLocales
         guard supported.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) else {

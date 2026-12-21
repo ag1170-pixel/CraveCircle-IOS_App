@@ -6,6 +6,8 @@
 //  grocery aisle sorting + dedupe, and the recommendation engine. No UI, no network.
 //
 
+import AVFoundation
+import UIKit
 import XCTest
 @testable import AICookBook
 
@@ -2358,5 +2360,97 @@ final class BlankIngredientSanitizationTests: XCTestCase {
         ]
         let cleaned = AppEnvironment.sanitizedGroceryItems(items)
         XCTAssertEqual(cleaned.map(\.id), ["4"])
+    }
+}
+
+/// An import must never freeze the screen. With SWIFT_APPROACHABLE_CONCURRENCY on, a plain
+/// `static func … async` runs on its caller's thread, and imports are started from the main
+/// thread: reading audio, video frames and text there froze the app for seconds (2026-12-21).
+@MainActor
+final class ImportKeepsScreenFreeTests: XCTestCase {
+    /// Longest time the main thread could not answer while `work` ran.
+    private func longestStall(_ work: @MainActor () async -> Void) async -> Duration {
+        let clock = ContinuousClock()
+        var worst = Duration.zero
+        let beat = Task { @MainActor in
+            var last = clock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(5))
+                let now = clock.now
+                worst = max(worst, last.duration(to: now))
+                last = now
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        await work()
+        try? await Task.sleep(for: .milliseconds(30))
+        beat.cancel()
+        return worst
+    }
+
+    private func recipePhoto() -> UIImage {
+        let text = (1...40).map { "\($0) cups of flour, mix and bake for \($0) minutes" }.joined(separator: "\n")
+        return UIGraphicsImageRenderer(size: CGSize(width: 1500, height: 2600)).image { ctx in
+            UIColor.white.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 1500, height: 2600))
+            (text as NSString).draw(in: CGRect(x: 40, y: 40, width: 1420, height: 2500),
+                                    withAttributes: [.font: UIFont.systemFont(ofSize: 44)])
+        }
+    }
+
+    private func longAudio() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("stall-\(UUID().uuidString).caf")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480_000))
+        buffer.frameLength = 480_000
+        for _ in 0..<20 { try file.write(from: buffer) }   // 200 s, longer than the 90 s cap
+        return url
+    }
+
+    func testBuildingTheRecipeLeavesTheScreenFree() async {
+        let steps = (1...400).map { "Add \($0) g onion and cook for \($0) minutes, then stir in 2 tbsp butter." }.joined(separator: "\n")
+        let stall = await longestStall {
+            _ = await RecipeExtractor.extract(transcript: steps, caption: steps, ownerId: "", sourceLanguage: nil, onScreenText: steps)
+        }
+        print("STALL extract \(stall)")
+        XCTAssertLessThan(stall, .milliseconds(250))
+    }
+
+    func testReadingAPhotoLeavesTheScreenFree() async {
+        let photo = recipePhoto()
+        let stall = await longestStall { _ = await PhotoTextOCR.recognize(photo) }
+        print("STALL photo \(stall)")
+        XCTAssertLessThan(stall, .milliseconds(250))
+    }
+
+    func testSavingPhotosLeavesTheScreenFree() async {
+        let photos = Array(repeating: recipePhoto(), count: 6)
+        let names = (0..<6).map { "stall-test-\($0).jpg" }
+        var saved: [String] = []
+        let stall = await longestStall { saved = await ImportPhotos.save(photos, as: names) }
+        names.forEach { LocalStore.remove($0) }
+        print("STALL save photos \(stall)")
+        XCTAssertEqual(saved, names)
+        XCTAssertLessThan(stall, .milliseconds(250))
+    }
+
+    /// Also proves a failed listen comes back instead of waiting for ever.
+    func testListeningLeavesTheScreenFree() async throws {
+        let audio = try longAudio()
+        defer { try? FileManager.default.removeItem(at: audio) }
+        let stall = await longestStall { _ = try? await OnDeviceTranscriber.transcribe(url: audio, localeID: "xx-XX") }
+        print("STALL listen \(stall)")
+        XCTAssertLessThan(stall, .milliseconds(250))
+    }
+
+    func testAddingARecipeToABigLibraryLeavesTheScreenFree() async {
+        let env = AppEnvironment()
+        env.recipes = (0..<2_000).map { i in
+            makeRecipe(id: "big-\(i)", title: "Dish \(i) curry", ingredients: ["200g paneer", "2 onions", "1 tsp salt", "1 tbsp oil"])
+        }
+        try? await Task.sleep(for: .seconds(1))
+        let stall = await longestStall { env.recipes.insert(Recipe.placeholderRecipes[0], at: 0) }
+        print("STALL insert \(stall)")
+        XCTAssertLessThan(stall, .milliseconds(250))
     }
 }

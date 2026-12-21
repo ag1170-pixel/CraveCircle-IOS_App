@@ -17,6 +17,7 @@ enum OnDeviceTranslator {
     static let languages: Set<AppLanguage> = [.english, .hindi, .spanish, .french, .italian, .portuguese]
 
     /// `texts` in `target`, same order and count; nil when the phone can't do it.
+    @concurrent
     static func translate(_ texts: [String], to target: AppLanguage) async -> [String]? {
         guard languages.contains(target) else { return nil }
         let sample = texts.filter { !$0.isEmpty }.joined(separator: "\n")

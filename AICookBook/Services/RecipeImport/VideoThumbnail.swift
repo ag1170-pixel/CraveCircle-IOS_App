@@ -55,6 +55,7 @@ enum VideoThumbnail {
     /// Returns encoded image data (HEIC when supported, else JPEG) plus its file extension, for a
     /// frame ~15% into the clip (skips black intros, avoids the very end). Kept modest (≤800px)
     /// so a big library of imports stays storage-light; HEIC roughly halves the per-thumbnail cost.
+    @concurrent
     static func frame(from url: URL, maxDimension: CGFloat = 800, quality: CGFloat = 0.8) async -> (data: Data, ext: String)? {
         let asset = AVURLAsset(url: url)
         guard let duration = try? await asset.load(.duration) else { return nil }
