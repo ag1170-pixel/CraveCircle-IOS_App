@@ -42,11 +42,12 @@ enum MealCourse: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Never on the plate: breakfast dishes, and sides or dips that aren't a course of their
+    /// Never on the plate: breakfast dishes, drinks (a "Masala Chai" was a main course), breads, and sides or dips that aren't a course of their
     /// own (rasam and sambar go with rice; salsa and hummus go with something else).
     static let offPlateKeywords: [String] = [
         "pancake", "waffle", "french toast", "avocado toast", "omelet", "omelette", "frittata",
         "granola", "porridge", "oatmeal", "overnight oats", "smoothie", "acai", "açaí", "muffin",
+        "chai", "tea", "coffee", "lassi", "juice", "milkshake", "naan", "parotta",
         "rasam", "sambar", "raita", "chutney", "pickle", "achar", "salsa", "dip", "hummus",
         "guacamole", "tzatziki", "sauce", "dressing"
     ]

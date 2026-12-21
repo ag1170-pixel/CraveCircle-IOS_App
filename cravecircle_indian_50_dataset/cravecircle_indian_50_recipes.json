@@ -1,0 +1,3644 @@
+[
+  {
+    "id": "recipe-punjabi-rajma-masala",
+    "ownerId": "creator-sanjeev",
+    "title": "Punjabi Rajma Masala",
+    "description": "Hearty red kidney beans slow-simmered in a thick, spiced onion-tomato-ginger gravy finished with ghee, crushed kasuri methi, and fresh cilantro.",
+    "prepTime": "20 min",
+    "cookTime": "45 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Soaked Beans & Aromatics",
+        "items": [
+          "1.5 cups dried red kidney beans (rajma, soaked overnight)",
+          "4 cups water",
+          "1 black cardamom pod",
+          "1 dried bay leaf",
+          "1 tsp kosher salt"
+        ]
+      },
+      {
+        "groupName": "Spiced Onion-Tomato Gravy",
+        "items": [
+          "2 tbsp desi ghee or neutral oil",
+          "1 tsp cumin seeds",
+          "2 medium red onions (finely chopped)",
+          "1.5 tbsp ginger-garlic paste",
+          "2 green chilies (slit)",
+          "3 large ripe tomatoes (pureed)",
+          "1 tsp Kashmiri red chili powder",
+          "0.5 tsp turmeric powder",
+          "1.5 tsp coriander powder",
+          "1 tsp garam masala",
+          "1 tbsp crushed dried fenugreek leaves (kasuri methi)",
+          "0.25 cup chopped fresh cilantro",
+          "1 tbsp fresh ginger juliennes"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Drain the soaked rajma and transfer to a pressure cooker with 4 cups fresh water, black cardamom, bay leaf, and salt. Pressure cook for 5-6 whistles until creamy and tender, reserving the cooking broth."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat ghee in a heavy-bottomed kadai over medium heat. Add cumin seeds and let them crackle."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Add finely chopped onions and sauté for 8-10 minutes until deep golden brown. Stir in ginger-garlic paste and slit green chilies, cooking 1 minute until fragrant."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Pour in pureed tomatoes along with Kashmiri chili powder, turmeric, and coriander powder. Cook for 8-10 minutes, stirring often, until the masala thickens and oil separates at the edges."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Tip the cooked rajma along with its starchy broth into the masala. Lightly mash 2 tbsp of beans against the pot wall to give the gravy body."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Simmer uncovered on low heat for 15 minutes until rich and velvety. Stir in garam masala and crushed kasuri methi."
+      },
+      {
+        "stepIndex": 7,
+        "text": "Garnish with fresh cilantro and ginger juliennes and serve piping hot over steamed basmati rice."
+      }
+    ],
+    "thumbnailUrl": "recipe_punjabi_rajma_masala",
+    "ownerUsername": "@Sanjeev.Kapoor",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 345,
+      "carbsG": 48.0,
+      "proteinG": 15.2,
+      "fatG": 9.8,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-dhaba-dal-tadka",
+    "ownerId": "creator-priya",
+    "title": "Dhaba Style Dal Tadka",
+    "description": "Comforting yellow toor and moong lentils simmered until silky and finished with a smoky double tempering of sizzling ghee, browned garlic, cumin, and dried red chilies.",
+    "prepTime": "15 min",
+    "cookTime": "30 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Simmered Lentils",
+        "items": [
+          "0.75 cup yellow split pigeon peas (toor dal)",
+          "0.25 cup split yellow mung beans (moong dal)",
+          "3.5 cups water",
+          "0.5 tsp turmeric powder",
+          "1 tsp kosher salt",
+          "1 medium yellow onion (finely diced)",
+          "2 medium tomatoes (finely chopped)",
+          "1 tbsp ginger-garlic paste",
+          "0.5 tsp garam masala"
+        ]
+      },
+      {
+        "groupName": "Smoky Double Tadka",
+        "items": [
+          "2 tbsp desi ghee",
+          "1 tsp cumin seeds",
+          "6 cloves garlic (thinly sliced)",
+          "2 whole dried Kashmiri red chilies",
+          "0.25 tsp asafoetida (hing)",
+          "0.5 tsp Kashmiri red chili powder",
+          "0.25 cup fresh cilantro (chopped)",
+          "1 tbsp fresh lemon juice"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Rinse toor and moong dal thoroughly until water runs clear, then soak for 15 minutes."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Pressure cook the drained lentils with 3.5 cups water, turmeric, and salt for 3 whistles until soft. Whisk gently so the dal stays creamy with slight texture."
+      },
+      {
+        "stepIndex": 3,
+        "text": "In a deep pan, heat 1 tbsp ghee over medium heat. Add chopped onion and sauté 5 minutes until translucent, then add ginger-garlic paste and tomatoes. Cook until soft and jammy."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Pour the cooked lentils into the onion-tomato base, add garam masala, and simmer 8 minutes, adjusting consistency with hot water."
+      },
+      {
+        "stepIndex": 5,
+        "text": "For the final tadka, heat remaining 1 tbsp ghee in a small tadka pan until shimmering. Add cumin seeds, sliced garlic, and dried red chilies."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Once garlic turns crisp and golden, turn off the flame, stir in asafoetida and Kashmiri red chili powder, and immediately pour the sizzling tempering over the hot dal."
+      },
+      {
+        "stepIndex": 7,
+        "text": "Finish with lemon juice and chopped cilantro. Serve hot with jeera rice or tandoori roti."
+      }
+    ],
+    "thumbnailUrl": "recipe_dhaba_dal_tadka",
+    "ownerUsername": "@priyacooks",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 270,
+      "carbsG": 34.5,
+      "proteinG": 12.6,
+      "fatG": 9.2,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-kadai-paneer",
+    "ownerId": "creator-aditya",
+    "title": "Kadai Paneer",
+    "description": "Soft cottage cheese cubes and crisp diced bell peppers tossed in a vibrant, semi-dry tomato masala perfumed with freshly toasted and coarsely pounded kadai spices.",
+    "prepTime": "20 min",
+    "cookTime": "25 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Fresh Kadai Masala Spice Blend",
+        "items": [
+          "1.5 tbsp whole coriander seeds",
+          "1 tsp cumin seeds",
+          "3 dried Kashmiri red chilies",
+          "0.5 tsp black peppercorns",
+          "2 green cardamom pods"
+        ]
+      },
+      {
+        "groupName": "Paneer & Bell Pepper Masala",
+        "items": [
+          "350g firm paneer (cut into 1-inch cubes)",
+          "2 tbsp oil or ghee",
+          "1 large red onion (half finely chopped, half cut into petals)",
+          "1 medium green bell pepper (cut into 1-inch squares)",
+          "1 medium red bell pepper (cut into 1-inch squares)",
+          "1 tbsp ginger-garlic paste",
+          "3 large ripe tomatoes (finely pureed)",
+          "0.25 tsp turmeric powder",
+          "1 tsp kosher salt",
+          "1 tbsp crushed dried fenugreek leaves (kasuri methi)",
+          "2 tbsp heavy cream (optional)",
+          "1 tbsp ginger juliennes & chopped cilantro"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Dry-toast coriander seeds, cumin, dried red chilies, black peppercorns, and cardamom in a skillet for 2 minutes until fragrant. Cool and crush coarsely in a mortar and pestle to make fresh kadai masala."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat 1 tbsp oil in a wide kadai over high heat. Sear the onion petals and bell pepper squares for 2 minutes until crisp-tender with charred edges. Transfer to a plate."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Add remaining 1 tbsp oil to the kadai. Sauté finely chopped onions for 6 minutes until golden, then stir in ginger-garlic paste for 1 minute."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Pour in tomato puree, turmeric, salt, and 1.5 tbsp of the freshly pounded kadai masala. Cook 8 minutes until thick and glossy."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Toss in the paneer cubes along with the seared bell peppers and onion petals. Add 0.25 cup warm water and simmer 3-4 minutes so the paneer absorbs the smoky spice."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Fold in crushed kasuri methi, cream, and ginger juliennes. Garnish with cilantro and serve hot straight from the kadai."
+      }
+    ],
+    "thumbnailUrl": "recipe_kadai_paneer",
+    "ownerUsername": "@Aditya.Gupta",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 385,
+      "carbsG": 14.8,
+      "proteinG": 18.4,
+      "fatG": 28.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-matar-paneer",
+    "ownerId": "creator-aisha",
+    "title": "Matar Paneer",
+    "description": "Classic North Indian homestyle curry pairing tender paneer cubes and sweet green peas in a velvety tomato-onion gravy brightened with warm garam masala.",
+    "prepTime": "15 min",
+    "cookTime": "25 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "300g fresh paneer (cubed)",
+          "1 cup green peas (fresh or thawed frozen)",
+          "2 tbsp ghee or vegetable oil",
+          "1 tsp cumin seeds",
+          "1 dried bay leaf",
+          "2 medium yellow onions (roughly chopped)",
+          "3 medium ripe tomatoes (chopped)",
+          "1 tbsp ginger-garlic paste",
+          "8 whole raw cashews",
+          "1 tsp Kashmiri red chili powder",
+          "0.5 tsp turmeric powder",
+          "1.5 tsp coriander powder",
+          "0.75 tsp garam masala",
+          "1 tsp kosher salt",
+          "1 tsp crushed kasuri methi",
+          "0.25 cup chopped fresh cilantro"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Heat 1 tbsp oil in a skillet. Sauté onions, ginger-garlic paste, chopped tomatoes, and cashews for 7-8 minutes until tomatoes collapse. Cool slightly and blend into a silky smooth puree."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat remaining 1 tbsp ghee in the pan over medium heat. Add cumin seeds and bay leaf until aromatic."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Pour in the blended onion-tomato puree along with Kashmiri chili powder, turmeric, coriander powder, and salt. Simmer 6-8 minutes until rich and thickened."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Stir in 0.75 cup water and green peas. Cover and simmer for 5 minutes until the peas are tender and bright green."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Gently fold in the paneer cubes, garam masala, and crushed kasuri methi. Simmer 3 minutes more without over-stirring so the paneer stays soft."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Top with chopped cilantro and serve warm with rotis or steamed rice."
+      }
+    ],
+    "thumbnailUrl": "recipe_matar_paneer",
+    "ownerUsername": "@aishaskitchen",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 355,
+      "carbsG": 18.2,
+      "proteinG": 17.5,
+      "fatG": 24.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-creamy-malai-kofta",
+    "ownerId": "creator-dev",
+    "title": "Creamy Malai Kofta",
+    "description": "Melt-in-your-mouth golden paneer and potato dumplings filled with raisins and cashews, gently poached in a royal saffron-tomato cashew cream sauce.",
+    "prepTime": "30 min",
+    "cookTime": "30 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Paneer Potato Kofta",
+        "items": [
+          "200g fresh paneer (finely grated)",
+          "2 medium russet potatoes (boiled, peeled & mashed)",
+          "3 tbsp cornstarch",
+          "0.5 tsp cardamom powder",
+          "0.5 tsp kosher salt",
+          "2 tbsp finely chopped cashews & golden raisins (for stuffing)",
+          "2 cups neutral oil (for frying)"
+        ]
+      },
+      {
+        "groupName": "Silky Cashew-Cream Sauce",
+        "items": [
+          "2 tbsp unsalted butter",
+          "2 green cardamom pods",
+          "1-inch cinnamon stick",
+          "2 medium onions (sliced)",
+          "3 large ripe tomatoes (chopped)",
+          "0.25 cup whole raw cashews (soaked 15 min)",
+          "1 tbsp ginger-garlic paste",
+          "1 tsp Kashmiri red chili powder",
+          "0.5 tsp turmeric powder",
+          "1 tsp honey or sugar",
+          "0.25 cup heavy cream",
+          "1 tbsp crushed kasuri methi",
+          "1 pinch saffron strands"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Knead grated paneer, mashed potatoes, cornstarch, cardamom powder, and salt into a smooth, crack-free dough. Divide into 10 balls, flatten each, place a tiny pinch of chopped cashews and raisins in the center, and roll smooth."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Deep-fry koftas in medium-hot oil until deeply golden brown and crisp outside. Drain on paper towels."
+      },
+      {
+        "stepIndex": 3,
+        "text": "In a saucepan, melt 1 tbsp butter and sauté cardamom, cinnamon, onions, ginger-garlic paste, tomatoes, and soaked cashews for 10 minutes until very soft. Cool, discard cinnamon, and blend completely smooth, passing through a fine strainer."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Melt remaining 1 tbsp butter in a clean pan, add Kashmiri chili powder and turmeric, and pour in the strained sauce. Simmer 6-8 minutes until glossy."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Stir in honey, salt, saffron strands, crushed kasuri methi, and heavy cream."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Arrange warm golden koftas in a shallow serving dish and ladle the silky sauce generously around and over them just before serving."
+      }
+    ],
+    "thumbnailUrl": "recipe_creamy_malai_kofta",
+    "ownerUsername": "@deveats",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 540,
+      "carbsG": 34.0,
+      "proteinG": 16.5,
+      "fatG": 38.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-old-delhi-tandoori-chicken",
+    "ownerId": "creator-sanjeev",
+    "title": "Old Delhi Tandoori Chicken",
+    "description": "Bone-in chicken leg quarters marinated twice in lemon, Kashmiri chili, and spiced hung yogurt, roasted at blistering heat for smoky charred edges and juicy meat.",
+    "prepTime": "25 min",
+    "cookTime": "35 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "First Lemon-Chili Marinade",
+        "items": [
+          "1 kg bone-in skinless chicken leg quarters (deeply scored)",
+          "2 tbsp fresh lemon juice",
+          "1 tbsp Kashmiri red chili powder",
+          "1 tsp kosher salt",
+          "1 tbsp ginger-garlic paste"
+        ]
+      },
+      {
+        "groupName": "Second Spiced Yogurt Marinade",
+        "items": [
+          "0.75 cup thick hung curd (strained Greek yogurt)",
+          "2 tbsp mustard oil",
+          "1 tsp toasted cumin powder",
+          "1 tsp coriander powder",
+          "1 tsp garam masala",
+          "0.5 tsp turmeric powder",
+          "1 tbsp crushed dried fenugreek leaves (kasuri methi)",
+          "2 tbsp melted butter (for basting)",
+          "1 tsp chaat masala & lime wedges (for serving)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Make 3 deep diagonal slashes into each chicken leg quarter. Rub thoroughly with lemon juice, Kashmiri red chili powder, salt, and ginger-garlic paste. Rest 20 minutes."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Whisk hung curd, mustard oil, cumin, coriander, garam masala, turmeric, and kasuri methi into a thick crimson paste. Coat the chicken thoroughly and refrigerate 4-12 hours."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Preheat oven or grill to 475°F (245°C) and place a wire rack over a foil-lined sheet pan."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Arrange chicken on the rack and roast for 25-30 minutes, flipping halfway and basting generously with melted butter."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Broil on high for the final 3-4 minutes until the edges blister and char like a clay tandoor."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Sprinkle with chaat masala and serve sizzling with pickled red onion rings, mint chutney, and fresh lime wedges."
+      }
+    ],
+    "thumbnailUrl": "recipe_old_delhi_tandoori_chicken",
+    "ownerUsername": "@Sanjeev.Kapoor",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 390,
+      "carbsG": 5.5,
+      "proteinG": 42.0,
+      "fatG": 21.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-lucknowi-mutton-korma",
+    "ownerId": "creator-priya",
+    "title": "Lucknowi Mutton Korma",
+    "description": "Regal Awadhi slow-braised goat or lamb curry enriched with fried onion paste, yogurt, browned cashews, saffron, and fragrant kewra essence.",
+    "prepTime": "30 min",
+    "cookTime": "65 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Braised Mutton & Whole Spices",
+        "items": [
+          "750g bone-in goat or lamb shoulder (cut into chunks)",
+          "0.33 cup desi ghee",
+          "4 green cardamom pods",
+          "1 black cardamom pod",
+          "4 whole cloves",
+          "1-inch cinnamon stick",
+          "2 dried bay leaves",
+          "2 tbsp ginger-garlic paste",
+          "1 cup plain full-fat yogurt (whisked)",
+          "1.5 tsp coriander powder",
+          "1 tsp Kashmiri red chili powder",
+          "0.5 tsp ground nutmeg & mace",
+          "1.5 tsp kosher salt"
+        ]
+      },
+      {
+        "groupName": "Fried Onion-Cashew Paste & Finish",
+        "items": [
+          "1 cup crispy golden fried onions (birista)",
+          "15 whole raw cashews (soaked)",
+          "0.25 cup warm milk with 1 pinch saffron",
+          "1 tsp kewra water",
+          "2 tbsp slivered almonds"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Heat ghee in a heavy Dutch oven or lagan pot. Add green cardamom, black cardamom, cloves, cinnamon, and bay leaves until fragrant."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Add mutton pieces and sear on medium-high heat for 6-8 minutes until browned. Stir in ginger-garlic paste and cook 2 minutes."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Lower the flame and slowly stir in whisked yogurt, coriander powder, Kashmiri chili powder, and salt, cooking until yogurt integrates without curdling."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Cover tightly and braise on very low heat for 45 minutes (adding splashes of warm water as needed) until the mutton is fork-tender."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Grind crispy fried onions and soaked cashews with 2 tbsp water into a coarse, rich paste. Stir this paste into the pot and simmer 10 minutes to thicken the gravy into classic velvety korma texture."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Finish with saffron milk, nutmeg-mace powder, and kewra water. Garnish with toasted slivered almonds and serve with sheermal or naan."
+      }
+    ],
+    "thumbnailUrl": "recipe_lucknowi_mutton_korma",
+    "ownerUsername": "@priyacooks",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 560,
+      "carbsG": 14.0,
+      "proteinG": 38.5,
+      "fatG": 39.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-smoky-baingan-bharta",
+    "ownerId": "creator-aditya",
+    "title": "Smoky Baingan Bharta",
+    "description": "Whole globe eggplants blistered directly over an open flame until smoky and collapsed, mashed and sautéed with onions, ginger, tomatoes, green peas, and mustard oil.",
+    "prepTime": "15 min",
+    "cookTime": "30 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Roasted Eggplant & Aromatics",
+        "items": [
+          "2 large glossy globe eggplants (about 900g total)",
+          "4 whole garlic cloves (tucked inside eggplant slits)",
+          "2 tbsp mustard oil or ghee",
+          "1 tsp cumin seeds",
+          "1 pinch asafoetida (hing)",
+          "2 medium red onions (finely chopped)",
+          "1 tbsp finely grated fresh ginger",
+          "2 green chilies (finely chopped)",
+          "2 large ripe tomatoes (finely chopped)",
+          "0.5 cup sweet green peas",
+          "0.5 tsp turmeric powder",
+          "1 tsp Kashmiri red chili powder",
+          "0.5 tsp garam masala",
+          "1 tsp kosher salt",
+          "0.33 cup chopped fresh cilantro"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Cut 4 small slits into the eggplants and press a peeled garlic clove into each slit. Rub the skin lightly with oil."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Char eggplants directly over an open gas flame (or under a hot broiler) for 12-15 minutes, turning with tongs until skin is completely blackened and flesh feels collapsed and soft."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Transfer to a covered bowl for 10 minutes to steam, then peel off the charred skin and mash the smoky pulp and roasted garlic cloves coarsely with a fork."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Heat mustard oil in a wide skillet until lightly smoking, then cool slightly. Add cumin seeds and hing."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Sauté chopped onions, fresh ginger, and green chilies for 6 minutes until golden. Add chopped tomatoes, turmeric, chili powder, and salt; cook until jammy."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Add green peas and mashed smoky eggplant. Stir and roast on medium heat for 8-10 minutes so the flavors marry."
+      },
+      {
+        "stepIndex": 7,
+        "text": "Finish with garam masala and generous chopped cilantro. Serve hot with whole-wheat phulkas or parathas."
+      }
+    ],
+    "thumbnailUrl": "recipe_smoky_baingan_bharta",
+    "ownerUsername": "@Aditya.Gupta",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 165,
+      "carbsG": 19.5,
+      "proteinG": 4.2,
+      "fatG": 8.4,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-punjabi-aloo-gobi",
+    "ownerId": "creator-aisha",
+    "title": "Punjabi Aloo Gobi",
+    "description": "Golden-edged cauliflower florets and tender potatoes dry-braised without water in spiced onion-tomato-ginger oil until deeply flavorful and aromatic.",
+    "prepTime": "15 min",
+    "cookTime": "25 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "1 medium head cauliflower (cut into bite-size florets)",
+          "3 medium Yukon gold potatoes (peeled & cut into 1-inch cubes)",
+          "3 tbsp neutral oil or ghee",
+          "1 tsp cumin seeds",
+          "1 medium yellow onion (finely chopped)",
+          "1 tbsp fresh ginger (finely grated)",
+          "2 cloves garlic (minced)",
+          "1 green chili (slit)",
+          "2 medium tomatoes (finely chopped)",
+          "0.5 tsp turmeric powder",
+          "1 tsp Kashmiri red chili powder",
+          "1.5 tsp coriander powder",
+          "0.5 tsp dry mango powder (amchur)",
+          "0.5 tsp garam masala",
+          "1 tsp kosher salt",
+          "0.25 cup fresh cilantro (chopped)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Heat 2 tbsp oil in a wide skillet or kadai. Pan-roast potato cubes and cauliflower florets on medium-high heat for 6-7 minutes until lightly golden on the edges. Transfer to a plate."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Add remaining 1 tbsp oil to the same pan. Crackle cumin seeds, then sauté onions, ginger, garlic, and green chili for 5 minutes until golden."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Add chopped tomatoes, turmeric, chili powder, coriander powder, and salt. Cook 4 minutes until soft."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Return the cauliflower and potatoes to the skillet and toss gently to coat every floret in the spiced masala."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Cover with a tight lid and cook over low heat for 10-12 minutes (without adding water), stirring gently twice, until potatoes are tender and cauliflower holds its shape."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Sprinkle with amchur, garam masala, and fresh cilantro. Serve warm with dal and chapati."
+      }
+    ],
+    "thumbnailUrl": "recipe_punjabi_aloo_gobi",
+    "ownerUsername": "@aishaskitchen",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 225,
+      "carbsG": 29.0,
+      "proteinG": 5.8,
+      "fatG": 10.6,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-amritsari-kadhi-pakora",
+    "ownerId": "creator-dev",
+    "title": "Amritsari Kadhi Pakora",
+    "description": "Tangy spiced buttermilk and chickpea-flour curry slow-simmered until velvety, loaded with crisp onion fritters and finished with crackling fenugreek-chili ghee.",
+    "prepTime": "20 min",
+    "cookTime": "40 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Tangy Yogurt Kadhi Base",
+        "items": [
+          "1.5 cups sour plain yogurt (curd)",
+          "0.5 cup chickpea flour (besan)",
+          "4.5 cups water",
+          "0.75 tsp turmeric powder",
+          "0.5 tsp red chili powder",
+          "1.5 tsp kosher salt",
+          "1 tbsp oil",
+          "0.5 tsp fenugreek seeds (methi dana)",
+          "1 tsp cumin seeds",
+          "1 tbsp grated ginger"
+        ]
+      },
+      {
+        "groupName": "Crispy Onion Pakoras",
+        "items": [
+          "1 cup chickpea flour (besan)",
+          "2 medium red onions (thinly sliced)",
+          "1 green chili (chopped)",
+          "0.25 tsp carom seeds (ajwain)",
+          "0.25 tsp baking soda",
+          "0.5 tsp salt",
+          "2 cups oil (for frying)"
+        ]
+      },
+      {
+        "groupName": "Final Ghee Tadka",
+        "items": [
+          "1.5 tbsp desi ghee",
+          "2 dried whole red chilies",
+          "0.5 tsp Kashmiri red chili powder",
+          "0.25 tsp asafoetida (hing)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Whisk yogurt, 0.5 cup besan, turmeric, red chili powder, salt, and 4.5 cups water in a large bowl until completely lump-free."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat 1 tbsp oil in a deep heavy pot. Add fenugreek seeds, cumin seeds, and grated ginger; once aromatic, slowly pour in the whisked yogurt mixture while stirring continuously."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Bring to a gentle boil while stirring so the yogurt doesn't split, then reduce heat to low and simmer 25-30 minutes until thick and glossy."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Meanwhile, toss sliced onions with 1 cup besan, green chili, ajwain, salt, baking soda, and splashes of water to form a thick coating batter. Drop spoonfuls into hot oil and fry until golden crisp pakoras."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Drop the hot onion pakoras directly into the simmering kadhi and let them soak for 5 minutes until pillowy."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Heat ghee in a tadka ladle, crackle dried red chilies, remove from heat, add hing and Kashmiri chili powder, and pour over the kadhi. Serve over steamed rice."
+      }
+    ],
+    "thumbnailUrl": "recipe_amritsari_kadhi_pakora",
+    "ownerUsername": "@deveats",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 380,
+      "carbsG": 37.5,
+      "proteinG": 14.2,
+      "fatG": 19.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-idli-drumstick-sambar",
+    "ownerId": "creator-sanjeev",
+    "title": "Soft Idli with Drumstick Sambar",
+    "description": "Cloud-soft steamed fermented rice and lentil cakes served piping hot with aromatic tamarind drumstick sambar and nutty coconut chutney.",
+    "prepTime": "25 min",
+    "cookTime": "30 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "breakfast",
+      "lunch"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Fermented Idli Batter",
+        "items": [
+          "4 cups fermented idli-dosa batter (room temperature)",
+          "1 tsp ghee (for greasing idli molds)"
+        ]
+      },
+      {
+        "groupName": "Drumstick Tiffin Sambar",
+        "items": [
+          "0.75 cup yellow toor dal (washed)",
+          "2 drumsticks (moringa pods, cut into 3-inch batons)",
+          "10 pearl shallots (peeled whole)",
+          "2 ripe tomatoes (quartered)",
+          "1 tbsp tamarind paste (dissolved in 0.5 cup warm water)",
+          "2 tbsp sambar powder",
+          "0.5 tsp turmeric powder",
+          "1 tsp jaggery",
+          "1.5 tsp kosher salt",
+          "1.5 tbsp sesame oil",
+          "1 tsp mustard seeds",
+          "10 fresh curry leaves",
+          "0.25 tsp asafoetida (hing)",
+          "2 tbsp fresh cilantro (chopped)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Pressure cook toor dal with turmeric and 2.5 cups water until soft and mushy, then mash smooth."
+      },
+      {
+        "stepIndex": 2,
+        "text": "In a pot, simmer drumsticks, shallots, and tomatoes in 1.5 cups water with salt for 10 minutes until drumsticks are tender."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Stir in tamarind water, sambar powder, jaggery, and mashed dal. Simmer 8-10 minutes until aromatic and cohesive."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Prepare tempering by crackling mustard seeds, dried chili, hing, and curry leaves in sesame oil; pour over the sambar and garnish with cilantro."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Grease idli steamer plates lightly with ghee. Pour fermented batter three-quarters full into each cavity and steam over boiling water for 10-12 minutes until fluffy and a skewer comes out clean."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Unmold warm soft idlis with a wet spoon and serve immediately with piping hot drumstick sambar."
+      }
+    ],
+    "thumbnailUrl": "recipe_idli_drumstick_sambar",
+    "ownerUsername": "@Sanjeev.Kapoor",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 320,
+      "carbsG": 56.0,
+      "proteinG": 13.0,
+      "fatG": 5.2,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-crispy-medu-vada",
+    "ownerId": "creator-priya",
+    "title": "Crispy Medu Vada",
+    "description": "Shatteringly crisp golden urad dal lentil donuts with airy, cloud-soft interiors speckled with cracked black pepper, curry leaves, and ginger, paired with fresh coconut chutney.",
+    "prepTime": "25 min",
+    "cookTime": "20 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "breakfast",
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Whipped Urad Dal Batter",
+        "items": [
+          "1.5 cups whole skinless black gram (urad dal, soaked 4 hours)",
+          "1 tsp whole black peppercorns (coarsely crushed)",
+          "1 tbsp finely chopped fresh ginger",
+          "2 green chilies (finely chopped)",
+          "10 fresh curry leaves (finely torn)",
+          "2 tbsp finely diced shallots or onion",
+          "1 tbsp rice flour (for extra crunch)",
+          "1 tsp kosher salt",
+          "2.5 cups oil (for deep frying)"
+        ]
+      },
+      {
+        "groupName": "Fresh Coconut Chutney",
+        "items": [
+          "1 cup freshly grated coconut",
+          "2 tbsp roasted split chickpeas (dalia)",
+          "1 green chili",
+          "0.5 tsp mustard seeds & 6 curry leaves (for tempering)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Drain soaked urad dal completely. Grind in a wet grinder or high-power blender using minimal ice-cold water (2-3 tbsp at a time) until thick, snowy white, and fluffy enough that a dollop floats in a bowl of water."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Fold in crushed peppercorns, chopped ginger, green chilies, torn curry leaves, onion, rice flour, and salt. Whip briskly by hand for 1 minute to aerate."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Blend grated coconut, roasted chickpeas, green chili, salt, and 0.25 cup water until smooth. Top with tempered mustard seeds and curry leaves."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Heat oil in a kadai to 350°F (175°C). Wet your palms with water, shape a lemon-sized ball of batter, poke a hole in the center with a wet thumb, and gently slide into the hot oil."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Fry 3-4 minutes per batch, flipping midway, until deep golden brown and audibly crisp. Drain on wire racks and serve hot with coconut chutney."
+      }
+    ],
+    "thumbnailUrl": "recipe_crispy_medu_vada",
+    "ownerUsername": "@priyacooks",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 365,
+      "carbsG": 34.0,
+      "proteinG": 14.5,
+      "fatG": 19.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-vegetable-rava-uttapam",
+    "ownerId": "creator-aditya",
+    "title": "Vegetable Rava Uttapam",
+    "description": "Savory instant semolina and yogurt griddle pancakes loaded with jewel-toned diced onions, tomatoes, bell peppers, and fresh cilantro cooked until crisp-golden.",
+    "prepTime": "20 min",
+    "cookTime": "15 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "breakfast",
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Instant Semolina Batter",
+        "items": [
+          "1.5 cups fine semolina (sooji / rava)",
+          "0.75 cup plain yogurt (curd)",
+          "0.75 cup water",
+          "1 tsp kosher salt",
+          "0.5 tsp fruit salt (Eno) or baking soda",
+          "2 tbsp ghee or oil (for griddling)"
+        ]
+      },
+      {
+        "groupName": "Vibrant Vegetable Topping",
+        "items": [
+          "1 medium red onion (finely diced)",
+          "1 medium firm tomato (seeded & finely diced)",
+          "0.5 cup finely diced green bell pepper",
+          "0.25 cup finely grated carrot",
+          "2 green chilies (finely minced)",
+          "0.25 cup chopped fresh cilantro"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Whisk semolina, yogurt, water, and salt into a thick, pourable batter. Cover and rest 15 minutes so the semolina hydrates."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Toss diced onion, tomato, bell pepper, carrot, green chilies, and cilantro together in a bowl."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Stir fruit salt gently into the rested batter right before cooking until slightly airy."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Heat a cast-iron tawa over medium heat and grease lightly with ghee. Pour a generous ladle of batter and gently spread into a 6-inch thick round pancake."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Immediately scatter a colorful handful of vegetable topping over the wet batter and press lightly with a spatula so it adheres."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Drizzle 0.5 tsp ghee around the edges, cover for 2 minutes until the bottom turns crisp golden, then flip and cook 2 minutes more until veggies are lightly charred."
+      },
+      {
+        "stepIndex": 7,
+        "text": "Serve warm with spiced tomato-garlic chutney or coconut chutney."
+      }
+    ],
+    "thumbnailUrl": "recipe_vegetable_rava_uttapam",
+    "ownerUsername": "@Aditya.Gupta",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 285,
+      "carbsG": 44.5,
+      "proteinG": 8.6,
+      "fatG": 8.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-andhra-pesarattu",
+    "ownerId": "creator-aisha",
+    "title": "Andhra Pesarattu",
+    "description": "High-protein emerald-green Andhra crepes ground from soaked whole green moong dal, ginger, and green chilies, griddled crisp with sweet onions and served with fiery ginger chutney.",
+    "prepTime": "20 min",
+    "cookTime": "18 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "breakfast",
+      "lunch"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Green Moong Crepe Batter",
+        "items": [
+          "1.5 cups whole green mung beans (pesalu, soaked 6 hours)",
+          "2 tbsp raw white rice (soaked with moong for crispness)",
+          "1-inch piece fresh ginger",
+          "3 green chilies",
+          "1 tsp cumin seeds",
+          "1 tsp kosher salt",
+          "1 medium red onion (finely chopped for topping)",
+          "2 tbsp oil or ghee (for griddling)"
+        ]
+      },
+      {
+        "groupName": "Allam Pachadi (Ginger Chutney)",
+        "items": [
+          "2 tbsp chopped fresh ginger",
+          "3 dried red chilies",
+          "1 tbsp tamarind paste",
+          "1 tbsp jaggery",
+          "1 tbsp chana dal & urad dal"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Drain soaked green mung beans and rice. Blend with ginger, green chilies, cumin seeds, salt, and just enough water (about 0.75 cup) into a smooth, slightly coarse crepe batter."
+      },
+      {
+        "stepIndex": 2,
+        "text": "For Allam Pachadi, toast chana dal, urad dal, ginger, and dried red chilies in 1 tsp oil until fragrant, then blend smooth with tamarind, jaggery, salt, and warm water."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Heat a flat iron tawa over medium-high heat. Pour a ladleful of green batter in the center and spiral outward into a thin crisp crepe."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Scatter chopped red onions and a pinch of cumin over the top and drizzle ghee around the edges."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Cook 2-3 minutes until crisp and golden brown underneath, fold into a crisp half-moon or roll, and serve immediately with sweet-spicy ginger chutney."
+      }
+    ],
+    "thumbnailUrl": "recipe_andhra_pesarattu",
+    "ownerUsername": "@aishaskitchen",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 310,
+      "carbsG": 46.0,
+      "proteinG": 16.5,
+      "fatG": 7.2,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-kerala-appam-stew",
+    "ownerId": "creator-dev",
+    "title": "Kerala Appam with Vegetable Stew",
+    "description": "Delicate bowl-shaped fermented rice hoppers with lacy crisp edges and pillowy centers, paired with fragrant coconut milk vegetable stew infused with cardamom and curry leaves.",
+    "prepTime": "25 min",
+    "cookTime": "25 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "breakfast",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Lacy Appam Hoppers",
+        "items": [
+          "3 cups fermented appam batter (raw rice, coconut & yeast/toddy base)",
+          "1 tsp granulated sugar",
+          "0.5 tsp kosher salt"
+        ]
+      },
+      {
+        "groupName": "Kerala Coconut Vegetable Stew",
+        "items": [
+          "1 tbsp virgin coconut oil",
+          "3 green cardamom pods & 3 cloves",
+          "1-inch cinnamon stick",
+          "1 tsp whole black peppercorns",
+          "1 medium onion (thinly sliced)",
+          "1 tbsp fresh ginger (julienned)",
+          "2 green chilies (slit)",
+          "15 fresh curry leaves",
+          "1 medium potato (diced)",
+          "1 medium carrot (diced)",
+          "0.5 cup green peas & green beans",
+          "1 cup thin coconut milk (second press)",
+          "1 cup thick creamy coconut milk (first press)",
+          "1 tsp kosher salt"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Heat coconut oil in a pot and gently bloom cardamom, cloves, cinnamon, and whole peppercorns. Sauté sliced onions, ginger, green chilies, and curry leaves for 3 minutes without browning."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Toss in diced potato, carrot, green beans, salt, and thin coconut milk. Simmer covered for 10-12 minutes until vegetables are tender, then add green peas."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Lower heat to minimum, stir in thick creamy coconut milk, and warm through for 2 minutes without boiling so the coconut milk stays silky. Finish with an extra drizzle of raw coconut oil."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Season appam batter with sugar and salt. Heat an appachatti (curved appam wok) over medium heat, pour a ladle of batter, and swirl the pan in one circular motion to coat the sides thinly while leaving a thick center."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Cover with a dome lid for 2 minutes until the lacy rim turns crisp golden and the center sets spongy-soft. Serve hot appams alongside warm coconut stew."
+      }
+    ],
+    "thumbnailUrl": "recipe_kerala_appam_stew",
+    "ownerUsername": "@deveats",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 420,
+      "carbsG": 52.0,
+      "proteinG": 7.8,
+      "fatG": 20.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-malabar-prawn-roast",
+    "ownerId": "creator-sanjeev",
+    "title": "Malabar Prawn Roast",
+    "description": "Succulent tiger prawns slow-roasted in coconut oil with caramelized shallots, crispy toasted coconut slivers, crushed black pepper, and fragrant curry leaves.",
+    "prepTime": "20 min",
+    "cookTime": "25 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "600g large tiger prawns (peeled, deveined, tails on)",
+          "0.5 tsp turmeric powder",
+          "1.5 tsp Kashmiri red chili powder",
+          "1 tbsp fresh lemon juice",
+          "1 tsp kosher salt",
+          "3 tbsp virgin coconut oil",
+          "0.25 cup thinly sliced fresh coconut slivers (thenga kothu)",
+          "15 pearl shallots (thinly sliced)",
+          "1 tbsp ginger-garlic paste",
+          "20 fresh curry leaves",
+          "1 large ripe tomato (finely chopped)",
+          "1 tsp freshly cracked black pepper",
+          "0.5 tsp fennel powder"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Toss cleaned prawns with turmeric, 0.5 tsp Kashmiri chili powder, lemon juice, and 0.5 tsp salt. Marinate 15 minutes."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat coconut oil in a heavy clay pot or cast-iron skillet. Fry coconut slivers until crisp and golden brown, then set aside."
+      },
+      {
+        "stepIndex": 3,
+        "text": "In the same aromatic oil, sauté sliced shallots, curry leaves, and ginger-garlic paste for 8-10 minutes until shallots turn deep caramel brown."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Add chopped tomato, remaining 1 tsp Kashmiri chili powder, fennel powder, and 0.5 tsp salt. Cook down until the masala turns dark, glossy, and thick."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Add marinated prawns and cracked black pepper. Toss over medium-high heat for 5-6 minutes until prawns curl pink and the masala clings tightly in a dry roast."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Scatter the crisp fried coconut slivers and extra curry leaves on top and serve hot with flaky Malabar parotta or rice."
+      }
+    ],
+    "thumbnailUrl": "recipe_malabar_prawn_roast",
+    "ownerUsername": "@Sanjeev.Kapoor",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 295,
+      "carbsG": 9.8,
+      "proteinG": 31.0,
+      "fatG": 14.8,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-kongunadu-pepper-mutton",
+    "ownerId": "creator-priya",
+    "title": "Kongunadu Pepper Mutton Sukka",
+    "description": "Fiery dry pan-roasted South Indian mutton infused with freshly cracked Tellicherry black peppercorns, toasted fennel seeds, shallots, and curry leaves.",
+    "prepTime": "20 min",
+    "cookTime": "50 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Pressure-Cooked Mutton",
+        "items": [
+          "700g boneless or bone-in goat/lamb cubes",
+          "0.5 tsp turmeric powder",
+          "1 tbsp ginger-garlic paste",
+          "1 tsp kosher salt",
+          "0.5 cup water"
+        ]
+      },
+      {
+        "groupName": "Pepper Sukka Roast",
+        "items": [
+          "1.5 tbsp whole black peppercorns",
+          "1 tbsp fennel seeds",
+          "1 tsp cumin seeds",
+          "2 tbsp gingelly (sesame) oil",
+          "15 pearl shallots (halved)",
+          "20 fresh curry leaves",
+          "1 tbsp finely chopped garlic",
+          "2 dried red chilies",
+          "1 tbsp fresh cilantro (chopped)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Pressure cook mutton with turmeric, ginger-garlic paste, salt, and 0.5 cup water for 5 whistles until tender. Reserve any concentrated broth."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Dry-roast black peppercorns, fennel seeds, and cumin seeds in a skillet for 2 minutes until fragrant, then coarsely crush into a dark aromatic spice blend."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Heat gingelly oil in a heavy cast-iron pan. Add dried red chilies, halved shallots, chopped garlic, and curry leaves; sauté 6-7 minutes until shallots caramelize."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Add the cooked mutton cubes along with any reduced broth and cook on medium-high heat for 8-10 minutes until the moisture evaporates and the meat browns."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Toss in the freshly crushed pepper-fennel spice blend and roast 3-4 minutes until every piece is darkly coated and glistening."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Garnish with fresh cilantro and serve hot as a bold side or appetizer with flaky parotta."
+      }
+    ],
+    "thumbnailUrl": "recipe_kongunadu_pepper_mutton",
+    "ownerUsername": "@priyacooks",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 385,
+      "carbsG": 6.5,
+      "proteinG": 37.0,
+      "fatG": 23.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-karnataka-bisi-bele-bath",
+    "ownerId": "creator-aditya",
+    "title": "Karnataka Bisi Bele Bath",
+    "description": "Soul-warming one-pot Karnataka rice, split lentils, and mixed vegetables simmered with tangy tamarind, aromatic roasted spice powder, and generous ghee-fried cashews.",
+    "prepTime": "20 min",
+    "cookTime": "35 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Bisi Bele Rice & Dal",
+        "items": [
+          "1 cup short-grain Sona Masoori rice",
+          "0.5 cup yellow toor dal",
+          "4.5 cups water",
+          "1 cup diced carrots, green beans & potatoes",
+          "0.25 cup sweet green peas",
+          "10 pearl shallots (peeled)",
+          "1.5 tbsp tamarind paste (dissolved in 0.5 cup warm water)",
+          "2.5 tbsp Bisi Bele Bath masala powder",
+          "1 tbsp jaggery",
+          "0.5 tsp turmeric powder",
+          "1.5 tsp kosher salt"
+        ]
+      },
+      {
+        "groupName": "Cashew Ghee Tempering & Crunch",
+        "items": [
+          "3 tbsp desi ghee",
+          "1 tsp mustard seeds",
+          "15 raw cashew halves",
+          "12 fresh curry leaves",
+          "0.25 tsp asafoetida (hing)",
+          "0.33 cup crispy salted kara boondi (for garnish)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Pressure cook rice and toor dal together with turmeric and 3.5 cups water for 4 whistles until soft and porridge-like."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Simmer carrots, green beans, potatoes, shallots, and peas in 1 cup water with salt for 8-10 minutes until tender."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Pour tamarind water, jaggery, and Bisi Bele Bath masala powder into the vegetables and simmer 5 minutes."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Fold the cooked rice and dal into the spiced vegetable broth, adding hot water as needed to maintain a flowing, risotto-like consistency. Simmer 5 minutes on low heat."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Heat ghee in a small pan, fry cashews until golden, then add mustard seeds, curry leaves, and hing until crackling. Pour sizzling ghee tempering over the rice."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Serve immediately in warm bowls crowned with crunchy kara boondi."
+      }
+    ],
+    "thumbnailUrl": "recipe_karnataka_bisi_bele_bath",
+    "ownerUsername": "@Aditya.Gupta",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 440,
+      "carbsG": 64.5,
+      "proteinG": 12.8,
+      "fatG": 14.6,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-south-indian-lemon-rice",
+    "ownerId": "creator-aisha",
+    "title": "South Indian Lemon Rice (Chitranna)",
+    "description": "Sunlit turmeric rice tossed with freshly squeezed lemon juice, crunchy roasted peanuts, toasted chana dal, green chilies, and fragrant curry leaf tempering.",
+    "prepTime": "10 min",
+    "cookTime": "15 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "lunch",
+      "breakfast"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "3 cups cooked basmati or Sona Masoori rice (cooled & fluffy)",
+          "2.5 tbsp sesame oil or neutral oil",
+          "1 tsp mustard seeds",
+          "1 tbsp split chickpea lentils (chana dal)",
+          "1 tbsp split black gram (urad dal)",
+          "0.33 cup raw skin-on peanuts",
+          "2 green chilies (slit)",
+          "1 tsp finely grated fresh ginger",
+          "15 fresh curry leaves",
+          "2 dried red chilies",
+          "0.5 tsp turmeric powder",
+          "0.25 tsp asafoetida (hing)",
+          "3 tbsp fresh lemon juice",
+          "1 tsp kosher salt",
+          "2 tbsp chopped fresh cilantro"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Spread cooked rice onto a wide tray so the grains separate and steam escapes."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat sesame oil in a wide skillet over medium heat. Fry raw peanuts for 3 minutes until crunchy and golden."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Add mustard seeds, chana dal, and urad dal; sauté 1 minute until lentils turn golden and mustard pops."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Stir in slit green chilies, dried red chilies, grated ginger, curry leaves, and hing. Fry 30 seconds until crisp."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Turn heat to very low, stir in turmeric powder, then immediately toss in the cooled rice and salt. Fold gently so every grain turns bright canary yellow without breaking."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Turn off the heat completely before pouring in fresh lemon juice (keeping lemon tangy and bright). Garnish with cilantro and serve warm or at room temperature."
+      }
+    ],
+    "thumbnailUrl": "recipe_south_indian_lemon_rice",
+    "ownerUsername": "@aishaskitchen",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 325,
+      "carbsG": 45.0,
+      "proteinG": 7.6,
+      "fatG": 13.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-pepper-tomato-rasam",
+    "ownerId": "creator-dev",
+    "title": "Pepper Tomato Rasam",
+    "description": "Soothing, deeply aromatic South Indian tamarind-tomato broth infused with crushed garlic, toasted black peppercorns, cumin, and ghee-fried curry leaves.",
+    "prepTime": "10 min",
+    "cookTime": "20 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "3 very ripe red tomatoes (crushed by hand or pulsed)",
+          "1 tbsp tamarind paste (dissolved in 1 cup warm water)",
+          "2.5 cups water",
+          "1 tbsp whole black peppercorns",
+          "1.5 tsp cumin seeds",
+          "5 cloves garlic (skin-on, crushed)",
+          "0.25 tsp turmeric powder",
+          "0.25 tsp asafoetida (hing)",
+          "1 tsp kosher salt",
+          "1 tbsp desi ghee",
+          "0.75 tsp mustard seeds",
+          "2 dried red chilies",
+          "12 fresh curry leaves",
+          "0.25 cup fresh cilantro with tender stems (chopped)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Coarsely pound black peppercorns, cumin seeds, and skin-on garlic cloves together in a mortar and pestle until aromatic."
+      },
+      {
+        "stepIndex": 2,
+        "text": "In a pot, combine hand-crushed tomatoes, tamarind water, 2.5 cups water, turmeric, salt, hing, and half of the pounded pepper-garlic mixture."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Bring to a gentle simmer over medium heat for 10 minutes until raw tomato aroma fades. Stir in chopped cilantro stems."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Add the remaining raw pounded pepper-garlic mixture just as gentle froth rises around the edges—do not boil vigorously or the volatile aroma escapes."
+      },
+      {
+        "stepIndex": 5,
+        "text": "In a small pan, heat ghee, crackle mustard seeds, dried red chilies, and curry leaves, and pour the tempering directly into the hot rasam."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Cover for 2 minutes to trap the smoke, then ladle steaming hot into cups or over soft white rice."
+      }
+    ],
+    "thumbnailUrl": "recipe_pepper_tomato_rasam",
+    "ownerUsername": "@deveats",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 72,
+      "carbsG": 8.4,
+      "proteinG": 1.6,
+      "fatG": 3.8,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-goan-pork-vindaloo",
+    "ownerId": "creator-sanjeev",
+    "title": "Goan Pork Vindaloo",
+    "description": "Authentic coastal Goan delicacy featuring tender pork shoulder marinated in Kashmiri chilies, roasted cumin, cinnamon, garlic, and tangy palm vinegar.",
+    "prepTime": "30 min",
+    "cookTime": "55 min",
+    "servings": 4,
+    "region": "West Indian",
+    "mealTypes": [
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Vindaloo Spice Paste",
+        "items": [
+          "8 whole dried Kashmiri red chilies (stemmed & soaked)",
+          "8 cloves garlic",
+          "1.5 tbsp chopped fresh ginger",
+          "1 tsp cumin seeds",
+          "1 tbsp coriander seeds",
+          "0.5 tsp black peppercorns",
+          "4 whole cloves",
+          "1-inch cinnamon stick",
+          "0.5 tsp turmeric powder",
+          "0.33 cup coconut toddy vinegar or apple cider vinegar"
+        ]
+      },
+      {
+        "groupName": "Braised Pork",
+        "items": [
+          "750g pork shoulder (cut into 1.5-inch cubes with some fat)",
+          "2 tbsp neutral oil",
+          "2 medium red onions (finely sliced)",
+          "2 green chilies (slit)",
+          "1 tbsp jaggery or brown sugar",
+          "1.5 tsp kosher salt",
+          "1 cup warm water"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Blend soaked Kashmiri chilies, garlic, ginger, cumin, coriander, peppercorns, cloves, cinnamon, turmeric, and vinegar into a fiery, completely smooth crimson paste."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Toss pork cubes thoroughly with the spice paste and salt. Cover and marinate in the refrigerator for at least 4 hours (best overnight)."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Heat oil in a heavy pot over medium heat. Sauté sliced red onions for 8-10 minutes until soft and lightly browned."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Tip in the marinated pork along with every bit of paste from the bowl and sear on medium-high heat for 6 minutes until fragrant."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Add 1 cup warm water and slit green chilies. Cover tightly and simmer on low heat for 40-45 minutes until pork is melt-in-your-mouth tender and oil rises to the surface."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Stir in jaggery to balance the tangy vinegar heat. Serve hot with steamed Goan red rice or warm dinner rolls (pão)."
+      }
+    ],
+    "thumbnailUrl": "recipe_goan_pork_vindaloo",
+    "ownerUsername": "@Sanjeev.Kapoor",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 445,
+      "carbsG": 13.5,
+      "proteinG": 34.0,
+      "fatG": 28.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-bengali-kosha-mangsho",
+    "ownerId": "creator-priya",
+    "title": "Bengali Kosha Mangsho",
+    "description": "Iconic Sunday Bengali feast of bone-in mutton slow-cooked in pungent mustard oil, browned onions, yogurt, and whole spices until dark, caramelized, and intensely savory.",
+    "prepTime": "30 min",
+    "cookTime": "70 min",
+    "servings": 4,
+    "region": "East Indian",
+    "mealTypes": [
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "750g bone-in goat or lamb pieces",
+          "0.5 cup plain yogurt (curd)",
+          "2 tbsp ginger-garlic paste",
+          "1 tsp turmeric powder",
+          "1.5 tsp Kashmiri red chili powder",
+          "1 tsp cumin powder",
+          "1 tsp coriander powder",
+          "3 tbsp pungent mustard oil",
+          "2 dried bay leaves",
+          "4 green cardamom pods, 4 cloves & 1-inch cinnamon stick",
+          "3 medium onions (thinly sliced)",
+          "2 medium potatoes (halved & lightly browned, optional)",
+          "1 tsp granulated sugar (for caramelization)",
+          "1.5 tsp kosher salt",
+          "0.5 tsp Bengali garam masala"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Marinate mutton pieces with yogurt, ginger-garlic paste, turmeric, Kashmiri chili powder, cumin, coriander, and 1 tbsp raw mustard oil for 2 hours."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat remaining 2 tbsp mustard oil in a thick-bottomed kadai until smoking, then reduce heat. Add sugar (to caramelize), bay leaves, cardamom, cloves, and cinnamon."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Add sliced onions and fry slowly for 12-14 minutes until deep golden brown."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Add marinated mutton and cook uncovered over medium heat ('koshano') for 20 minutes, stirring steadily until moisture dries up and the masala turns rich mahogany brown."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Add browned potato halves, salt, and 1 cup hot water. Cover tightly and slow-cook on the lowest flame for 40 minutes until meat easily separates from the bone."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Sprinkle with aromatic Bengali garam masala and serve piping hot with flaky luchis or Basanti pulao."
+      }
+    ],
+    "thumbnailUrl": "recipe_bengali_kosha_mangsho",
+    "ownerUsername": "@priyacooks",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 510,
+      "carbsG": 16.0,
+      "proteinG": 38.0,
+      "fatG": 32.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-bengali-chingri-malai",
+    "ownerId": "creator-aditya",
+    "title": "Bengali Chingri Malai Curry",
+    "description": "Jumbo head-on tiger prawns delicately poached in a fragrant, silky golden coconut milk sauce scented with mustard oil, green chilies, ghee, and whole cardamom.",
+    "prepTime": "20 min",
+    "cookTime": "20 min",
+    "servings": 4,
+    "region": "East Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "600g jumbo tiger prawns (deveined, shell-on tails)",
+          "0.75 tsp turmeric powder",
+          "1 tsp kosher salt",
+          "2.5 tbsp mustard oil",
+          "1 tbsp desi ghee",
+          "2 dried bay leaves",
+          "4 green cardamom pods (lightly crushed)",
+          "1-inch cinnamon stick",
+          "3 cloves",
+          "1 large yellow onion (finely grated into paste)",
+          "1 tbsp fresh ginger paste",
+          "0.5 tsp Kashmiri red chili powder",
+          "1.5 cups thick full-fat coconut milk",
+          "3 green chilies (slit)",
+          "1 tsp sugar",
+          "0.25 tsp Bengali garam masala"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Rub cleaned prawns with 0.5 tsp turmeric and 0.5 tsp salt. Heat mustard oil in a wide skillet until smoking, sear prawns for 90 seconds per side until bright pink, then transfer out."
+      },
+      {
+        "stepIndex": 2,
+        "text": "In the same pan, add bay leaves, crushed cardamom, cinnamon, and cloves. Sauté onion paste and ginger paste for 5-6 minutes until pale golden and raw smell disappears."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Stir in remaining turmeric, Kashmiri chili powder, 0.5 tsp salt, and sugar."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Lower the heat and pour in thick coconut milk. Bring gently to a bare simmer for 4 minutes."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Slide the seared prawns (and any resting juices) back into the coconut sauce along with slit green chilies. Simmer gently for 3-4 minutes until prawns are tender."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Swirl in desi ghee and a pinch of Bengali garam masala. Serve warm with fragrant Gobindobhog or basmati rice."
+      }
+    ],
+    "thumbnailUrl": "recipe_bengali_chingri_malai",
+    "ownerUsername": "@Aditya.Gupta",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 410,
+      "carbsG": 8.5,
+      "proteinG": 31.0,
+      "fatG": 28.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-bengali-aloo-posto",
+    "ownerId": "creator-aisha",
+    "title": "Bengali Aloo Posto",
+    "description": "Beloved Bengali comfort dish of tender diced potatoes coated in a rich, creamy, nutty white poppy seed paste tempered with kalonji (nigella) seeds and green chilies.",
+    "prepTime": "20 min",
+    "cookTime": "20 min",
+    "servings": 4,
+    "region": "East Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "500g waxy potatoes (peeled & cut into 1-inch cubes)",
+          "0.5 cup white poppy seeds (khus khus / posto, soaked 1 hour)",
+          "3 green chilies (2 for grinding, 1 slit)",
+          "2.5 tbsp pungent mustard oil (plus 1 tsp raw for finishing)",
+          "0.5 tsp nigella seeds (kalonji)",
+          "0.25 tsp turmeric powder (optional, classic version is pale)",
+          "1 tsp kosher salt",
+          "0.5 tsp sugar",
+          "0.5 cup warm water"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Drain soaked white poppy seeds and grind with 2 green chilies and 3 tbsp water in a spice grinder or blender until completely smooth, thick, and creamy."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat mustard oil in a kadai until lightly smoking, then reduce to medium. Add nigella seeds (kalonji) and let crackle."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Add potato cubes and 0.5 tsp salt; sauté for 6-7 minutes until potatoes develop light golden spots on the edges."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Pour in the creamy white poppy seed paste along with 0.5 cup warm water, remaining salt, and sugar."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Cover and simmer on low heat for 8-10 minutes until potatoes are fork-tender and the nutty poppy seed paste clings thickly to each cube."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Add 1 slit green chili and finish off-heat with a drizzle of raw mustard oil for authentic Bengali punch. Serve with plain dal and steamed rice."
+      }
+    ],
+    "thumbnailUrl": "recipe_bengali_aloo_posto",
+    "ownerUsername": "@aishaskitchen",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 285,
+      "carbsG": 26.5,
+      "proteinG": 6.4,
+      "fatG": 17.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-rajasthani-dal-baati-churma",
+    "ownerId": "creator-dev",
+    "title": "Rajasthani Dal Baati Churma",
+    "description": "Iconic Rajasthani royal platter combining crisp, ghee-drenched baked whole-wheat baati rolls with spiced five-lentil panchmel dal and sweet cardamom-nut churma crumble.",
+    "prepTime": "35 min",
+    "cookTime": "45 min",
+    "servings": 4,
+    "region": "West Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Crispy Baked Baati & Sweet Churma",
+        "items": [
+          "2 cups coarse whole-wheat flour (atta)",
+          "0.25 cup fine semolina (sooji)",
+          "0.33 cup melted desi ghee (plus 0.25 cup for dipping)",
+          "0.5 tsp carom seeds (ajwain)",
+          "0.5 tsp kosher salt",
+          "0.25 cup powdered jaggery & 0.5 tsp cardamom powder (for churma)",
+          "2 tbsp chopped toasted almonds & pistachios"
+        ]
+      },
+      {
+        "groupName": "Panchmel Five-Lentil Dal",
+        "items": [
+          "1 cup mixed five lentils (toor, chana, moong, urad, masoor)",
+          "0.5 tsp turmeric powder",
+          "2 tbsp desi ghee",
+          "1 tsp cumin seeds",
+          "1 tsp ginger-garlic paste",
+          "1 medium tomato (finely chopped)",
+          "1 tsp Kashmiri red chili powder",
+          "0.5 tsp garam masala & 0.25 tsp hing",
+          "1 tbsp fresh lemon juice"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Knead whole-wheat flour, semolina, 0.33 cup melted ghee, ajwain, and salt with warm water into a stiff, firm dough. Divide into 10 round balls (set 2 aside for churma), score an X on top, and bake at 375°F (190°C) for 35-40 minutes until golden brown and cracked."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Break the 2 baked churma baatis while warm, pulse into coarse crumbs, and mix with jaggery, cardamom, 2 tbsp melted ghee, and toasted nuts."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Dip the remaining 8 crisp baatis briefly into warm melted desi ghee until absorbed."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Pressure cook the 5 lentils with turmeric and salt until soft. Prepare a sizzling ghee tadka with cumin, hing, ginger-garlic paste, tomato, and Kashmiri chili powder; stir into the cooked lentils."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Finish dal with garam masala and lemon juice. Serve crushed warm baatis topped with steaming panchmel dal alongside sweet nutty churma."
+      }
+    ],
+    "thumbnailUrl": "recipe_rajasthani_dal_baati_churma",
+    "ownerUsername": "@deveats",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 640,
+      "carbsG": 74.0,
+      "proteinG": 18.2,
+      "fatG": 31.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-rajasthani-gatte-ki-sabzi",
+    "ownerId": "creator-sanjeev",
+    "title": "Rajasthani Gatte Ki Sabzi",
+    "description": "Flavorful steamed and sliced chickpea-flour dumplings simmered in a tangy, creamy spiced yogurt gravy tempered with cumin, hing, and dried fenugreek.",
+    "prepTime": "25 min",
+    "cookTime": "30 min",
+    "servings": 4,
+    "region": "West Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Spiced Besan Gatte Dumplings",
+        "items": [
+          "1.25 cups chickpea flour (besan)",
+          "2 tbsp plain yogurt",
+          "1 tbsp oil or ghee",
+          "0.5 tsp carom seeds (ajwain)",
+          "0.5 tsp fennel seeds (crushed)",
+          "0.25 tsp turmeric powder",
+          "0.5 tsp red chili powder",
+          "0.5 tsp kosher salt"
+        ]
+      },
+      {
+        "groupName": "Tangy Spiced Yogurt Gravy",
+        "items": [
+          "1 cup plain yogurt (whisked smooth)",
+          "1 tsp Kashmiri red chili powder",
+          "1.5 tsp coriander powder",
+          "0.25 tsp turmeric powder",
+          "2 tbsp desi ghee",
+          "1 tsp cumin seeds",
+          "0.25 tsp asafoetida (hing)",
+          "1 tbsp finely chopped ginger",
+          "1 tbsp crushed kasuri methi",
+          "0.5 tsp garam masala",
+          "2 tbsp fresh cilantro (chopped)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Mix besan, 2 tbsp yogurt, 1 tbsp oil, ajwain, crushed fennel, turmeric, chili powder, and salt with 2-3 tbsp water into a firm, pliable dough. Roll into 4 smooth cylinders."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Boil 4 cups water in a wide pan, gently drop in the besan logs, and simmer 12 minutes until small bubbles appear on the surface. Remove with a slotted spoon (save the boiling broth!) and slice into 0.5-inch medallions."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Whisk 1 cup yogurt with Kashmiri chili powder, coriander powder, and turmeric."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Heat ghee in a skillet, crackle cumin seeds and hing, add ginger, then turn heat to low and gradually whisk in the spiced yogurt mixture. Stir constantly for 5 minutes until it bubbles."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Pour in 1 cup reserved gatte boiling broth and sliced gatte rounds. Simmer 8-10 minutes until the dumplings soak up the tangy curry."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Fold in kasuri methi, garam masala, and cilantro. Serve warm with bajra roti or steamed rice."
+      }
+    ],
+    "thumbnailUrl": "recipe_rajasthani_gatte_ki_sabzi",
+    "ownerUsername": "@Sanjeev.Kapoor",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 325,
+      "carbsG": 29.0,
+      "proteinG": 13.5,
+      "fatG": 17.2,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-gujarati-khaman-dhokla",
+    "ownerId": "creator-priya",
+    "title": "Gujarati Khaman Dhokla",
+    "description": "Feather-light, sunny-yellow steamed savory chickpea sponge squares drenched in sweet-tangy mustard, curry leaf, and green chili tempering, topped with fresh coconut and cilantro.",
+    "prepTime": "15 min",
+    "cookTime": "20 min",
+    "servings": 4,
+    "region": "West Indian",
+    "mealTypes": [
+      "breakfast",
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Spongy Khaman Batter",
+        "items": [
+          "1.5 cups fine chickpea flour (besan, sifted)",
+          "1 tbsp semolina (sooji)",
+          "1 tbsp fresh lemon juice",
+          "1 tsp grated ginger-green chili paste",
+          "0.25 tsp turmeric powder",
+          "1 tbsp granulated sugar",
+          "1 tsp kosher salt",
+          "1 cup water",
+          "1 tbsp neutral oil",
+          "1.25 tsp fruit salt (Eno)"
+        ]
+      },
+      {
+        "groupName": "Sweet-Tangy Tadka & Garnish",
+        "items": [
+          "1.5 tbsp oil",
+          "1 tsp black mustard seeds",
+          "1 tsp white sesame seeds",
+          "12 fresh curry leaves",
+          "3 green chilies (halved lengthwise)",
+          "0.5 cup water",
+          "1 tbsp sugar & 1 tbsp lemon juice",
+          "0.25 cup freshly grated coconut & chopped cilantro"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Whisk sifted besan, semolina, turmeric, ginger-chili paste, lemon juice, 1 tbsp sugar, salt, 1 tbsp oil, and 1 cup water into a smooth, ribbon-like batter. Rest 10 minutes."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Bring water in a steamer to a rolling boil and grease an 8-inch round cake pan."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Sprinkle fruit salt (Eno) over the batter with 1 tbsp water and whisk briskly for 15 seconds until tripled in airy foam. Immediately pour into the greased pan and steam covered on high heat for 15 minutes until springy."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Cool 5 minutes, unmold onto a cutting board, and slice into neat squares."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Heat 1.5 tbsp oil in a tadka pan; crackle mustard seeds, sesame seeds, curry leaves, and slit green chilies. Pour in 0.5 cup water, 1 tbsp sugar, and lemon juice, simmering 1 minute into a clear syrup."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Spoon the warm tempering evenly over the dhokla squares so they stay juicy. Scatter freshly grated coconut and cilantro on top and serve with green chutney."
+      }
+    ],
+    "thumbnailUrl": "recipe_gujarati_khaman_dhokla",
+    "ownerUsername": "@priyacooks",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 265,
+      "carbsG": 34.0,
+      "proteinG": 9.8,
+      "fatG": 10.2,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-maharashtrian-misal-pav",
+    "ownerId": "creator-aditya",
+    "title": "Maharashtrian Misal Pav",
+    "description": "Fiery Pune-style sprouted moth bean curry crowned with spicy red chili oil (kat/tarri), crunchy farsan sev mix, diced raw onions, and butter-toasted soft pav rolls.",
+    "prepTime": "25 min",
+    "cookTime": "30 min",
+    "servings": 4,
+    "region": "West Indian",
+    "mealTypes": [
+      "breakfast",
+      "snack",
+      "lunch"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Sprouted Matki Usal",
+        "items": [
+          "2 cups sprouted moth beans (matki)",
+          "0.5 tsp turmeric powder",
+          "1 tsp kosher salt",
+          "3 tbsp oil",
+          "1 tsp mustard seeds & 1 tsp cumin seeds",
+          "10 fresh curry leaves",
+          "1 medium onion (finely chopped)"
+        ]
+      },
+      {
+        "groupName": "Spicy Goda-Coconut Masala (Tarri)",
+        "items": [
+          "1 large onion (sliced & roasted)",
+          "0.25 cup grated dry coconut (roasted)",
+          "1 tbsp ginger-garlic paste",
+          "2 medium tomatoes (chopped)",
+          "1.5 tbsp Kolhapuri or Goda masala",
+          "1.5 tsp Kashmiri red chili powder",
+          "3 cups hot water"
+        ]
+      },
+      {
+        "groupName": "Crunchy Assembly",
+        "items": [
+          "1.5 cups crunchy spicy farsan / sev mixture",
+          "1 medium red onion (finely diced)",
+          "0.25 cup fresh cilantro (chopped)",
+          "8 soft ladi pav buns (toasted with butter)",
+          "4 lemon wedges"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Boil sprouted matki with turmeric, salt, and 1.5 cups water for 8-10 minutes until tender yet intact. Drain, keeping the cooking water."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Toast sliced onion and dry coconut in 1 tsp oil until deep brown. Blend with ginger-garlic paste and tomatoes into a smooth masala paste."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Heat remaining oil in a pot, crackle mustard seeds, cumin, and curry leaves, then fry the masala paste with Goda masala and Kashmiri chili powder for 6-8 minutes until crimson oil separates on top."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Stir in 3 cups hot water, salt, and cooked matki sprouts; simmer 10 minutes so a vibrant red spicy oil layer ('tarri') floats on the surface."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Ladle hot sprouted curry and red tarri into serving bowls, heap crunchy farsan sev, raw diced onion, and cilantro on top, and serve with buttered pav and lemon wedges."
+      }
+    ],
+    "thumbnailUrl": "recipe_maharashtrian_misal_pav",
+    "ownerUsername": "@Aditya.Gupta",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 485,
+      "carbsG": 64.0,
+      "proteinG": 16.5,
+      "fatG": 18.2,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-kashmiri-yakhni-pulao",
+    "ownerId": "creator-aisha",
+    "title": "Kashmiri Saffron Yakhni Pulao",
+    "description": "Sublime aromatic basmati rice infused with spiced fennel-ginger mutton stock, creamy yogurt, saffron strands, and caramelized fried onions.",
+    "prepTime": "25 min",
+    "cookTime": "45 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Aromatic Yakhni Broth",
+        "items": [
+          "500g bone-in lamb or goat pieces",
+          "4 cups water",
+          "1 tbsp fennel seeds (crushed)",
+          "1 tsp dry ginger powder (sonth)",
+          "2 black cardamom pods & 4 green cardamom pods",
+          "1-inch cinnamon stick & 4 cloves",
+          "1 tsp kosher salt"
+        ]
+      },
+      {
+        "groupName": "Pulao Rice & Finish",
+        "items": [
+          "2 cups aged long-grain basmati rice (washed & soaked 30 min)",
+          "3 tbsp desi ghee",
+          "0.5 cup whisked plain yogurt",
+          "1 tsp cumin seeds",
+          "0.5 cup crispy fried onions (birista)",
+          "2 tbsp warm milk steeped with 1 pinch saffron strands",
+          "2 tbsp toasted cashews & golden raisins"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Simmer lamb with 4 cups water, fennel seeds, dry ginger powder, black and green cardamoms, cinnamon, cloves, and salt for 35 minutes until meat is tender and broth is fragrant. Strain and measure 3 cups warm yakhni broth."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat ghee in a heavy pot. Add cumin seeds and tender cooked lamb pieces; sear 3 minutes. Lower heat and stir in whisked yogurt slowly until blended."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Gently fold in drained soaked basmati rice and 3 cups warm yakhni broth. Bring to a boil, then cover with a tight lid and cook on very low heat for 12 minutes until rice absorbs the broth."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Drizzle saffron milk across the top, scatter fried onions, toasted cashews, and raisins, and let rest covered 10 minutes before fluffing with a fork."
+      }
+    ],
+    "thumbnailUrl": "recipe_kashmiri_yakhni_pulao",
+    "ownerUsername": "@aishaskitchen",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 530,
+      "carbsG": 56.0,
+      "proteinG": 26.5,
+      "fatG": 21.8,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-aromatic-matar-pulao",
+    "ownerId": "creator-dev",
+    "title": "Aromatic Matar Pulao",
+    "description": "Fluffy, elongated basmati rice steamed in ghee with whole warm spices, sweet emerald green peas, toasted cashews, and fragrant bay leaves.",
+    "prepTime": "15 min",
+    "cookTime": "20 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "1.5 cups aged long-grain basmati rice (soaked 30 min)",
+          "1 cup sweet green peas (fresh or frozen)",
+          "2.5 tbsp desi ghee",
+          "1 tsp cumin seeds",
+          "2 dried bay leaves",
+          "4 green cardamom pods, 4 cloves & 1-inch cinnamon stick",
+          "1 medium yellow onion (thinly sliced)",
+          "1 tbsp finely grated ginger",
+          "2 green chilies (slit)",
+          "2.75 cups hot water",
+          "1.25 tsp kosher salt",
+          "2 tbsp roasted cashew halves & chopped cilantro"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Heat ghee in a deep heavy saucepan. Fry cashew halves briefly until golden, remove, then crackle cumin seeds, bay leaves, cardamom, cloves, and cinnamon."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Sauté sliced onion, grated ginger, and green chilies for 4-5 minutes until translucent and lightly golden."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Add green peas and drained soaked basmati rice. Stir gently for 2 minutes to coat every grain in aromatic ghee."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Pour in 2.75 cups hot water and salt. Bring to a boil, reduce heat to lowest setting, cover tightly, and steam for 12 minutes."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Rest covered off-heat for 8 minutes, fluff gently with a fork, garnish with toasted cashews and cilantro, and serve alongside raita or curry."
+      }
+    ],
+    "thumbnailUrl": "recipe_aromatic_matar_pulao",
+    "ownerUsername": "@deveats",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 350,
+      "carbsG": 57.5,
+      "proteinG": 8.0,
+      "fatG": 9.8,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-garlic-butter-naan",
+    "ownerId": "creator-sanjeev",
+    "title": "Roasted Garlic Butter Naan",
+    "description": "Soft, pillowy, restaurant-style leavened Indian flatbread blistered on a hot cast-iron tawa and brushed generously with melted garlic butter, nigella seeds, and fresh cilantro.",
+    "prepTime": "25 min",
+    "cookTime": "15 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Pillowy Yogurt Dough",
+        "items": [
+          "2.5 cups all-purpose flour (maida)",
+          "1 tsp instant dry yeast (or 1 tsp baking powder + 0.25 tsp baking soda)",
+          "1 tsp granulated sugar",
+          "1 tsp kosher salt",
+          "0.33 cup plain yogurt (room temperature)",
+          "0.66 cup warm milk",
+          "2 tbsp melted butter or oil"
+        ]
+      },
+      {
+        "groupName": "Garlic Herb Topping",
+        "items": [
+          "3 tbsp unsalted butter (melted)",
+          "6 cloves garlic (finely minced)",
+          "1 tsp nigella seeds (kalonji)",
+          "3 tbsp fresh cilantro (finely chopped)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Whisk flour, yeast, sugar, and salt. Stir in yogurt, warm milk, and oil, then knead 6-8 minutes into a soft, tacky, elastic dough. Cover and proof 1 hour until doubled."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Divide into 6 balls. Roll each into an elongated teardrop oval, pressing minced garlic, nigella seeds, and chopped cilantro into the top side."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Heat an iron tawa or cast-iron skillet until smoking hot. Brush the plain underside of the naan lightly with water and slap it onto the hot pan so it sticks."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Cook 60-90 seconds until large bubbles puff across the surface. Flip the whole skillet upside down directly over a gas flame (or place under a blazing broiler) for 45 seconds until the bubbly top develops golden-charred tandoor spots."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Peel off the skillet, immediately brush generously with warm melted garlic butter, and serve hot."
+      }
+    ],
+    "thumbnailUrl": "recipe_garlic_butter_naan",
+    "ownerUsername": "@Sanjeev.Kapoor",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 385,
+      "carbsG": 56.0,
+      "proteinG": 9.8,
+      "fatG": 13.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-punjabi-aloo-paratha",
+    "ownerId": "creator-priya",
+    "title": "Punjabi Aloo Paratha",
+    "description": "Crispy, golden ghee-pan-fried whole-wheat flatbreads stuffed edge-to-edge with tangy spiced mashed potatoes, green chilies, and fresh cilantro, crowned with a melting pat of white butter.",
+    "prepTime": "25 min",
+    "cookTime": "20 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "breakfast",
+      "lunch"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Whole-Wheat Dough",
+        "items": [
+          "2 cups whole-wheat flour (atta)",
+          "0.5 tsp kosher salt",
+          "1 tbsp oil or ghee",
+          "0.75 cup water"
+        ]
+      },
+      {
+        "groupName": "Spiced Potato Filling",
+        "items": [
+          "3 large russet potatoes (boiled, peeled & completely cooled)",
+          "2 green chilies (finely minced)",
+          "1 tbsp fresh ginger (finely grated)",
+          "0.5 tsp red chili powder",
+          "1 tsp dry mango powder (amchur)",
+          "1 tsp roasted cumin powder",
+          "1 tsp crushed coriander seeds",
+          "0.5 tsp carom seeds (ajwain)",
+          "1 tsp kosher salt",
+          "0.33 cup chopped fresh cilantro",
+          "4 tbsp desi ghee (for pan-frying) & 2 tbsp butter (for topping)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Knead whole-wheat flour, salt, 1 tbsp oil, and water into a very soft, supple dough. Rest covered for 20 minutes."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Mash cooled potatoes smoothly with no lumps. Mix in green chilies, ginger, chili powder, amchur, cumin, crushed coriander seeds, ajwain, salt, and cilantro."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Divide dough and filling into 6 equal portions. Flatten one dough ball, cup it around a generous ball of potato filling, pinch the seam shut, and roll gently into an 8-inch disc."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Heat an iron tawa over medium-high heat. Cook paratha 1 minute until tiny bubbles appear, flip, spread 1 tsp ghee, and flip again."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Press edges gently with a spatula so the paratha puffs and turns deeply golden crisp on both sides. Serve piping hot topped with melting butter, chilled yogurt, and mango pickle."
+      }
+    ],
+    "thumbnailUrl": "recipe_punjabi_aloo_paratha",
+    "ownerUsername": "@priyacooks",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 420,
+      "carbsG": 58.5,
+      "proteinG": 8.6,
+      "fatG": 16.8,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-flaky-lachha-paratha",
+    "ownerId": "creator-aditya",
+    "title": "Flaky Lachha Paratha",
+    "description": "Multi-layered whole-wheat griddle flatbread pleated like an accordion with ghee and flour so every bite unravels into crisp, buttery golden spirals.",
+    "prepTime": "25 min",
+    "cookTime": "18 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "2 cups whole-wheat flour (atta)",
+          "0.5 cup all-purpose flour",
+          "0.75 tsp kosher salt",
+          "0.5 tsp sugar",
+          "4 tbsp desi ghee (for layering & cooking)",
+          "0.5 tsp carom seeds (ajwain, optional)",
+          "0.9 cup warm milk or water"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Knead whole-wheat flour, all-purpose flour, salt, sugar, ajwain, and 1 tbsp ghee with warm milk into a soft smooth dough. Rest 20 minutes."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Roll a dough ball very thin into a 10-inch circle. Brush generously with melted ghee and dust lightly with dry flour."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Fold the disc back and forth into tight accordion pleats like a paper fan, then coil the pleated strip into a tight pinwheel spiral, tucking the end underneath."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Let coiled dough rest 10 minutes, then gently roll into a 7-inch disc without crushing the layers."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Griddle on a hot tawa, brushing both sides with ghee until golden crisp and flaky. Gently crush the warm paratha slightly between your palms to separate the crisp rings and serve hot."
+      }
+    ],
+    "thumbnailUrl": "recipe_flaky_lachha_paratha",
+    "ownerUsername": "@Aditya.Gupta",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 370,
+      "carbsG": 52.0,
+      "proteinG": 8.4,
+      "fatG": 14.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-layered-malabar-parotta",
+    "ownerId": "creator-aisha",
+    "title": "Layered Malabar Parotta",
+    "description": "Feather-light, flaky South Indian street-style coiled flatbread stretched paper-thin and pan-griddled crisp, then gently clapped to reveal dozens of airy layers.",
+    "prepTime": "35 min",
+    "cookTime": "20 min",
+    "servings": 4,
+    "region": "South Indian",
+    "mealTypes": [
+      "lunch",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "2.5 cups all-purpose flour (maida)",
+          "1 tbsp granulated sugar",
+          "1 tsp kosher salt",
+          "2 tbsp warm milk",
+          "0.75 cup water",
+          "4 tbsp neutral oil or ghee (for resting & layering)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Whisk flour, sugar, and salt. Knead with warm milk, 1 tbsp oil, and water for 10 minutes until ultra-smooth and stretchy. Coat dough balls in 1 tbsp oil and rest covered for 1-2 hours."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Oil a clean work surface generously. Press and roll one ball as paper-thin and translucent as possible."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Brush lightly with oil, gather the thin sheet into loose pleated folds (or slice into thin strips and gather together), and wind into a tight coil."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Rest coils 15 minutes, then press gently with oiled palms into 6-inch discs (no rolling pin)."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Griddle on a medium-hot tawa with oil or ghee for 2 minutes per side until flaky and golden brown. While hot, clap the parotta briskly between both hands to fluff open the crispy tissue-thin layers."
+      }
+    ],
+    "thumbnailUrl": "recipe_layered_malabar_parotta",
+    "ownerUsername": "@aishaskitchen",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 385,
+      "carbsG": 54.0,
+      "proteinG": 7.8,
+      "fatG": 15.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-mumbai-vada-pav",
+    "ownerId": "creator-dev",
+    "title": "Mumbai Vada Pav",
+    "description": "Mumbai's beloved street burger: spiced mustard-curry leaf potato fritter dipped in crisp gram-flour batter, sandwiched inside pillowy ladi pav with fiery dry garlic-peanut chutney and fried green chili.",
+    "prepTime": "25 min",
+    "cookTime": "20 min",
+    "servings": 4,
+    "region": "West Indian",
+    "mealTypes": [
+      "snack",
+      "breakfast"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Spiced Batata Vada Filling",
+        "items": [
+          "4 medium potatoes (boiled, peeled & mashed)",
+          "1 tbsp oil",
+          "1 tsp black mustard seeds",
+          "10 fresh curry leaves",
+          "0.25 tsp asafoetida (hing)",
+          "1 tbsp crushed garlic, ginger & green chili paste",
+          "0.5 tsp turmeric powder",
+          "1 tsp kosher salt & 1 tbsp lemon juice",
+          "0.25 cup chopped cilantro"
+        ]
+      },
+      {
+        "groupName": "Crisp Besan Batter & Assembly",
+        "items": [
+          "1 cup chickpea flour (besan)",
+          "1 tbsp rice flour",
+          "0.25 tsp turmeric powder & 1 pinch baking soda",
+          "2 cups oil (for deep frying)",
+          "8 soft ladi pav buns",
+          "0.25 cup fiery dry garlic-peanut red chutney",
+          "0.25 cup mint-cilantro green chutney",
+          "4 salted fried green chilies"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Heat 1 tbsp oil in a pan, crackle mustard seeds, curry leaves, and hing, then sauté ginger-garlic-chili paste and turmeric for 1 minute. Pour over mashed potatoes along with salt, lemon juice, and cilantro; mix well and shape into 8 rounds."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Whisk besan, rice flour, turmeric, salt, baking soda, and 0.66 cup water into a thick, smooth coating batter."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Heat frying oil to 360°F (180°C). Dip each spiced potato ball into the batter and deep-fry 3-4 minutes until golden and crisp. Fry 4 slit whole green chilies for 20 seconds and dust with salt."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Slice ladi pav buns open without cutting all the way through. Spread green chutney on one side and sprinkle fiery dry garlic-peanut red chutney generously inside."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Tuck in a piping hot batata vada, flatten lightly, and serve immediately with a salted fried green chili."
+      }
+    ],
+    "thumbnailUrl": "recipe_mumbai_vada_pav",
+    "ownerUsername": "@deveats",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 430,
+      "carbsG": 62.0,
+      "proteinG": 11.2,
+      "fatG": 15.8,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-crisp-pani-puri",
+    "ownerId": "creator-sanjeev",
+    "title": "Crisp Pani Puri (Golgappa)",
+    "description": "Shatteringly crisp hollow semolina puris stuffed with spiced potato-chickpea filling and flooded with ice-cold, tangy mint-cilantro spiced water and sweet tamarind glaze.",
+    "prepTime": "30 min",
+    "cookTime": "10 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Chilled Mint-Coriander Pani",
+        "items": [
+          "1 cup packed fresh cilantro leaves",
+          "0.5 cup fresh mint leaves",
+          "2 green chilies & 1-inch fresh ginger",
+          "1 tbsp tamarind paste",
+          "1.5 tsp roasted cumin powder",
+          "1 tsp chaat masala",
+          "1 tsp Himalayan black salt (kala namak)",
+          "4 cups ice-cold water",
+          "0.25 cup crispy salted boondi"
+        ]
+      },
+      {
+        "groupName": "Puris & Potato Stuffing",
+        "items": [
+          "32 crisp hollow fried semolina puris (golgappas)",
+          "2 medium potatoes (boiled & diced small)",
+          "0.5 cup boiled black chickpeas or white chickpeas",
+          "0.25 cup finely chopped red onion",
+          "0.5 tsp Kashmiri chili powder & 0.5 tsp cumin powder",
+          "0.33 cup sweet date-tamarind chutney"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Blend cilantro, mint, green chilies, ginger, and tamarind paste with 0.5 cup cold water until completely smooth. Strain into a pitcher."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Whisk in 3.5 cups ice-cold water, roasted cumin powder, chaat masala, and black salt. Chill in the fridge and float crispy boondi on top right before serving."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Toss diced boiled potatoes, chickpeas, red onion, chili powder, cumin, and a pinch of salt together in a bowl."
+      },
+      {
+        "stepIndex": 4,
+        "text": "To assemble each bite, gently tap a crisp hollow hole into the top of a puri, spoon in potato-chickpea mixture, drizzle sweet tamarind chutney, dunk into the chilled spicy mint pani, and eat immediately in one crisp bite."
+      }
+    ],
+    "thumbnailUrl": "recipe_crisp_pani_puri",
+    "ownerUsername": "@Sanjeev.Kapoor",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 245,
+      "carbsG": 41.0,
+      "proteinG": 5.8,
+      "fatG": 6.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-banarasi-aloo-tikki-chaat",
+    "ownerId": "creator-priya",
+    "title": "Banarasi Aloo Tikki Chaat",
+    "description": "Crispy tawa-fried spiced potato patties smashed open and smothered in chilled sweetened yogurt, tamarind-date chutney, green mint chutney, crunchy sev, and jewel-like pomegranate.",
+    "prepTime": "25 min",
+    "cookTime": "20 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Crispy Potato Tikkis",
+        "items": [
+          "4 large russet potatoes (boiled, cooled & grated)",
+          "0.33 cup soaked & drained flattened rice (poha) or cornstarch",
+          "0.25 cup boiled green peas (lightly mashed)",
+          "1 tbsp finely chopped ginger & green chili",
+          "1 tsp roasted cumin powder",
+          "0.5 tsp red chili powder",
+          "1 tsp kosher salt",
+          "3 tbsp desi ghee (for shallow frying)"
+        ]
+      },
+      {
+        "groupName": "Chaat Assembly",
+        "items": [
+          "1 cup chilled plain yogurt (whisked with 1 tbsp powdered sugar)",
+          "0.5 cup sweet tamarind-date chutney",
+          "0.33 cup spicy mint-cilantro chutney",
+          "0.5 cup fine crunchy nylon sev",
+          "0.25 cup fresh pomegranate arils",
+          "1 tsp chaat masala & chopped cilantro"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Combine grated potatoes, drained poha (helps crisp up the crust), green peas, ginger, chili, cumin, red chili powder, and salt. Shape into 8 thick round patties."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat ghee on a wide flat tawa over medium heat. Shallow-fry patties slowly for 6-8 minutes per side until deeply golden brown and audibly crispy."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Place 2 hot crisp tikkis onto each shallow plate and press slightly to crack the crust open."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Spoon chilled sweetened yogurt generously over the tikkis, followed by ribbons of dark tamarind chutney and bright green mint chutney."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Dust with chaat masala, heap fine crunchy sev, scatter pomegranate jewels and cilantro, and serve immediately."
+      }
+    ],
+    "thumbnailUrl": "recipe_banarasi_aloo_tikki_chaat",
+    "ownerUsername": "@priyacooks",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 370,
+      "carbsG": 52.0,
+      "proteinG": 7.5,
+      "fatG": 14.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-crispy-palak-patta-chaat",
+    "ownerId": "creator-aditya",
+    "title": "Crispy Palak Patta Chaat",
+    "description": "Gourmet restaurant favorite of whole spinach leaves fried in delicate spiced chickpea batter until glass-crisp, drizzled with cold sweet yogurt, twin chutneys, and pomegranate.",
+    "prepTime": "15 min",
+    "cookTime": "15 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Crisp Spinach Fritters",
+        "items": [
+          "24 large fresh flat spinach leaves (washed & patted bone-dry)",
+          "1 cup chickpea flour (besan)",
+          "2 tbsp rice flour",
+          "0.5 tsp carom seeds (ajwain)",
+          "0.25 tsp turmeric powder",
+          "0.5 tsp Kashmiri red chili powder",
+          "0.75 tsp kosher salt",
+          "2 cups oil (for deep frying)"
+        ]
+      },
+      {
+        "groupName": "Chaat Drizzles",
+        "items": [
+          "1 cup chilled plain yogurt (whisked smooth with 1 tbsp sugar)",
+          "0.33 cup tamarind-date chutney",
+          "0.25 cup mint-cilantro green chutney",
+          "0.33 cup fine nylon sev & 0.25 cup pomegranate arils",
+          "1 tsp chaat masala & julienned ginger"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Whisk besan, rice flour, ajwain, turmeric, Kashmiri chili powder, and salt with 0.75 cup water into a smooth, thin pancake-like batter."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat oil in a wide wok to 360°F (180°C). Holding each dry spinach leaf by the stem, dip cleanly into the thin batter, let excess drip off, and fry 90 seconds per batch until blistered, golden, and shatteringly crisp. Drain on paper towels."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Arrange crispy fried spinach leaves overlapping on a chilled serving platter."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Drizzle cold sweet yogurt, tamarind chutney, and green mint chutney artfully across the leaves right before serving."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Finish with a sprinkle of chaat masala, crispy fine sev, ginger juliennes, and ruby pomegranate arils."
+      }
+    ],
+    "thumbnailUrl": "recipe_crispy_palak_patta_chaat",
+    "ownerUsername": "@Aditya.Gupta",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 310,
+      "carbsG": 32.0,
+      "proteinG": 9.6,
+      "fatG": 16.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-mumbai-bhel-puri",
+    "ownerId": "creator-aisha",
+    "title": "Mumbai Bhel Puri",
+    "description": "Irresistibly light, sweet-tart-crunchy beachside toss of crisp puffed rice, crushed papdi puris, diced raw mango, onions, tomatoes, peanuts, and dual chutneys.",
+    "prepTime": "15 min",
+    "cookTime": "5 min",
+    "servings": 4,
+    "region": "West Indian",
+    "mealTypes": [
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Crunchy Dry Base",
+        "items": [
+          "4 cups crisp puffed rice (murmura, dry-toasted 2 min)",
+          "1 cup fine crunchy nylon sev",
+          "12 crisp papdi (flat fried flour crisps, lightly crushed)",
+          "0.33 cup roasted spiced peanuts"
+        ]
+      },
+      {
+        "groupName": "Fresh Mix-Ins & Chutneys",
+        "items": [
+          "1 medium potato (boiled & finely diced)",
+          "1 medium red onion (finely diced)",
+          "1 firm tomato (seeded & finely diced)",
+          "0.25 cup finely diced tart green raw mango",
+          "0.33 cup fresh cilantro (finely chopped)",
+          "0.33 cup sweet tamarind-date chutney",
+          "3 tbsp spicy green mint-cilantro chutney",
+          "1 tsp chaat masala & 1 tbsp fresh lemon juice"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Dry-toast puffed rice in a wide skillet for 2 minutes until extra crisp, then cool completely."
+      },
+      {
+        "stepIndex": 2,
+        "text": "In a large mixing bowl, toss toasted puffed rice, boiled potato, diced red onion, tomato, raw mango, roasted peanuts, and crushed papdi."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Drizzle tamarind-date chutney, spicy green chutney, chaat masala, and lemon juice into the bowl."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Toss rapidly for 15 seconds until every piece of puffed rice is lightly coated and tangy."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Transfer immediately into serving cones or bowls, crown with fine nylon sev and chopped cilantro, and eat right away while crisp."
+      }
+    ],
+    "thumbnailUrl": "recipe_mumbai_bhel_puri",
+    "ownerUsername": "@aishaskitchen",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 240,
+      "carbsG": 39.5,
+      "proteinG": 5.6,
+      "fatG": 7.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-maharashtrian-kanda-poha",
+    "ownerId": "creator-dev",
+    "title": "Maharashtrian Kanda Poha",
+    "description": "Light, fluffy savory breakfast pilaf made from thick flattened rice tempered with sweet caramelized onions, crunchy peanuts, mustard seeds, turmeric, and fresh lemon.",
+    "prepTime": "10 min",
+    "cookTime": "12 min",
+    "servings": 4,
+    "region": "West Indian",
+    "mealTypes": [
+      "breakfast",
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "2 cups thick flattened rice (kanda poha)",
+          "2 tbsp neutral oil or ghee",
+          "0.33 cup raw skin-on peanuts",
+          "1 tsp black mustard seeds",
+          "0.5 tsp cumin seeds",
+          "12 fresh curry leaves",
+          "2 green chilies (finely chopped)",
+          "2 medium onions (thinly sliced)",
+          "0.5 tsp turmeric powder",
+          "1 tsp kosher salt",
+          "1 tsp granulated sugar",
+          "2 tbsp fresh lemon juice",
+          "0.25 cup chopped cilantro, freshly grated coconut & fine sev (for garnish)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Place thick poha in a colander, rinse thoroughly under cold running water for 10 seconds, then leave to drain and soften for 5 minutes (fluff gently with a fork—do not soak in standing water)."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Heat oil in a wide skillet. Fry raw peanuts until crisp and golden, then push aside or remove."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Crackle mustard seeds, cumin seeds, curry leaves, and chopped green chilies. Add thinly sliced onions and sauté 5 minutes until translucent and sweet."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Sprinkle turmeric powder and add the fluffy moist poha, salt, and sugar. Toss gently on low heat until golden-yellow and evenly heated."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Cover for 2 minutes to steam soft, turn off heat, and drizzle with fresh lemon juice. Garnish with fried peanuts, grated fresh coconut, cilantro, and crunchy sev."
+      }
+    ],
+    "thumbnailUrl": "recipe_maharashtrian_kanda_poha",
+    "ownerUsername": "@deveats",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 260,
+      "carbsG": 39.0,
+      "proteinG": 5.5,
+      "fatG": 9.2,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-punjabi-paneer-pakora",
+    "ownerId": "creator-sanjeev",
+    "title": "Punjabi Paneer Pakora",
+    "description": "Thick cottage cheese sandwiches stuffed with tangy green mint chutney and chaat masala, dipped in spiced carom-scented chickpea batter and fried golden crisp.",
+    "prepTime": "15 min",
+    "cookTime": "15 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Stuffed Paneer Sandwiches",
+        "items": [
+          "300g firm paneer (cut into 12 thick rectangles, each slit pocket-style)",
+          "3 tbsp thick green mint-cilantro chutney",
+          "1 tsp chaat masala"
+        ]
+      },
+      {
+        "groupName": "Spiced Besan Batter",
+        "items": [
+          "1.25 cups chickpea flour (besan)",
+          "2 tbsp rice flour",
+          "0.5 tsp carom seeds (ajwain)",
+          "0.5 tsp Kashmiri red chili powder",
+          "0.25 tsp turmeric powder",
+          "1 pinch baking soda",
+          "0.75 tsp kosher salt",
+          "2 cups oil (for deep frying)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Carefully slice a horizontal pocket into each thick paneer rectangle without cutting completely through. Spread a thin layer of green mint chutney inside each pocket and dust with chaat masala."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Whisk besan, rice flour, ajwain, Kashmiri chili powder, turmeric, baking soda, and salt with 0.75 cup water into a smooth, thick ribbon batter."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Heat frying oil to 350°F (175°C). Coat each stuffed paneer sandwich evenly in batter and slide gently into hot oil."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Fry 3-4 minutes, turning once, until puffed and deeply golden brown."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Drain on paper towels, slice diagonally into crisp triangles to reveal the emerald chutney stripe inside, sprinkle with extra chaat masala, and serve hot with chai and chutney."
+      }
+    ],
+    "thumbnailUrl": "recipe_punjabi_paneer_pakora",
+    "ownerUsername": "@Sanjeev.Kapoor",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 395,
+      "carbsG": 23.0,
+      "proteinG": 19.5,
+      "fatG": 25.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-crispy-sabudana-vada",
+    "ownerId": "creator-priya",
+    "title": "Crispy Sabudana Vada",
+    "description": "Addictively crunchy Maharashtrian tapioca pearl patties bound with creamy potato, coarsely crushed roasted peanuts, green chilies, and cumin, served with cool peanut yogurt.",
+    "prepTime": "25 min",
+    "cookTime": "15 min",
+    "servings": 4,
+    "region": "West Indian",
+    "mealTypes": [
+      "snack",
+      "breakfast"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "1 cup medium tapioca pearls (sabudana)",
+          "0.75 cup water (for soaking)",
+          "2 medium potatoes (boiled, peeled & mashed)",
+          "0.5 cup roasted skinless peanuts (coarsely crushed)",
+          "2 green chilies (finely minced)",
+          "1 tsp cumin seeds",
+          "1 tsp grated fresh ginger",
+          "1 tbsp fresh lemon juice",
+          "1 tsp kosher salt",
+          "0.25 cup chopped fresh cilantro",
+          "2 cups oil (for deep frying)",
+          "0.5 cup chilled sweetened yogurt (for dipping)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Rinse sabudana twice until water is clear. Soak in 0.75 cup water (just barely submerged) for 4-5 hours until pearls are completely soft when pinched yet discrete and dry—not mushy."
+      },
+      {
+        "stepIndex": 2,
+        "text": "In a large bowl, gently mix soaked sabudana pearls with mashed potatoes, coarsely crushed roasted peanuts, green chilies, cumin seeds, ginger, lemon juice, salt, and cilantro."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Wet your palms slightly and press portions into neat flat 2.5-inch round patties with sealed smooth edges so they don't crack while frying."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Heat oil to 350°F (175°C) and fry patties in batches for 4-5 minutes until puffed, glassy-crisp, and golden brown."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Drain on paper towels and serve piping hot alongside chilled sweetened yogurt or green chutney."
+      }
+    ],
+    "thumbnailUrl": "recipe_crispy_sabudana_vada",
+    "ownerUsername": "@priyacooks",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 380,
+      "carbsG": 49.0,
+      "proteinG": 7.4,
+      "fatG": 17.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-saffron-pistachio-rasmalai",
+    "ownerId": "creator-aditya",
+    "title": "Saffron Pistachio Rasmalai",
+    "description": "Feather-light Bengali cottage cheese patties poached in light syrup and steeped in chilled, cardamom-saffron sweetened rabri milk crowned with pistachios and rose petals.",
+    "prepTime": "35 min",
+    "cookTime": "35 min",
+    "servings": 6,
+    "region": "East Indian",
+    "mealTypes": [
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Soft Chhena Discs",
+        "items": [
+          "4 cups whole milk (to curdle into fresh chhena)",
+          "2 tbsp lemon juice mixed with 2 tbsp water",
+          "1 tsp cornstarch",
+          "1 cup granulated sugar (for poaching syrup)",
+          "4 cups water (for poaching syrup)"
+        ]
+      },
+      {
+        "groupName": "Chilled Saffron Rabri Milk",
+        "items": [
+          "3 cups whole milk",
+          "0.33 cup granulated sugar",
+          "1 generous pinch saffron strands",
+          "0.5 tsp freshly crushed green cardamom seeds",
+          "2 tbsp slivered pistachios & dried edible rose petals"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Bring 4 cups milk to a boil, remove from heat, and slowly stir in diluted lemon juice until curds separate from clear green whey. Strain through cheesecloth, rinse briefly, and hang 30 minutes to drain excess moisture."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Knead drained chhena with the heel of your palm along with cornstarch for 6-8 minutes until silky smooth and non-greasy. Roll into 12 smooth flattened discs."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Boil 1 cup sugar and 4 cups water in a wide deep pot. Gently drop in chhena discs, cover tightly, and boil on high heat for 12-14 minutes until puffed double in size. Cool slightly and gently squeeze out excess clear syrup."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Meanwhile, simmer 3 cups whole milk down by a third (15 minutes) with saffron, cardamom, and 0.33 cup sugar into golden thickened milk."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Submerge squeezed chhena discs into the warm saffron milk, chill thoroughly for at least 4 hours so they plump up, and garnish with slivered pistachios and rose petals."
+      }
+    ],
+    "thumbnailUrl": "recipe_saffron_pistachio_rasmalai",
+    "ownerUsername": "@Aditya.Gupta",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 290,
+      "carbsG": 38.0,
+      "proteinG": 9.8,
+      "fatG": 11.2,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-warm-gajar-ka-halwa",
+    "ownerId": "creator-aisha",
+    "title": "Warm Gajar Ka Halwa",
+    "description": "Traditional winter carrot pudding slow-braised in full-fat milk, rich desi ghee, aromatic cardamom, and crumbled khoya, finished with roasted cashews and almonds.",
+    "prepTime": "20 min",
+    "cookTime": "45 min",
+    "servings": 6,
+    "region": "North Indian",
+    "mealTypes": [
+      "snack",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "1 kg sweet red or orange carrots (peeled & finely grated)",
+          "3 cups whole milk",
+          "3 tbsp desi ghee",
+          "0.5 cup granulated sugar (adjust to taste)",
+          "0.5 cup crumbled mawa (khoya)",
+          "0.75 tsp freshly ground green cardamom powder",
+          "2 tbsp roasted cashew halves",
+          "2 tbsp slivered blanched almonds",
+          "1 tbsp golden raisins"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Heat 2 tbsp desi ghee in a wide heavy kadai over medium heat. Add grated carrots and sauté 6-7 minutes until bright orange and softened."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Pour in whole milk and bring to a gentle simmer. Cook uncovered for 25-30 minutes, stirring periodically, until almost all the milk reduces and thickens into the carrots."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Stir in granulated sugar (which will melt and loosen the mixture) and cook another 8 minutes until glossy and thick."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Fold in crumbled khoya, remaining 1 tbsp ghee, and cardamom powder. Fry cashews, almonds, and raisins briefly in a spoon of ghee until golden."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Transfer piping hot halwa into bowls, garnish generously with golden roasted nuts and raisins, and serve warm."
+      }
+    ],
+    "thumbnailUrl": "recipe_warm_gajar_ka_halwa",
+    "ownerUsername": "@aishaskitchen",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 340,
+      "carbsG": 41.0,
+      "proteinG": 7.8,
+      "fatG": 16.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-crispy-saffron-jalebi",
+    "ownerId": "creator-dev",
+    "title": "Crispy Saffron Jalebi",
+    "description": "Shatteringly crisp golden fermented coils piped into hot ghee and immediately dunked in warm saffron, cardamom, and rose-infused sugar syrup.",
+    "prepTime": "20 min",
+    "cookTime": "25 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "breakfast",
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Crisp Jalebi Batter",
+        "items": [
+          "1 cup all-purpose flour",
+          "2 tbsp cornstarch (for long-lasting crunch)",
+          "0.25 cup sour yogurt",
+          "0.66 cup warm water",
+          "1 pinch turmeric or saffron food color",
+          "0.5 tsp baking powder",
+          "2 cups desi ghee or neutral oil (for shallow frying)"
+        ]
+      },
+      {
+        "groupName": "Warm Saffron-Cardamom Syrup",
+        "items": [
+          "1.25 cups granulated sugar",
+          "0.66 cup water",
+          "1 generous pinch saffron strands",
+          "0.5 tsp green cardamom powder",
+          "1 tsp fresh lemon juice (prevents crystallization)",
+          "1 tsp rose water & 2 tbsp chopped pistachios"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Whisk flour, cornstarch, yogurt, and warm water into a smooth, thick batter. Cover and ferment in a warm spot for 8-12 hours (or stir in baking powder right before frying for an instant crisp version)."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Boil sugar, 0.66 cup water, saffron, cardamom, and lemon juice for 5-6 minutes until reaching one-string sticky consistency. Stir in rose water and keep warm."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Pour batter into a squeeze bottle with a narrow nozzle."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Heat 1 inch of ghee in a wide flat frying pan over medium heat. Pipe continuous concentric spirals into the hot ghee and fry 2-3 minutes until crisp and deep golden."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Immediately transfer hot crisp jalebis straight into the warm saffron syrup for 25-30 seconds per side so they absorb syrup while staying crunchy."
+      },
+      {
+        "stepIndex": 6,
+        "text": "Lift out onto a plate, scatter chopped pistachios, and serve hot (amazing with chilled rabri)."
+      }
+    ],
+    "thumbnailUrl": "recipe_crispy_saffron_jalebi",
+    "ownerUsername": "@deveats",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 420,
+      "carbsG": 74.0,
+      "proteinG": 4.2,
+      "fatG": 12.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-traditional-pistachio-kulfi",
+    "ownerId": "creator-sanjeev",
+    "title": "Traditional Pistachio Kulfi",
+    "description": "Dense, creamy traditional Indian no-churn frozen dessert made by slow-reducing milk with saffron, roasted pistachios, cardamom, and sweetened condensed milk.",
+    "prepTime": "15 min",
+    "cookTime": "35 min",
+    "servings": 6,
+    "region": "North Indian",
+    "mealTypes": [
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "4 cups whole milk",
+          "0.5 cup sweetened condensed milk",
+          "0.25 cup heavy cream",
+          "3 tbsp granulated sugar",
+          "1 generous pinch saffron strands (steeped in 2 tbsp warm milk)",
+          "0.75 tsp freshly crushed green cardamom seeds",
+          "0.33 cup finely chopped pistachios (plus extra for rolling)",
+          "2 tbsp slivered almonds",
+          "1 tbsp dried rose petals"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Pour whole milk into a wide heavy-bottomed pan and simmer on medium-low heat for 30 minutes, stirring frequently and scraping milk solids ('malai') from the sides back into the milk until reduced by half."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Whisk in sweetened condensed milk, heavy cream, sugar, and saffron milk; simmer 5 more minutes until rich and velvety."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Remove from heat and fold in crushed cardamom, chopped pistachios, and slivered almonds. Cool completely to room temperature."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Pour into conical kulfi molds or popsicle molds, insert wooden sticks, cover tightly with foil, and freeze for at least 8 hours until solid."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Dip molds briefly in warm water to unmold, roll edges in chopped pistachios and rose petals, and serve immediately."
+      }
+    ],
+    "thumbnailUrl": "recipe_traditional_pistachio_kulfi",
+    "ownerUsername": "@Sanjeev.Kapoor",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 265,
+      "carbsG": 24.5,
+      "proteinG": 8.0,
+      "fatG": 15.2,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-festive-besan-ladoo",
+    "ownerId": "creator-priya",
+    "title": "Festive Besan Ladoo",
+    "description": "Classic Diwali melt-in-your-mouth golden chickpea-flour fudge spheres slow-roasted in pure desi ghee until nutty, folded with powdered sugar, cardamom, and crisp melon seeds.",
+    "prepTime": "10 min",
+    "cookTime": "25 min",
+    "servings": 12,
+    "region": "North Indian",
+    "mealTypes": [
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "2 cups coarse chickpea flour (besan)",
+          "0.5 cup pure desi ghee",
+          "0.75 cup powdered sugar (boora / tagar)",
+          "0.75 tsp freshly ground green cardamom",
+          "2 tbsp toasted melon seeds (magaj)",
+          "2 tbsp finely chopped toasted almonds & pistachios"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Melt desi ghee in a heavy-bottomed kadai over very low heat. Add sifted besan and stir continuously."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Roast patiently on low heat for 18-22 minutes, pressing lumps flat, until the besan turns deep golden, fills the kitchen with a toasted nutty aroma, and releases ghee to become glossy and soft."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Sprinkle 1 tbsp water onto the hot mixture to create a delicate grainy texture ('dana') and stir 1 minute until absorbed. Transfer immediately to a wide bowl to cool until just warm to touch."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Fold in powdered sugar, ground cardamom, toasted melon seeds, and chopped nuts thoroughly (adding sugar while too hot will melt it)."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Roll firmly between your palms into 12 smooth round golden ladoos, press a pistachio sliver on top of each, and store airtight."
+      }
+    ],
+    "thumbnailUrl": "recipe_festive_besan_ladoo",
+    "ownerUsername": "@priyacooks",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 195,
+      "carbsG": 22.0,
+      "proteinG": 4.2,
+      "fatG": 10.2,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-royal-shahi-tukda",
+    "ownerId": "creator-aditya",
+    "title": "Royal Shahi Tukda",
+    "description": "Opulent Mughlai bread pudding featuring crisp ghee-fried brioche triangles soaked in warm saffron-rose sugar syrup, blanketed in thick thickened rabri cream and pistachios.",
+    "prepTime": "15 min",
+    "cookTime": "35 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "snack",
+      "dinner"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Thick Saffron Rabri",
+        "items": [
+          "3 cups whole milk",
+          "2 tbsp granulated sugar",
+          "0.5 tsp cardamom powder",
+          "1 generous pinch saffron strands"
+        ]
+      },
+      {
+        "groupName": "Crisp Syrup-Soaked Toast",
+        "items": [
+          "4 slices thick white brioche or milk bread (crusts trimmed, cut into triangles)",
+          "0.33 cup desi ghee (for frying toast)",
+          "0.5 cup granulated sugar & 0.5 cup water (for syrup)",
+          "1 tsp rose water",
+          "2 tbsp slivered pistachios, almonds & dried rose petals"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Simmer 3 cups whole milk in a wide pan for 25-30 minutes until reduced to 1 cup thick creamy rabri. Stir in 2 tbsp sugar, cardamom, and half the saffron; chill or keep warm."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Boil 0.5 cup sugar, 0.5 cup water, and remaining saffron for 5 minutes into a thin glossy syrup; remove from heat and stir in rose water."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Heat ghee in a skillet and shallow-fry trimmed bread triangles until deeply golden and crisp like croutons on both sides. Drain on paper towels."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Dip each crisp hot bread triangle into the warm saffron-rose syrup for just 5 seconds per side so the outside stays crisp while the center softens."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Arrange syrup-kissed triangles overlapping on a serving platter, spoon thick saffron rabri lavishly across the top, and scatter slivered pistachios, almonds, and rose petals."
+      }
+    ],
+    "thumbnailUrl": "recipe_royal_shahi_tukda",
+    "ownerUsername": "@Aditya.Gupta",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 520,
+      "carbsG": 58.0,
+      "proteinG": 10.5,
+      "fatG": 27.5,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-punjabi-mango-lassi",
+    "ownerId": "creator-aisha",
+    "title": "Punjabi Mango Lassi",
+    "description": "Velvety, sunlit-gold chilled Indian smoothie blending ripe Alphonso mango pulp with creamy yogurt, cardamom, honey, and saffron strands.",
+    "prepTime": "10 min",
+    "cookTime": "0 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "breakfast",
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "2 cups ripe Alphonso or Ataulfo mango chunks (fresh or frozen)",
+          "1.5 cups plain full-fat yogurt (chilled)",
+          "0.5 cup chilled whole milk",
+          "2 tbsp honey or granulated sugar (adjust to mango sweetness)",
+          "0.5 tsp freshly ground green cardamom",
+          "0.5 cup ice cubes",
+          "1 pinch saffron strands (steeped in 1 tbsp warm milk)",
+          "1 tbsp finely chopped pistachios (for garnish)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Combine ripe mango chunks, chilled yogurt, cold milk, honey, cardamom, and ice cubes in a high-speed blender."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Blend on high for 45-60 seconds until completely thick, velvety smooth, and frothy."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Pour into tall chilled glasses or traditional terracotta kulhads."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Swirl saffron milk over the frothy top and garnish with bright green chopped pistachios. Serve immediately with wide straws."
+      }
+    ],
+    "thumbnailUrl": "recipe_punjabi_mango_lassi",
+    "ownerUsername": "@aishaskitchen",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 195,
+      "carbsG": 31.0,
+      "proteinG": 5.2,
+      "fatG": 5.8,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  },
+  {
+    "id": "recipe-spiced-masala-chai",
+    "ownerId": "creator-dev",
+    "title": "Spiced Masala Chai",
+    "description": "Authentic Indian stovetop brewed black tea simmered with freshly pounded fresh ginger, crushed green cardamom pods, cloves, cinnamon, and whole milk until rich and caramel-colored.",
+    "prepTime": "5 min",
+    "cookTime": "10 min",
+    "servings": 4,
+    "region": "North Indian",
+    "mealTypes": [
+      "breakfast",
+      "snack"
+    ],
+    "ingredients": [
+      {
+        "groupName": "Main Ingredients",
+        "items": [
+          "2 cups water",
+          "2 cups whole milk",
+          "3 tbsp loose Assam CTC black tea leaves",
+          "1.5-inch piece fresh ginger (coarsely crushed)",
+          "5 green cardamom pods (coarsely crushed)",
+          "3 whole cloves",
+          "1-inch cinnamon stick",
+          "0.25 tsp black peppercorns",
+          "3 tbsp granulated sugar or jaggery (to taste)"
+        ]
+      }
+    ],
+    "directions": [
+      {
+        "stepIndex": 1,
+        "text": "Coarsely pound fresh ginger, green cardamom pods, cloves, cinnamon, and black peppercorns together in a mortar and pestle to crack open their essential oils."
+      },
+      {
+        "stepIndex": 2,
+        "text": "Bring 2 cups water and the crushed spices to a rolling boil in a saucepan; simmer 2 minutes until the water turns golden and deeply fragrant."
+      },
+      {
+        "stepIndex": 3,
+        "text": "Add Assam CTC black tea leaves and sugar. Boil 2 minutes until dark amber."
+      },
+      {
+        "stepIndex": 4,
+        "text": "Pour in whole milk and bring to a frothy rise twice, reducing heat briefly between rises while aerating with a ladle for cafe-style body."
+      },
+      {
+        "stepIndex": 5,
+        "text": "Simmer 2 more minutes until rich caramel-tan, then strain through a fine mesh sieve into warm earthenware kulhads or glass cutting-chai cups."
+      }
+    ],
+    "thumbnailUrl": "recipe_spiced_masala_chai",
+    "ownerUsername": "@deveats",
+    "sourceLanguage": "en",
+    "nutrition": {
+      "calories": 115,
+      "carbsG": 16.0,
+      "proteinG": 4.0,
+      "fatG": 4.0,
+      "estimated": true
+    },
+    "visibility": "everyone"
+  }
+]

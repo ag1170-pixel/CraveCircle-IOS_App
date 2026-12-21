@@ -1373,6 +1373,14 @@ final class MealCourseThaliTests: XCTestCase {
         return r
     }
 
+    func testDrinksAndBreadsAreNotACourse() {
+        for title in ["Spiced Masala Chai", "Punjabi Mango Lassi", "Roasted Garlic Butter Naan"] {
+            XCTAssertNil(MealCourse.classify(title: title, description: "Creamy masala curry side"), title)
+        }
+        XCTAssertEqual(MealCourse.classify(title: "Punjabi Rajma Masala", description: nil), .main)
+        XCTAssertEqual(MealCourse.classify(title: "Banarasi Aloo Tikki Chaat", description: nil), .starter)
+    }
+
     func testClassifiesStarterMainAndDessert() {
         XCTAssertEqual(MealCourse.classify(recipe("1", "Crispy Delhi Street Samosa Chaat")), .starter)
         XCTAssertEqual(MealCourse.classify(recipe("2", "Royal Chicken Tikka Masala")), .main)
@@ -2957,5 +2965,36 @@ final class ReelCaptionTests: XCTestCase {
         XCTAssertTrue(ReelCaption.isEnough(r))
         XCTAssertGreaterThanOrEqual(r.directions.count, 2)
         XCTAssertGreaterThanOrEqual(r.ingredients.flatMap(\.items).count, 2)
+    }
+}
+
+/// "briyani" said "We don't have it yet" above our own Dum Biryani (2026-12-21).
+final class DishSpellingTests: XCTestCase {
+    private func found(_ query: String) -> (guess: Bool, titles: [String]) {
+        let r = RecipeSearch.search(Recipe.placeholderRecipes, query: query, filters: RecipeFilters())
+        return (r.isGuess, r.recipes.map(\.title))
+    }
+
+    func testEverySpellingOfADishWeHaveFindsItFirst() {
+        for (query, dish) in [("biryani", "Biryani"), ("briyani", "Biryani"), ("biriyani", "Biryani"), ("biriani", "Biryani"), ("Biryanni", "Biryani"),
+                              ("panner", "Paneer"), ("panir", "Paneer"), ("samossa", "Samosa"), ("gulab jamoon", "Gulab Jamun"),
+                              ("massala dosa", "Dosa"), ("tikka masla", "Masala"), ("chiken", "Chicken"), ("lasagne", "Lasagna"),
+                              ("brownees", "Brownies"), ("pan cake", "Pancake"), ("quesadila", "Quesadilla")] {
+            let r = found(query)
+            XCTAssertFalse(r.guess, "\(query): said we don't have it")
+            XCTAssertTrue(r.titles.first?.contains(dish) ?? false, "\(query) -> \(r.titles.prefix(3))")
+        }
+    }
+
+    func testADishWeDoNotHaveIsStillSaidPlainly() {
+        for query in ["sushi", "croissant", "haleem", "momos", "pavlova", "zzzz"] {
+            XCTAssertTrue(found(query).guess, "\(query) -> \(found(query).titles.prefix(3))")
+        }
+    }
+
+    func testDifferentFoodsAreNotMixedUp() {
+        for (a, b) in [("dal", "dahi"), ("roti", "rice"), ("chicken", "chickpea"), ("cake", "bake"), ("korma", "kofta"), ("pasta", "pizza"), ("idli", "imli")] {
+            XCTAssertFalse(DishSpelling.same(a, b), "\(a) / \(b)")
+        }
     }
 }

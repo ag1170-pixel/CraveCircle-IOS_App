@@ -5,7 +5,7 @@
 //  Created by CraveCircle team.
 //
 //  Home search: "Find “jalebi” on the web". A prominent Apple-style capsule when we don't have
-//  the dish, and a crisp grouped pill under real results ("Not here? Find it on the web").
+//  the dish, and a quieter pill above our own recipes when we do: the web is always an option.
 //  Opens WebImportScreen with the search already done.
 //
 
@@ -77,12 +77,11 @@ struct WebSearchPrompt: View {
             Image(systemName: "safari")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(AppTheme.brand)
-            Text("Not here?")
-                .foregroundStyle(AppTheme.textSecondary)
             Text("Find “\(dish)” on the web")
                 .foregroundStyle(AppTheme.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+            Spacer(minLength: 4)
             Image(systemName: "chevron.right")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(AppTheme.textTertiary)

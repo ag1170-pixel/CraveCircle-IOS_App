@@ -787,12 +787,13 @@ struct HomeScreen: View {
                         .font(AppFont.display(20, weight: .bold))
                         .foregroundStyle(AppTheme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if result.isGuess {
-                        Text("Pick a recipe from the web and save it here, or try these close ones.")
+                    if RecipeWebSearch.dish(query) != nil {
+                        Text(result.isGuess ? "Pick a recipe from the web and save it here, or try these close ones."
+                                            : "Try these, or pick a recipe from the web and save it here.")
                             .font(AppFont.body(13))
                             .foregroundStyle(AppTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        webSearchPrompt(.button).padding(.top, AppSpacing.sm)
+                        webSearchPrompt(result.isGuess ? .button : .link).padding(.top, AppSpacing.sm)
                     }
                 }
                 .padding(.horizontal, AppSpacing.md)
@@ -805,7 +806,6 @@ struct HomeScreen: View {
                     }
                 }
                 .padding(.horizontal, AppSpacing.md)
-                if !result.isGuess { webSearchPrompt(.link) }
             }
         }
     }
