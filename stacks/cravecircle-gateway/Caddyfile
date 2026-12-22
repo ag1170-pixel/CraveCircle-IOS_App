@@ -39,7 +39,18 @@
             respond 404
         }
     }
+    # Blinkit demo bridge (fill cart only, own stack ~/stacks/cravecircle-blinkit).
+    # Only the demo routes; each needs X-Bridge-Key except /health. No checkout/UPI route exists.
+    handle_path /blinkit/* {
+        @app path /health /status /login /otp /disconnect /cart/fill /cart/fill/status /cart/peek
+        handle @app {
+            reverse_proxy cravecircle-blinkit:8788
+        }
+        handle {
+            respond 404
+        }
+    }
     handle {
-        reverse_proxy cravecircle-whisper:8000
+        respond 404
     }
 }
