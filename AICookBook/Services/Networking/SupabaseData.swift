@@ -65,7 +65,15 @@ struct SupabaseData {
 
     func renewSession() async -> Bool {
         let auth = SupabaseAuthClient(config: config, tokenStore: tokenStore)
-        return await SessionRefresher.shared.renew { await auth.refreshSessionIfPossible() }
+        let renewed = await SessionRefresher.shared.renew { await auth.refreshSessionIfPossible() }
+        if renewed { await LiveSync.shared.passRenewed() }   // the live connection gets the new pass too
+        return renewed
+    }
+
+    /// A current database pass for the live connection (renewed first when it's about to run out).
+    func currentPass() async -> String? {
+        if SessionClock.needsRenewal(tokenStore.readAccessToken()) { _ = await renewSession() }
+        return tokenStore.readAccessToken()
     }
 
     private func stampToken(_ req: inout URLRequest) {

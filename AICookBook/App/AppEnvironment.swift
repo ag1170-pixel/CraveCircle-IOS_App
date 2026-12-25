@@ -548,6 +548,7 @@ final class AppEnvironment {
             await refreshRecipes()
             await fetchSuggestedFeed(force: true)
             await hydrateLikesAndSavesFromServer()
+            startLiveSync()
             await hydrateMealPlanFromServer()
             await uploadDeviceTokenIfPossible()
             syncSharedUserId()
@@ -708,6 +709,7 @@ final class AppEnvironment {
         }
         await refreshRecipes()
         await hydrateLikesAndSavesFromServer()
+        startLiveSync()
         await hydrateMealPlanFromServer()
         await uploadDeviceTokenIfPossible()   // token may have arrived before login
         syncSharedUserId()
@@ -716,6 +718,18 @@ final class AppEnvironment {
     /// Pull the signed-in user's likes + saves from the server: the server decides, except for a
     /// tap still on its way (ToggleSetMerge). Runs at sign-in, on pull to refresh and whenever
     /// the app comes back, so a like or unlike made on another device shows here.
+    /// Instant updates of this account's likes and saves from its other devices (LiveSync.swift).
+    func startLiveSync() {
+        guard hasRealSession, let uid = supabase.currentUserId(), !uid.isEmpty else { return }
+        let db = supabase
+        Task {
+            await LiveSync.shared.start(
+                userId: uid, supabaseURL: config.supabaseURL, anonKey: config.supabaseAnonKey,
+                token: { await db.currentPass() },
+                onChange: { [weak self] in await self?.hydrateLikesAndSavesFromServer() })
+        }
+    }
+
     func hydrateLikesAndSavesFromServer() async {
         guard hasRealSession else { return }
         guard let (serverLikes, serverSaves) = await supabase.fetchMyLikesAndSaves() else { return }
@@ -896,6 +910,7 @@ final class AppEnvironment {
     }
 
     func signOut() {
+        Task { await LiveSync.shared.stop() }
         hydrated = false          // don't let clearing state overwrite the previous user's files
         importTask?.cancel()
         tokenStore.clearSession()
