@@ -337,6 +337,15 @@ struct AccountSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        // A guest has no account to manage or delete (owner call 2026-12-25), however they got here.
+        if environment.isGuest {
+            GuestNoAccountView()
+        } else {
+            accountPage
+        }
+    }
+
+    private var accountPage: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: AppSpacing.lg) {
@@ -730,6 +739,44 @@ struct IdentifiableURL: Identifiable {
 }
 
 
+// MARK: - Guest: no account
+
+/// What a guest sees anywhere an account page would be: no delete, no account details, only a
+/// way in. Signing out of the guest session opens sign-in (their guest recipes stay on the phone).
+struct GuestNoAccountView: View {
+    @Environment(AppEnvironment.self) private var environment
+
+    var body: some View {
+        VStack(spacing: AppSpacing.md) {
+            Image(systemName: "person.crop.circle.badge.plus")
+                .font(.system(size: 52))
+                .foregroundStyle(AppTheme.accent)
+            Text("You're using CraveCircle as a guest")
+                .font(AppFont.display(20, weight: .bold))
+                .foregroundStyle(AppTheme.textPrimary)
+                .multilineTextAlignment(.center)
+            Text("Sign in or create an account to keep your recipes, likes and saves.")
+                .font(AppFont.body(15))
+                .foregroundStyle(AppTheme.textSecondary)
+                .multilineTextAlignment(.center)
+            Button {
+                Haptics.tap(); environment.signOut()
+            } label: {
+                Text("Sign in or create account")
+                    .font(AppFont.body(16, weight: .bold))
+                    .foregroundStyle(AppTheme.onBrand)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(AppTheme.brand, in: Capsule())
+            }
+            .buttonStyle(PressableStyle())
+        }
+        .padding(AppSpacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppScreenBackground())
+    }
+}
+
 // MARK: - Delete Account Flow
 
 // MARK: - SwiftUI View Component
@@ -741,6 +788,14 @@ struct DeleteAccountScreen: View {
     @State private var isDeleting = false
 
     var body: some View {
+        if environment.isGuest {
+            GuestNoAccountView()
+        } else {
+            deletePage
+        }
+    }
+
+    private var deletePage: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             if step == 0 {
                 Text("Delete Account")

@@ -4,9 +4,9 @@
 //   Aditya's personal team: AGCD6X7P8Z   ·   Gowtham's team: 4NTTDLCVY9
 //   Shreyasi's personal team: CY292DRS53 (CRAVE_BUNDLE_ID = com.shreyasi.cravecircle)
 //
-// CRAVE_BUNDLE_ID: only needed on a FREE personal team, which can't register
-//   com.anassyed.cravecircle. Use a unique id you own, e.g. com.<you>.cravecircle.
-//   (A paid team that owns com.anassyed.* can omit this and use the default.)
+// CRAVE_BUNDLE_ID: the default (Config/Signing.xcconfig) is the owner's, com.srmist.CraveCircle.
+//   Everyone else sets a unique id they own, e.g. com.<you>.cravecircle (Anas:
+//   com.anassyed.cravecircle). The App Group follows it: group.<your bundle id>.
 //   A free team also can't use App Groups: remove the App Groups capability on the
 //   AICookBook and ShareExtension targets on your Mac only (don't commit that change).
 //   Share Extension falls back to opening the app via cravecircle://import?url=... automatically.

@@ -2010,7 +2010,10 @@ final class AppEnvironment {
 
 
     // Shared with the Share Extension (same literal strings live in ShareViewController).
-    static let appGroupID = "group.com.anassyed.AICookBook"
+    /// From Info.plist (CRAVE_APP_GROUP in Config/Signing.xcconfig = "group." + this build's bundle
+    /// id), so the app and its Share extension always agree and no teammate's id is in the code.
+    static let appGroupID = (Bundle.main.object(forInfoDictionaryKey: "AppGroupID") as? String)
+        .flatMap { $0.hasPrefix("group.") && !$0.contains("$(") ? $0 : nil } ?? "group.com.srmist.CraveCircle"
     static let pendingImportKey = "pending_import_url"
     /// R5: URL a guest tried to share while the sign-in wall was up. Lives in standard
     /// UserDefaults (not the App Group) because it's a per-install value, not shared with the

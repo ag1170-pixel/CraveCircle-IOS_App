@@ -107,6 +107,9 @@ fi
 #     a standard alert (ImportOutcome). No custom import banner.
 # G28 Long-press menus offer only what a tap can't (owner call 2026-12-25): "View Recipe",
 #     "View Details" and "Open …" repeated the tap.
+# G29 Nothing builds as a teammate's app (owner call 2026-12-25): a build without Local.xcconfig
+#     came out as com.anassyed.cravecircle with Anas's App Group. The default id is the owner's;
+#     the App Group and link names follow CRAVE_BUNDLE_ID. No com.anassyed in app config or code.
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -275,6 +278,10 @@ if [ -z "$out" ]; then pass; else fail 'Tell import results with ImportOutcome (
 rule G28 "long-press menus don't repeat the tap"
 out=$(swift_grep 'Label\("(View Recipe|View Details|Open \\\()')
 if [ -z "$out" ]; then pass; else fail 'A tap already opens it: leave Open/View out of the menu.' "$out"; fi
+
+rule G29 "no teammate's app id in the app's config or code"
+out=$(git grep -n "com\.anassyed" -- 'AICookBook/*' 'ShareExtension/*' 'CookingWidget/*' 'Config/*' ':!Config/Local.xcconfig.example' 2>/dev/null)
+if [ -z "$out" ]; then pass; else fail 'Use $(CRAVE_BUNDLE_ID) / $(CRAVE_APP_GROUP) (Config/Signing.xcconfig); teammates set theirs in Local.xcconfig.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then

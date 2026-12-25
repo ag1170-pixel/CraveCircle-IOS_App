@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>AppGroupID</key>
+	<string>$(CRAVE_APP_GROUP)</string>
 	<key>CFBundleDisplayName</key>
 	<string>CraveCircle</string>
 	<key>CFBundleURLTypes</key>
@@ -10,7 +12,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.anassyed.cravecircle</string>
+			<string>$(CRAVE_BUNDLE_ID)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>cravecircle</string>
@@ -20,7 +22,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.anassyed.cravecircle.google</string>
+			<string>$(CRAVE_BUNDLE_ID).google</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>com.googleusercontent.apps.752209970913-4lptajjg9djnasfhs5qhjg060bhe4s9l</string>

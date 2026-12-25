@@ -40,7 +40,8 @@ private final class SharedPayload {
 final class ShareViewController: UIViewController {
 
     // Must match AppEnvironment.appGroupID / pendingImportKey in the main app.
-    private let appGroupID = "group.com.anassyed.AICookBook"
+    private let appGroupID = (Bundle.main.object(forInfoDictionaryKey: "AppGroupID") as? String)
+        .flatMap { $0.hasPrefix("group.") && !$0.contains("$(") ? $0 : nil } ?? "group.com.srmist.CraveCircle"
     private let pendingKey = "pending_import_url"
     private var pendingDeepLinkURL: String?
     // No backend URL: extraction happens on-device in the main app (see deliver()).
