@@ -3,7 +3,11 @@
 // and live in Config/Local.xcconfig (gitignored). Copy Config/Local.xcconfig.example
 // -> Config/Local.xcconfig and set your own, so signing never clashes between Macs.
 
-// Default bundle id (a paid team that owns com.anassyed.* can use this as-is).
-CRAVE_BUNDLE_ID = com.anassyed.cravecircle
+// Default bundle id: the owner's (Aditya, team AGCD6X7P8Z). Owner call 2026-12-25: nothing builds
+// under a teammate's id by accident. A teammate sets their own CRAVE_BUNDLE_ID in Local.xcconfig.
+CRAVE_BUNDLE_ID = com.srmist.CraveCircle
+// The App Group the app and its Share extension share (pending reels, language). It follows the
+// bundle id, so every developer's build has its own and nobody else's name is written anywhere.
+CRAVE_APP_GROUP = group.$(CRAVE_BUNDLE_ID)
 
 #include? "Local.xcconfig"
