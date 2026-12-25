@@ -145,16 +145,32 @@ final class AppEnvironment {
     func offerImportFeedbackIfEarned(recipeId: String) {
         guard pendingImportFeedbackRecipeId == nil, !isGuest else { return }
         var recent = recentImportTimes()
-        guard recent[recipeId] != nil else { return }
         let now = Date().timeIntervalSinceReferenceDate
         var asks = (UserDefaults.standard.array(forKey: Self.importFeedbackAsksKey) as? [Double] ?? [])
             .filter { $0 >= now - Self.importFeedbackWindow }
-        guard asks.count < Self.importFeedbackMaxPerWindow else { return }
+        guard ImportFeedbackRule.mayAsk(recipesOpened: recipesOpenedCount, importedRecently: recent[recipeId] != nil,
+                                        asksInWindow: asks.count, maxPerWindow: Self.importFeedbackMaxPerWindow)
+        else { return }
         asks.append(now)
         recent[recipeId] = nil
         UserDefaults.standard.set(asks, forKey: Self.importFeedbackAsksKey)
         UserDefaults.standard.set(recent, forKey: Self.recentImportsKey)
         pendingImportFeedbackRecipeId = recipeId
+    }
+
+    /// Different recipes this account has opened (the feedback sheet waits for 5).
+    private static let recipesOpenedKey = "recipes_opened_ids"
+    private var recipesOpenedDefaultsKey: String {
+        AccountScope.defaultsKey(userId: currentUser?.id ?? "guest", key: Self.recipesOpenedKey)
+    }
+    var recipesOpenedCount: Int {
+        (UserDefaults.standard.stringArray(forKey: recipesOpenedDefaultsKey) ?? []).count
+    }
+    private func noteRecipeOpened(_ id: String) {
+        var ids = UserDefaults.standard.stringArray(forKey: recipesOpenedDefaultsKey) ?? []
+        guard ids.count < 50, !ids.contains(id) else { return }   // only "how many", up to 50
+        ids.append(id)
+        UserDefaults.standard.set(ids, forKey: recipesOpenedDefaultsKey)
     }
 
     /// Called by the sheet when the user submits or dismisses.
@@ -1100,12 +1116,12 @@ final class AppEnvironment {
     var guestPaywallMessage: String = GuestPromptReason.generic.copy
 
     enum GuestPromptReason {
-        case generic, importRecipe, importLimit, publishRecipe, follow, like, save, comment, share, report
+        case generic, importRecipe, importLimit, publishRecipe, follow, like, save, comment, share, report, feedback
 
         /// Owner call (2026-12-19): a like or a comment is something other people see, so a guest
         /// is always asked to sign in for these, even while the other guest walls are off.
         /// A report needs to know who sent it (2026-12-25).
-        var alwaysNeedsAccount: Bool { self == .like || self == .comment || self == .report }
+        var alwaysNeedsAccount: Bool { self == .like || self == .comment || self == .report || self == .feedback }
 
         var copy: String {
             switch self {
@@ -1129,6 +1145,8 @@ final class AppEnvironment {
                 return "You shared a recipe with us — we'd love you to keep it. Sign in to add it to your library."
             case .report:
                 return "You're a guest. Sign in to send a report, so we can follow up with you."
+            case .feedback:
+                return "You're a guest. Sign in to write to us, so we can reply to you."
             }
         }
     }
@@ -1146,6 +1164,7 @@ final class AppEnvironment {
     }
 
     func selectRecipe(_ recipe: Recipe, in context: [Recipe]? = nil) {
+        noteRecipeOpened(recipe.id)
         // The card the tap came from (RecipeZoom.swift), used once. Only a fresh open takes it;
         // swiping between recipes inside the page keeps the card the page opened from.
         let zoom = pendingZoomSource
@@ -4404,8 +4423,8 @@ final class AppEnvironment {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             if granted {
                 let content = UNMutableNotificationContent()
-                content.title = "Recipe Ready!"
-                content.body = "Your recipe '\(recipeTitle)' has been successfully extracted and is ready to cook."
+                content.title = "Recipe ready"
+                content.body = "\(recipeTitle) is in your kitchen. Tap to open."
                 content.sound = .default
                 content.userInfo = ["recipe_id": recipeId]   // tapping it opens this recipe
                 let request = UNNotificationRequest(

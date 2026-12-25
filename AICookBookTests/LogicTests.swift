@@ -2708,12 +2708,24 @@ final class SharedLinkTests: XCTestCase {
         XCTAssertNil(failed)
     }
 
-    /// "Recipe Plated!" sat on top of the open recipe and could not be moved (2026-12-21).
-    func testTheImportMessageSwipesAwayUpwardsOnly() {
-        XCTAssertTrue(ImportToastBanner.swipesAway(moved: -40, predicted: -60))
-        XCTAssertTrue(ImportToastBanner.swipesAway(moved: -12, predicted: -200), "a quick flick")
-        XCTAssertFalse(ImportToastBanner.swipesAway(moved: -10, predicted: -15))
-        XCTAssertFalse(ImportToastBanner.swipesAway(moved: 60, predicted: 200))
+    /// A finished import is told with iOS's own pieces, not a custom capsule (2026-12-25).
+    func testImportOutcomes() {
+        XCTAssertEqual(ImportOutcome.of(.done(recipeId: "r"), duplicate: false, savedForLater: false), .ready(recipeId: "r"))
+        XCTAssertEqual(ImportOutcome.of(.done(recipeId: "r"), duplicate: true, savedForLater: false), .alreadySaved(recipeId: "r"))
+        XCTAssertEqual(ImportOutcome.of(.failed(message: "offline"), duplicate: false, savedForLater: true), .savedForLater)
+        XCTAssertEqual(ImportOutcome.of(.failed(message: "We couldn't find a recipe in this reel"), duplicate: false, savedForLater: false).alertTitle, "No recipe found")
+        XCTAssertEqual(ImportOutcome.of(.failed(message: "timed out"), duplicate: false, savedForLater: false).alertTitle, "Import didn't finish")
+        XCTAssertNil(ImportOutcome.of(.submitting, duplicate: false, savedForLater: false).alertTitle, "no alert while it runs")
+        XCTAssertNil(ImportOutcome.ready(recipeId: "r").alertTitle, "good news is the notification, not an alert")
+    }
+
+    /// The feedback sheet waits until someone has opened 5 recipes (2026-12-25).
+    func testFeedbackWaitsForFiveRecipes() {
+        XCTAssertFalse(ImportFeedbackRule.mayAsk(recipesOpened: 1, importedRecently: true, asksInWindow: 0, maxPerWindow: 2))
+        XCTAssertFalse(ImportFeedbackRule.mayAsk(recipesOpened: 4, importedRecently: true, asksInWindow: 0, maxPerWindow: 2))
+        XCTAssertTrue(ImportFeedbackRule.mayAsk(recipesOpened: 5, importedRecently: true, asksInWindow: 0, maxPerWindow: 2))
+        XCTAssertFalse(ImportFeedbackRule.mayAsk(recipesOpened: 9, importedRecently: false, asksInWindow: 0, maxPerWindow: 2))
+        XCTAssertFalse(ImportFeedbackRule.mayAsk(recipesOpened: 9, importedRecently: true, asksInWindow: 2, maxPerWindow: 2))
     }
 
     func testServerLogLinesAreNeverShown() {
@@ -3136,6 +3148,7 @@ final class RecipeReportReasonTests: XCTestCase {
 
     func testGuestsSignInToReport() {
         XCTAssertTrue(AppEnvironment.GuestPromptReason.report.alwaysNeedsAccount)
+        XCTAssertTrue(AppEnvironment.GuestPromptReason.feedback.alwaysNeedsAccount, "a letter needs someone to reply to")
         XCTAssertFalse(AppEnvironment.GuestPromptReason.save.alwaysNeedsAccount)
     }
 }
