@@ -247,6 +247,51 @@ struct SupabaseData {
         return true
     }
 
+    // MARK: - Community reports (admin)
+
+    struct CommunityReportRow: Decodable, Identifiable, Hashable {
+        let id: UUID
+        let targetType: String
+        let targetId: String
+        let reason: String
+        let note: String?
+        let status: String
+        let createdAt: Date
+    }
+
+    /// Open reports, newest first. Only admins can read others' reports (row rules).
+    func openReports() async -> [CommunityReportRow]? {
+        guard hasSession,
+              let req = request(path: "rest/v1/reports?select=id,target_type,target_id,reason,note,status,created_at&status=eq.open&order=created_at.desc&limit=200",
+                                method: "GET") else { return nil }
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        return try? Self.decoder().decode([CommunityReportRow].self, from: data)
+    }
+
+    /// Mark a report handled (admin only).
+    func closeReport(id: UUID) async -> Bool {
+        guard let uid = currentUserId(),
+              var req = request(path: "rest/v1/reports?id=eq.\(id.uuidString.lowercased())", method: "PATCH") else { return false }
+        req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "status": "closed", "reviewed_by": uid, "reviewed_at": ISO8601DateFormatter().string(from: Date())
+        ])
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
+        return true
+    }
+
+    /// The text of one comment, for the reports screen. Nil when it's gone.
+    func commentText(id: String) async -> String? {
+        guard let enc = id.lowercased().addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let req = request(path: "rest/v1/comments?select=text&id=eq.\(enc)&limit=1", method: "GET"),
+              let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        return rows.first?["text"] as? String
+    }
+
     // MARK: - Blocks (supabase/20261225_blocks.sql)
 
     /// The people this account blocked (their user ids). Nil when the server can't be read, so a

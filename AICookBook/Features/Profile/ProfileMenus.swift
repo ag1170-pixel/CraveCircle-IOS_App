@@ -367,6 +367,10 @@ struct AdminToolsScreen: View {
                 SettingLinkRow(icon: "exclamationmark.bubble.fill", title: "Recipe reports", tint: AppTheme.brand) {
                     AdminRecipeReportsScreen()
                 }
+                SettingsDivider()
+                SettingLinkRow(icon: "hand.raised.fill", title: "Community reports", tint: .red) {
+                    CommunityReportsScreen()
+                }
             }
             SettingsGroup(title: "Insights") {
                 SettingLinkRow(icon: "chart.bar.fill", title: "Signals", tint: .purple) { AdminSignalsScreen() }
