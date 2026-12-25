@@ -1133,6 +1133,7 @@ struct HomeScreen: View {
             .recipeZoomSource("pick-\(recipe.id)", cornerRadius: 22)
         }
         .buttonStyle(PressableStyle())
+        .shareMenu(recipe)
         // Not a perch for the kitchen cat: she would sit on top of the featured photo.
         .accessibilityLabel("\(label.capitalized): \(recipe.title), \(metaLine(recipe))")
         .accessibilityHint("Opens the recipe")
@@ -1223,6 +1224,7 @@ struct HomeScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
+        .shareMenu(recipe)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(quick ? "\(recipe.title), quick, \(detail)" : "\(recipe.title), \(detail)")
         .accessibilityAddTraits(.isButton)
@@ -1509,7 +1511,12 @@ struct FreshCard: View {
         .onTapGesture { Haptics.tap(); environment.zoomNext(from: zoomID); onTap() }
         .contextMenu {
             // Long-press offers only what a tap can't (owner call 2026-12-25): a tap opens the recipe;
-            // your own recipe is already yours, so Save is for other people's.
+            // your own recipe is already yours, so Save is for other people's. Share is first, everywhere.
+            Button {
+                ShareCenter.shared.share(recipe)
+            } label: {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
             if !environment.isOwner(of: recipe) {
                 let saved = environment.isSaved(recipeId: recipe.id)
                 Button {
@@ -1596,7 +1603,12 @@ struct LibraryCard: View {
         .onTapGesture { Haptics.tap(); environment.zoomNext(from: zoomID); onTap() }
         .contextMenu {
             // Long-press offers only what a tap can't (owner call 2026-12-25): a tap opens the recipe;
-            // your own recipe is already yours, so Save is for other people's.
+            // your own recipe is already yours, so Save is for other people's. Share is first, everywhere.
+            Button {
+                ShareCenter.shared.share(recipe)
+            } label: {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
             if !environment.isOwner(of: recipe) {
                 let saved = environment.isSaved(recipeId: recipe.id)
                 Button {
@@ -1683,6 +1695,7 @@ struct SuggestedGridCard: View {
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .onTapGesture { Haptics.tap(); environment.zoomNext(from: zoomID); onTap() }
+        .shareMenu(recipe)
     }
 }
 
@@ -1744,6 +1757,7 @@ struct SuggestedRailCard: View {
         .frame(width: Self.cardWidth, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { Haptics.tap(); onTap() }
+        .shareMenu(recipe)
     }
 }
 

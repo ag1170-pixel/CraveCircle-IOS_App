@@ -107,6 +107,63 @@ class RateLimitTests(unittest.TestCase):
         self.assertTrue(server.allow_download("1.1.1.1", now=100 + server.WINDOW_SECONDS + 1), "allowed again later")
 
 
+class SharedLinkTests(ServerCase):
+    """A shared recipe link opens without a key (2026-12-25: it showed "missing or wrong key")."""
+
+    def setUp(self):
+        os.environ["IMPORT_API_KEY"] = "test-key"
+        server.recipe_page.preview = lambda rid: {"title": "Paneer <b>Bhurji</b>", "thumbnail": "https://x/y.jpg"} if rid == "r1" else None
+
+    def tearDown(self):
+        os.environ.pop("IMPORT_API_KEY", None)
+
+    def get(self, path):
+        try:
+            with urllib.request.urlopen(self.base + path, timeout=5) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+    def test_recipe_page_is_public_and_escaped(self):
+        status, body = self.get("/recipe/r1")
+        self.assertEqual(status, 200)
+        self.assertIn("Paneer &lt;b&gt;Bhurji&lt;/b&gt;", body)
+        self.assertIn('href="cravecircle://recipe/r1"', body)
+        self.assertIn('og:image" content="https://x/y.jpg"', body)
+
+    def test_with_an_app_store_id_the_page_goes_to_the_app_store(self):
+        os.environ["APP_STORE_ID"] = "1234567890"
+        try:
+            body = self.get("/recipe/r1")[1]
+        finally:
+            os.environ.pop("APP_STORE_ID", None)
+        self.assertIn("https://apps.apple.com/app/id1234567890", body)
+        self.assertIn('apple-itunes-app" content="app-id=1234567890', body)
+        self.assertIn("location.href", body)
+
+    def test_before_launch_it_says_when(self):
+        body = self.get("/recipe/r1")[1]
+        self.assertIn("10 January 2027", body)
+        self.assertNotIn("location.href", body)
+
+    def test_unknown_or_private_recipe_still_offers_the_app(self):
+        status, body = self.get("/recipe/private-123")
+        self.assertEqual(status, 200)
+        self.assertIn("A recipe on CraveCircle", body)
+
+    def test_odd_ids_are_refused(self):
+        self.assertEqual(self.get("/recipe/..%2F..%2Fetc")[0], 404)
+
+    def test_app_association_names_our_app(self):
+        status, body = self.get("/.well-known/apple-app-site-association")
+        self.assertEqual(status, 200)
+        self.assertIn("com.srmist.CraveCircle", body)
+        self.assertIn("/recipe/*", body)
+
+    def test_everything_else_still_needs_the_key(self):
+        self.assertEqual(self.get("/media/x.mp4")[0], 401)
+
+
 class VideoFormatTests(unittest.TestCase):
     def test_picture_only_streams_are_allowed_and_h264_comes_first(self):
         # YouTube Shorts often have no file with picture and sound together (2026-12-25).
