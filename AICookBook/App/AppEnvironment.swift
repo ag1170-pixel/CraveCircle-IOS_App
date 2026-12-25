@@ -713,17 +713,9 @@ final class AppEnvironment {
         syncSharedUserId()
     }
 
-    /// Pull the signed-in user's likes + saves from Supabase and reconcile with the device.
-    /// Three cases:
-    ///   * Server has it, device doesn't → add locally. Covers "I liked on another phone".
-    ///   * Device has it, server doesn't → re-POST to the server. Covers the ghost-like case
-    ///     where an airplane-mode tap flipped the local set but the write never landed, OR a
-    ///     recipe got re-id'd and the local like is for an id the server never saw.
-    ///   * Both have it → leave it.
-    ///
-    /// Keys we can't reconcile (recipe id isn't in our catalog AND isn't on the server) are
-    /// treated as the user's intention anyway and left locally; the server stays authoritative,
-    /// but we don't silently drop a like just because we don't recognise its id yet.
+    /// Pull the signed-in user's likes + saves from the server: the server decides, except for a
+    /// tap still on its way (ToggleSetMerge). Runs at sign-in, on pull to refresh and whenever
+    /// the app comes back, so a like or unlike made on another device shows here.
     func hydrateLikesAndSavesFromServer() async {
         guard hasRealSession else { return }
         guard let (serverLikes, serverSaves) = await supabase.fetchMyLikesAndSaves() else { return }
@@ -732,11 +724,6 @@ final class AppEnvironment {
         // the user just changed (ToggleSetMerge, tested in LogicTests).
         let likes = ToggleSetMerge.merge(local: likedRecipeIds, server: serverLikes, pending: likeWrites.pendingKeys)
         let saves = ToggleSetMerge.merge(local: savedRecipeIds, server: serverSaves, pending: saveWrites.pendingKeys)
-
-        // Re-post the local-only ones to catch up the server. Fire-and-forget — the next
-        // hydrate will handle anything that still fails.
-        for id in likes.resend { Task { _ = await supabase.setLike(recipeId: id, liked: true) } }
-        for id in saves.resend { Task { _ = await supabase.setSave(recipeId: id, saved: true) } }
 
         let mergedLikes = likes.merged
         let mergedSaves = saves.merged
@@ -972,6 +959,9 @@ final class AppEnvironment {
 
     /// Opening the app from a share asks for this several times at once: they share one run.
     func refreshRecipes() async {
+        // Pull to refresh and coming back to the app also re-read likes and saves, so a change
+        // made on another device shows here (2026-12-26).
+        Task { await hydrateLikesAndSavesFromServer() }
         let account = currentUser?.id
         if let running = recipeRefresh {
             await running.run.value
