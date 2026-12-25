@@ -61,9 +61,12 @@ enum ToggleSetMerge {
     ///   Ids with a write still waiting keep their phone value: the write will settle them.
     static func merge(local: Set<String>, server: Set<String>, pending: Set<String>)
         -> (merged: Set<String>, resend: Set<String>) {
+        // The server decides (owner report 2026-12-26: an unlike on the Simulator never reached the
+        // phone, and the phone even sent the like back). Only a tap still on its way keeps the
+        // phone's value; everything else is what the server says. A failed tap is undone by
+        // DebouncedToggleWrites, so there is nothing to send again.
         let settledServer = server.subtracting(pending)
-        let resend = local.subtracting(server).subtracting(pending)
-        let merged = local.union(settledServer)
-        return (merged, resend)
+        let merged = settledServer.union(local.intersection(pending))
+        return (merged, [])
     }
 }

@@ -1994,10 +1994,11 @@ final class DebouncedToggleWritesTests: XCTestCase {
 }
 
 final class ToggleSetMergeTests: XCTestCase {
-    func testServerOnlyIdsAreAddedAndPhoneOnlyIdsAreResent() {
+    /// 2026-12-26: unliked on the Simulator, the phone kept the heart and sent the like back.
+    func testTheServerDecidesForSettledIds() {
         let result = ToggleSetMerge.merge(local: ["a", "b"], server: ["b", "c"], pending: [])
-        XCTAssertEqual(result.merged, ["a", "b", "c"])
-        XCTAssertEqual(result.resend, ["a"])
+        XCTAssertEqual(result.merged, ["b", "c"], "'a' was removed on another device; 'c' was added there")
+        XCTAssertTrue(result.resend.isEmpty, "never send an old like back")
     }
 
     func testAPendingUnlikeIsNotFlippedBackByTheServer() {
