@@ -788,11 +788,39 @@ def _quality(product):
     return (premium, per_unit)
 
 
+def _distinct(products):
+    """Each product once (Instamart search sometimes repeats one), by its packs' ids."""
+    seen, out = set(), []
+    for p in products:
+        key = tuple(sorted(str(v.get("spinId")) for v in p.get("variations") or [])) or (p.get("displayName"),)
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+    return out
+
+
+def _balanced_pool(pool):
+    """Save money + quality: of the same-food matches (brand names may cost a little name score),
+    skip the lowest quality grade when a better one exists; the cheapest of the rest wins. With
+    only two, take the better one unless it costs more than 1.5x per g/ml. All the same grade:
+    plain cheapest. Search can list one product twice: once."""
+    ranked = sorted(_distinct(pool), key=_quality, reverse=True)
+    grades = [_quality(p) for p in ranked]
+    if len(ranked) < 2 or grades[0] == grades[-1]:
+        return ranked
+    if len(ranked) == 2:
+        better, cheaper = grades[0][1], grades[1][1]
+        return ranked[:1] if cheaper and better <= 1.5 * cheaper else ranked
+    return [p for p, g in zip(ranked, grades) if g > grades[-1]]
+
+
 def best_match(products, query, need, mode="value"):
     """The product, pack and count to buy for one ingredient: the same food or nothing (see
     matcher.py: every food word of the ingredient on the product, no other food on it, nothing
     non-veg for a veg ingredient). Of the closest names, mode "value" takes the pack and count
-    that covers `need` for the least money; "quality" the best-quality product, then its pack.
+    that covers `need` for the least money; "quality" the best-quality product, then its pack;
+    "balanced" (Save money + quality) skips the lowest-quality brands, then takes the cheapest
+    pack that covers `need` among the rest (_balanced_pool).
     Returns (variation, count) or (None, 0)."""
     ing = query if isinstance(query, matcher.Ingredient) else matcher.Ingredient(query)
     found = matcher.candidates(products, ing)
@@ -802,6 +830,10 @@ def best_match(products, query, need, mode="value"):
     best = [p for score, p in found if score >= top - 1e-9][:5]
     if mode == "quality":
         best = [max(best, key=_quality)]
+    elif mode == "balanced":
+        pool = _balanced_pool([p for score, p in found if score >= top - 0.2][:6])
+        return choose_pack([v for p in pool for v in p.get("variations") or []], need,
+                           piece=amounts.piece_grams(ing.search))
     return choose_pack([v for p in best for v in p.get("variations") or []], need,
                        piece=amounts.piece_grams(ing.search))
 
@@ -1455,7 +1487,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not names:
                     return self._send(400, {"error": "No items."})
                 _log(f"Instamart cart for {len(names)} item(s), {body.get('mode') or 'value'}, user {user[:8] if user else '-'} [{'live' if live else 'demo'}]")
-                mode = "quality" if body.get("mode") == "quality" else "value"     # "value" = lowest price
+                mode = body.get("mode") if body.get("mode") in ("quality", "balanced") else "value"   # "value" = lowest price
                 address_id = body.get("addressId") if isinstance(body.get("addressId"), str) else None
                 address_id = address_id.strip() or None if address_id else None
                 if not live:

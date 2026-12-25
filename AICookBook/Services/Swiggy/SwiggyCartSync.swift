@@ -12,17 +12,33 @@
 import Foundation
 import Observation
 
-/// How to shop: the lowest price that covers the recipe, or the best quality on offer.
+/// How to shop: the lowest price that covers the recipe, good brands at a fair price, or the
+/// best quality on offer. The bridge treats any mode it doesn't know as "value".
 enum ShopMode: String, CaseIterable, Identifiable {
-    case value, quality
+    case value, balanced, quality
     var id: String { rawValue }
 
-    var title: String { self == .value ? "Save money" : "Best quality" }
-    var detail: String {
-        self == .value ? "Lowest price that still covers your recipe."
-                       : "Organic and premium picks first. Price comes second."
+    var title: String {
+        switch self {
+        case .value: "Save money"
+        case .balanced: "Save money + quality"
+        case .quality: "Best quality"
+        }
     }
-    var icon: String { self == .value ? "indianrupeesign.circle.fill" : "sparkles" }
+    var detail: String {
+        switch self {
+        case .value: "Lowest price that still covers your recipe."
+        case .balanced: "Skips the cheapest brands, then picks the lowest price."
+        case .quality: "Organic and premium picks first. Price comes second."
+        }
+    }
+    var icon: String {
+        switch self {
+        case .value: "indianrupeesign.circle.fill"
+        case .balanced: "scalemass.fill"
+        case .quality: "sparkles"
+        }
+    }
 
     static let storageKey = "swiggy_shop_mode"
     /// The saved choice; nil until the user has picked once.
