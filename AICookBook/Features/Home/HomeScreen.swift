@@ -1521,7 +1521,7 @@ struct FreshCard: View {
                 let saved = environment.isSaved(recipeId: recipe.id)
                 Button {
                     Haptics.select()
-                    environment.toggleSaveRecipe(id: recipe.id)
+                    environment.toggleSaveRecipe(id: recipe.id, recipe: recipe)
                 } label: {
                     Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
                 }
@@ -1613,7 +1613,7 @@ struct LibraryCard: View {
                 let saved = environment.isSaved(recipeId: recipe.id)
                 Button {
                     Haptics.select()
-                    environment.toggleSaveRecipe(id: recipe.id)
+                    environment.toggleSaveRecipe(id: recipe.id, recipe: recipe)
                 } label: {
                     Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
                 }

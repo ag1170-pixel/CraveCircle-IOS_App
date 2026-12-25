@@ -38,13 +38,32 @@ enum RecipeLink {
 import SwiftUI
 
 extension View {
-    /// Long-press → Share, for recipe cards that have no other menu.
+    /// Long-press on a recipe card that has no other menu: Share, and Save for someone else's
+    /// recipe (owner calls 2026-12-25: Share everywhere; Save in Discover).
     func shareMenu(_ recipe: Recipe) -> some View {
-        contextMenu {
+        modifier(RecipeCardMenu(recipe: recipe))
+    }
+}
+
+private struct RecipeCardMenu: ViewModifier {
+    let recipe: Recipe
+    @Environment(AppEnvironment.self) private var environment
+
+    func body(content: Content) -> some View {
+        content.contextMenu {
             Button {
                 ShareCenter.shared.share(recipe)
             } label: {
                 Label("Share", systemImage: "square.and.arrow.up")
+            }
+            if !environment.isOwner(of: recipe) {
+                let saved = environment.isSaved(recipeId: recipe.id)
+                Button {
+                    Haptics.select()
+                    environment.toggleSaveRecipe(id: recipe.id, recipe: recipe)
+                } label: {
+                    Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
+                }
             }
         }
     }
