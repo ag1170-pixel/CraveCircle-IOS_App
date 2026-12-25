@@ -81,3 +81,17 @@ Uses only standard HTTPS. Answer **No** to non-exempt encryption (also set in In
 4. `blocks` table created on the live database (`supabase/20261225_blocks.sql`).
 5. Support + Privacy URLs live.
 6. TestFlight with a few friends for 2-3 days; then screenshots from that build.
+
+
+## Recipe links open the app (do this once the paid Apple Developer account is active)
+
+A free Personal Team can't use Associated Domains, so for now a shared link
+(`https://import.cravecircle.cc/recipe/<id>`) opens the web page, which has "Open in CraveCircle".
+With the paid team (needed for the App Store anyway):
+1. Add to `Config/AICookBook.entitlements`:
+   `com.apple.developer.associated-domains` = `applinks:import.cravecircle.cc`
+   (the server already serves `/.well-known/apple-app-site-association` for
+   `AGCD6X7P8Z.com.srmist.CraveCircle`; update `APP_IDS` in the import server's `.env` if the team id changes).
+2. Once the app exists in App Store Connect, set `APP_STORE_ID=<Apple ID>` in
+   `~/stacks/cravecircle-import/.env` on the homelab and `docker compose up -d --force-recreate`.
+   The link page then shows Apple's app banner and moves people without the app to the App Store.
