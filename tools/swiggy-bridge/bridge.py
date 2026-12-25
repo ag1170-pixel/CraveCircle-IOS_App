@@ -317,17 +317,6 @@ class SwiggyAccess:
         with cls.lock:
             cls.last_refused = time.time()
 
-    PAUSE_SEC = 1800
-
-    @classmethod
-    def paused(cls, now=None):
-        """True for 30 minutes after a refusal: we don't ask Swiggy again (owner, 2026-12-25:
-        no repeated requests to Swiggy). Then one call tries; an answer ends the pause."""
-        now = time.time() if now is None else now
-        with cls.lock:
-            no, ok = cls.last_refused, cls.last_ok
-        return bool(no) and (not ok or no > ok) and now - no < cls.PAUSE_SEC
-
     @classmethod
     def snapshot(cls):
         with cls.lock:
@@ -510,8 +499,6 @@ class MCPServer:
     STATELESS = set()
 
     def _post(self, payload, retry_auth=True):
-        if SwiggyAccess.paused():                  # Swiggy refused us minutes ago: don't ask again yet
-            raise SwiggyRefused()
         self.auth.backoff.check()                  # this account is cooling down from a 429
         _Limiter.acquire()                         # wait our turn in the shared queue
         self.auth.backoff.check()                  # a 429 may have landed while we queued
