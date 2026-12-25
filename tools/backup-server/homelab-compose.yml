@@ -1,0 +1,38 @@
+# CraveCircle reel downloader (replaces cravecircle-whisper, retired 2026-12-23).
+# Lightweight on purpose: no GPU, no AI model. The phone listens, reads and writes the recipe;
+# this only fetches the reel with yt-dlp and translates text. Code = repo tools/backup-server
+# + tools/translator (CraveCircle-IOS_App). Public via cravecircle-gateway -> import.cravecircle.cc.
+# Every route but /health needs X-Api-Key (IMPORT_API_KEY in .env, same key as the app build).
+services:
+  cravecircle-import:
+    image: python:3.13-alpine
+    container_name: cravecircle-import
+    command: ["python3", "-I", "-u", "/app/backup-server/server.py"]
+    user: "1000:1000"
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8099"
+      YTDLP: /opt/yt-dlp
+      MEDIA_DIR: /media
+      HOME: /tmp
+    volumes:
+      - ./app:/app:ro
+      - ./bin/yt-dlp:/opt/yt-dlp:ro
+      - ./media:/media
+    ports:
+      - "127.0.0.1:8099:8099"
+    dns: [1.1.1.1]
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8099/health\", timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+    labels:
+      dev.dozzle.group: "cravecircle"
+    networks: [cravecircle_aicookbook]
+networks:
+  cravecircle_aicookbook:
+    external: true

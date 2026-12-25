@@ -93,7 +93,7 @@ BEGIN
     SELECT role::text INTO caller_role
       FROM cravecircle.profiles
      WHERE id = auth.uid();
-    IF caller_role <> 'admin' THEN
+    IF caller_role IS DISTINCT FROM 'admin' THEN   -- <> lets NULL (logged out) through
         RAISE EXCEPTION 'admin only' USING ERRCODE = '42501';
     END IF;
     IF p_user_id IS NULL THEN

@@ -50,27 +50,65 @@ enum RecipeExtractor {
     @concurrent
     static func extract(transcript: String, caption: String?, ownerId: String,
                         sourceLanguage: String?, onScreenText: String? = nil,
-                        targetLanguage: AppLanguage? = nil) async -> Recipe {
+                        targetLanguage: AppLanguage? = nil, allowModel: Bool = true) async -> Recipe {
         let onScreenText = onScreenText.map(OnScreenText.normalized)
         let source = [caption, onScreenText, transcript].compactMap { $0 }.joined(separator: "\n")
         let plain = heuristic(transcript: transcript, caption: caption, onScreenText: onScreenText,
                               ownerId: ownerId, sourceLanguage: sourceLanguage)
         #if canImport(FoundationModels)
-        if #available(iOS 26, *), case .available = SystemLanguageModel.default.availability {
+        // allowModel false: tests of the fixed rules (the model answers differently run to run).
+        if allowModel, #available(iOS 26, *), case .available = SystemLanguageModel.default.availability {
             if let recipe = try? await generate(transcript: transcript, caption: caption,
                                                 onScreenText: onScreenText,
                                                 ownerId: ownerId, sourceLanguage: sourceLanguage,
                                                 targetLanguage: targetLanguage) {
                 // What the model left out (it sometimes returns steps and no ingredients) comes
                 // from the plain reading of the same text.
+                let filled = RecipeFinish.filled(withIngredientsFromSteps(recipe), from: plain)
                 return applyingCaptionNutrition(
-                    RecipeFinish.finish(RecipeFinish.filled(withIngredientsFromSteps(recipe), from: plain), source: source),
+                    RecipeFinish.finish(withListedOnScreen(filled, plain: plain, onScreenText: onScreenText), source: source),
                     caption: caption, onScreenText: onScreenText)
             }
         }
         #endif
         return applyingCaptionNutrition(RecipeFinish.finish(plain, source: source),
                                         caption: caption, onScreenText: onScreenText)
+    }
+
+    /// The model sometimes drops lines the reel wrote out as its ingredient list ("SALT - to taste",
+    /// "CHILI POWDER - 1/2 tsp", found 2026-12-25). Any plain-read ingredient that is word for word
+    /// one of those written lines, and whose food the model's list doesn't name, is added back.
+    /// Only written list lines count, so spoken noise never gets in.
+    static func withListedOnScreen(_ recipe: Recipe, plain: Recipe, onScreenText: String?) -> Recipe {
+        guard let onScreenText, !onScreenText.isEmpty else { return recipe }
+        let written = Set(onScreenText.components(separatedBy: .newlines).map(listKey(line:)))
+        let have = recipe.ingredients.flatMap(\.items).map { listKey(line: $0) }.joined(separator: "\n")
+        let missing = plain.ingredients.flatMap(\.items).filter { item in
+            let food = foodKey(item)
+            return written.contains(listKey(line: item)) && !food.isEmpty && !have.contains(food)
+        }
+        guard !missing.isEmpty else { return recipe }
+        var out = recipe
+        if out.ingredients.isEmpty {
+            out.ingredients = [IngredientGroup(groupName: nil, items: missing)]
+        } else {
+            out.ingredients[out.ingredients.count - 1].items += missing
+        }
+        return out
+    }
+
+    /// Lowercased, one spelling of chilli, single spaces: "1/2 tsp Chilli  Powder" -> "1/2 tsp chili powder".
+    private static func listKey(line: String) -> String {
+        line.lowercased().replacingOccurrences(of: "chilli", with: "chili")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// The food in a recipe line: "1/2 tsp chili powder, to taste" -> "chili powder".
+    static func foodKey(_ line: String) -> String {
+        let head = listKey(line: line).split(separator: ",", maxSplits: 1).first.map(String.init) ?? ""
+        return head.replacingOccurrences(
+            of: #"^[\d/.½¼¾⅓⅔\s-]*(tbsp|tsp|cups?|g|gm|grams?|kg|ml|l|pinch|cloves?)?\s*"#,
+            with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
     }
 
     /// The model sometimes writes good steps and an empty ingredient list ("Heat 1 tbsp butter in

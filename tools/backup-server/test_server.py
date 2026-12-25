@@ -14,7 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import server  # noqa: E402
 
 
-class BackupServer(unittest.TestCase):
+class ServerCase(unittest.TestCase):
+    """Starts the server once per test class; holds no tests itself."""
     @classmethod
     def setUpClass(cls):
         server.translate.translate_texts = lambda texts, target: [f"<{target}>{t}" for t in texts]
@@ -37,6 +38,8 @@ class BackupServer(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read())
 
+
+class BackupServer(ServerCase):
     def test_health(self):
         self.assertEqual(self.call("/health"), (200, {"ok": True, "server": "backup"}))
 
@@ -62,6 +65,46 @@ class BackupServer(unittest.TestCase):
         self.assertEqual(self.call("/media/../../etc/passwd")[0], 404)
         self.assertEqual(self.call("/media/nothing.m4a")[0], 404)
 
+
+
+class KeyGateTests(ServerCase):
+    """On the internet the server must not be an open video downloader (homelab, 2026-12-25)."""
+
+    def setUp(self):
+        os.environ["IMPORT_API_KEY"] = "test-key"
+
+    def tearDown(self):
+        os.environ.pop("IMPORT_API_KEY", None)
+
+    def keyed(self, path, body, key):
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json", "X-Api-Key": key})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def test_health_stays_open_for_the_watchdog(self):
+        self.assertEqual(self.call("/health")[0], 200)
+
+    def test_no_key_or_wrong_key_is_refused(self):
+        self.assertEqual(self.call("/reels/download", {"url": "https://www.instagram.com/reel/ABC/"})[0], 401)
+        self.assertEqual(self.call("/media/x.mp4")[0], 401)
+        self.assertEqual(self.keyed("/translate-text", {"texts": ["a"]}, "wrong"), 401)
+
+    def test_right_key_goes_through(self):
+        self.assertEqual(self.keyed("/translate-text", {"texts": ["a"]}, "test-key"), 200)
+
+
+class RateLimitTests(unittest.TestCase):
+    def test_each_person_gets_a_fair_share(self):
+        server._recent.clear()
+        n = server.DOWNLOADS_PER_WINDOW
+        self.assertTrue(all(server.allow_download("1.1.1.1", now=100 + i) for i in range(n)))
+        self.assertFalse(server.allow_download("1.1.1.1", now=200), "one more in the window is refused")
+        self.assertTrue(server.allow_download("2.2.2.2", now=200), "someone else is not affected")
+        self.assertTrue(server.allow_download("1.1.1.1", now=100 + server.WINDOW_SECONDS + 1), "allowed again later")
 
 
 class VideoFormatTests(unittest.TestCase):

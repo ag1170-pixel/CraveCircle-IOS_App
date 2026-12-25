@@ -1101,11 +1101,12 @@ final class AppEnvironment {
     var guestPaywallMessage: String = GuestPromptReason.generic.copy
 
     enum GuestPromptReason {
-        case generic, importRecipe, importLimit, publishRecipe, follow, like, save, comment, share
+        case generic, importRecipe, importLimit, publishRecipe, follow, like, save, comment, share, report
 
         /// Owner call (2026-12-19): a like or a comment is something other people see, so a guest
         /// is always asked to sign in for these, even while the other guest walls are off.
-        var alwaysNeedsAccount: Bool { self == .like || self == .comment }
+        /// A report needs to know who sent it (2026-12-25).
+        var alwaysNeedsAccount: Bool { self == .like || self == .comment || self == .report }
 
         var copy: String {
             switch self {
@@ -1127,6 +1128,8 @@ final class AppEnvironment {
                 return "You're a guest. Sign in to join the conversation."
             case .share:
                 return "You shared a recipe with us — we'd love you to keep it. Sign in to add it to your library."
+            case .report:
+                return "You're a guest. Sign in to send a report, so we can follow up with you."
             }
         }
     }

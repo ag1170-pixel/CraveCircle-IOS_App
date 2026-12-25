@@ -93,6 +93,15 @@ fi
 #     `true` in three files; now every screen reads KitchenCat.key / KitchenCat.onByDefault.
 # G23 Counts read right: the cards said "1 servings" (2026-12-25). Say it with
 #     Recipe.servingsLabel(_:), never "\(n) servings" by hand.
+# G24 Reports, feedback and recipe requests failed for everyone (2026-12-25): their tables had
+#     row rules but no GRANT to authenticated, so Postgres refused before the rules ran. Every
+#     table with a policy in supabase/ must also grant it to signed-in users.
+# G25 One Report for a recipe (owner call 2026-12-25): "Report recipe" and "Report Issue" sat side
+#     by side doing one job. Recipe reports go through ReportIssueSheet (RecipeReportReason),
+#     never the comment/account report dialog.
+# G26 A logged-out caller could delete any account (2026-12-25): admin_delete_user checked
+#     `caller_role <> 'admin'`, which is NULL, not true, when there is no profile. Write
+#     `IS DISTINCT FROM 'admin'` or `coalesce(caller_role, '') <> 'admin'`.
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -236,6 +245,23 @@ if [ -z "$out" ]; then pass; else fail 'Read KitchenCat.key / KitchenCat.onByDef
 rule G23 "servings are counted with Recipe.servingsLabel"
 out=$(swift_grep '\\\([^)]*\) servings"' | grep -v 'Models/Models.swift')
 if [ -z "$out" ]; then pass; else fail 'Use Recipe.servingsLabel(n): "1 serving", "4 servings".' "$out"; fi
+
+rule G24 "tables with access rules are granted to signed-in users"
+out=""
+for t in $(grep -hioE 'create policy .* on (only )?cravecircle\.[a-z_]+' supabase/*.sql | grep -oiE 'cravecircle\.[a-z_]+$' | tr 'A-Z' 'a-z' | sort -u); do
+    grep -hiqE "grant [a-z, ]+ on (table )?${t}([ ,;]|$).*to .*authenticated" supabase/*.sql || out="${out}${t}
+"
+done
+out=$(printf '%s' "$out" | sed '/^$/d')
+if [ -z "$out" ]; then pass; else fail 'Add: grant <select, insert, ...> on <table> to authenticated; (the policy still picks the rows).' "$out"; fi
+
+rule G25 "a recipe has one Report (ReportIssueSheet)"
+out=$(swift_grep 'CommunityRequest\(kind: \.report, target: \.recipe|Label\("Report (recipe|Issue)"')
+if [ -z "$out" ]; then pass; else fail 'Open ReportIssueSheet; its reasons include the community ones (RecipeReportReason).' "$out"; fi
+
+rule G26 "SQL admin checks don't let a missing role through"
+out=$(grep -nE "<>[[:space:]]*'(admin|creator)'" supabase/*.sql | grep -viE "coalesce\(" | grep -vE "^[^:]+:[0-9]+:[[:space:]]*--")
+if [ -z "$out" ]; then pass; else fail "Use IS DISTINCT FROM 'admin' (NULL <> 'admin' is not true)." "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then
