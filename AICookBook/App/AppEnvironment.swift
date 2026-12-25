@@ -2036,8 +2036,10 @@ final class AppEnvironment {
     /// Your Library = recipes you created/imported (owner) or explicitly saved. NOT `canDelete`,
     /// which is a moderation check that's true for any imported/published recipe (so it leaked
     /// other creators' published recipes into your library — they belong only in Discover/Circle).
+    /// Everything that's yours to cook: written or imported here, saved, or liked (owner call
+    /// 2026-12-25: "All" shows every recipe the other sections show).
     var myLibraryRecipes: [Recipe] {
-        recipes.filter { isOwner(of: $0) || isSaved(recipeId: $0.id) }
+        recipes.filter { isOwner(of: $0) || isSaved(recipeId: $0.id) || isLiked(recipeId: $0.id) }
     }
 
 
@@ -4245,6 +4247,10 @@ final class AppEnvironment {
     /// notifications. Safe to call every foreground — the scheduler wipes + rebuilds idempotently.
     func noteAppDidBecomeActive() {
         lastAppActiveAtRaw = Date().timeIntervalSinceReferenceDate
+        // Back in the app after a while: renew the database pass before anything asks for it.
+        if hasRealSession, SessionClock.needsRenewal(tokenStore.readAccessToken()) {
+            Task { _ = await supabase.renewSession() }
+        }
         Task { @MainActor in await rescheduleDailyNudges() }
     }
 
