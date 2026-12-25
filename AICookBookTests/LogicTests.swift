@@ -2309,6 +2309,16 @@ final class SwiggyCartPeekTests: XCTestCase {
         XCTAssertTrue(msg.contains("out of stock"))
     }
 
+    /// Swiggy turning CraveCircle away is not "our server is offline" (2026-12-25).
+    func testSwiggyRefusalIsToldAsSuch() {
+        let now = Data(#"{"error":"Swiggy isn't accepting CraveCircle carts right now.","code":"swiggy_refused"}"#.utf8)
+        guard case .swiggyRefused = SwiggyBridgeClient.classifyError(statusCode: 403, data: now) else { return XCTFail("new bridge") }
+        let old = Data(#"{"error":"Swiggy MCP HTTP 403: <html lang=\"en\">"}"#.utf8)
+        guard case .swiggyRefused = SwiggyBridgeClient.classifyError(statusCode: 502, data: old) else { return XCTFail("old bridge") }
+        XCTAssertNil(SwiggyBridgeClient.BridgeError.swiggyRefused.retryDelay, "waiting won't help: no automatic retry")
+        XCTAssertFalse(SwiggyBridgeClient.BridgeError.swiggyRefused.errorDescription?.contains("offline") ?? true)
+    }
+
     func test502WithoutJsonFallsBackToOffline() {
         let html = Data("<html><body>502 Bad Gateway</body></html>".utf8)
         let err = SwiggyBridgeClient.classifyError(statusCode: 502, data: html)

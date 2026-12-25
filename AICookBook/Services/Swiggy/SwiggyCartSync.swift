@@ -27,9 +27,10 @@ enum ShopMode: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
-        case .value: "Lowest price that still covers your recipe."
-        case .balanced: "Skips the cheapest brands, then picks the lowest price."
-        case .quality: "Organic and premium picks first. Price comes second."
+        // Same products for all three, so the price order always holds (tools/swiggy-bridge).
+        case .value: "The lowest price that covers your recipe."
+        case .balanced: "Skips the lowest-quality brands, then the best price of the rest."
+        case .quality: "Organic and premium first, then the finest grade. Costs the most."
         }
     }
     var icon: String {

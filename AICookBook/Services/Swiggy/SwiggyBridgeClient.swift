@@ -46,6 +46,9 @@ enum SwiggyBridgeClient {
         case busy(retryAfter: Int)
         /// Their Swiggy account has no delivery address yet.
         case noAddress
+        /// Swiggy itself turns CraveCircle away (403 at its front door, since 2026-12-24): our
+        /// server is fine and waiting a few minutes won't help.
+        case swiggyRefused
         case server(String)
 
         var errorDescription: String? {
@@ -56,6 +59,7 @@ enum SwiggyBridgeClient {
             case .timedOut: return "Swiggy is taking too long to answer. Try again in a minute."
             case .busy: return "Swiggy is busy right now. We'll fill your cart as soon as it answers."
             case .noAddress: return "Add a delivery address in Swiggy first."
+            case .swiggyRefused: return "Swiggy isn't taking carts from CraveCircle right now. Your list is saved here, so you can shop it in the Swiggy app or try again later."
             case .server(let message): return message
             }
         }
@@ -65,13 +69,14 @@ enum SwiggyBridgeClient {
             switch self {
             case .busy(let seconds): return .seconds(max(seconds, 30) + 5)
             case .timedOut, .unreachable, .offline: return .seconds(60)
-            case .server, .notConnected, .noAddress: return nil
+            case .server, .notConnected, .noAddress, .swiggyRefused: return nil
             }
         }
     }
 
     private struct BusyBody: Decodable { let retryAfter: Int? }
     private struct NotConnectedBody: Decodable { let code: String? }
+    private struct ErrorCodeBody: Decodable { let code: String?; let error: String? }
 
     // MARK: Swiggy sign-in (each user's own account)
 
@@ -313,6 +318,11 @@ enum SwiggyBridgeClient {
     }
 
     static func classifyError(statusCode: Int, data: Data) -> BridgeError {
+        // Swiggy refusing us: the new bridge says so; an older bridge passed Swiggy's 403 on as 502.
+        let coded = try? JSONDecoder().decode(ErrorCodeBody.self, from: data)
+        if coded?.code == "swiggy_refused" || (coded?.error ?? "").contains("Swiggy MCP HTTP 403") {
+            return .swiggyRefused
+        }
         if statusCode == 401,
            (try? JSONDecoder().decode(NotConnectedBody.self, from: data))?.code == "swiggy_not_connected" {
             return .notConnected

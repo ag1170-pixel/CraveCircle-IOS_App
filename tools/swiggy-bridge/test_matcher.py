@@ -54,10 +54,10 @@ class RealSearches(unittest.TestCase):
         "milk": "Milk",
         "paneer": "Paneer",
         "cashew": "Cashew",
-        "green cardamom": "Cardamom",
+        "green cardamom": ("Cardamom", "Elaichi"),   # elaichi is green cardamom
         "bay leaf": "Bay Leaf",
         "cinnamon stick": "Cinnamon",
-        "unsalted butter": "Unsalted Butter",
+        "unsalted butter": ("Unsalted Butter", "Butter - Unsalted"),
         "butter": "Butter",
         "neutral oil": "Sunflower",
         "cumin seeds": "Cumin",
@@ -126,7 +126,8 @@ class RealSearches(unittest.TestCase):
                         self.assertIsNone(got)
                     else:
                         self.assertIsNotNone(got, f"nothing for {query}")
-                        self.assertIn(want.lower(), got.lower())
+                        wants = want if isinstance(want, tuple) else (want,)
+                        self.assertTrue(any(w.lower() in got.lower() for w in wants), f"{got!r} is none of {wants}")
 
     def test_never_a_different_food_anywhere(self):
         """Over every captured search, nothing chosen names a food the ingredient doesn't."""

@@ -292,6 +292,44 @@ class NotConnected(MCPError):
         super().__init__("Connect your Swiggy account first.")
 
 
+class SwiggyRefused(MCPError):
+    """Swiggy's front door (CloudFront) answers 403 with a web page to every call carrying our
+    sign-in (since 2026-12-24): CraveCircle isn't an approved Swiggy app yet. Not a network blip:
+    retrying won't help, so the app says so and keeps the list."""
+    def __init__(self):
+        super().__init__("Swiggy isn't accepting CraveCircle carts right now.")
+
+
+class SwiggyAccess:
+    """Last time Swiggy answered a call, and last time it refused one. /health shows it, and the
+    homelab Watchdog alerts on "refused" (owner call 2026-12-25)."""
+    lock = threading.Lock()
+    last_ok = None
+    last_refused = None
+
+    @classmethod
+    def answered(cls):
+        with cls.lock:
+            cls.last_ok = time.time()
+
+    @classmethod
+    def refused(cls):
+        with cls.lock:
+            cls.last_refused = time.time()
+
+    @classmethod
+    def snapshot(cls):
+        with cls.lock:
+            ok, no = cls.last_ok, cls.last_refused
+        if no and (not ok or no > ok):
+            state = "refused"
+        elif ok:
+            state = "ok"
+        else:
+            state = "unknown"                  # nobody has filled a cart since the bridge started
+        return {"state": state, "lastOkAt": int(ok) if ok else None, "lastRefusedAt": int(no) if no else None}
+
+
 class TryLater(MCPError):
     """Passing trouble (rate limit, network blip): the app should retry after `wait` seconds."""
     def __init__(self, message, wait):
@@ -491,8 +529,12 @@ class MCPServer:
             _Limiter.throttled()
             ra = next((v for k, v in (resp_headers or {}).items() if k.lower() == "retry-after"), None)
             self.auth.backoff.hit(int(ra) if ra and str(ra).isdigit() else None)   # raises; never loop on a rate limit
+        if status == 403:
+            SwiggyAccess.refused()
+            raise SwiggyRefused()
         if status >= 400:
             raise MCPError(f"Swiggy MCP HTTP {status}: {text[:300]}")
+        SwiggyAccess.answered()
         self.auth.backoff.ok()
         _Limiter.answered()
         sid = resp_headers.get("Mcp-Session-Id") or resp_headers.get("mcp-session-id")
@@ -764,9 +806,9 @@ def choose_pack(variations, need, cap=10, piece=None):
         price = _offer_price(v)
         options.append(((price if price is not None else float("inf")) * count, size * count, v, count))
     if not options:
-        # Can't compare amounts ("1 medium" onion): the smallest pack, then the cheapest, so a
-        # count never turns into a 3 kg sack.
-        return min(stock, key=lambda v: (_pack_size(v) or float("inf"), _offer_price(v) or float("inf"))), 1
+        # Can't compare amounts ("1 medium" onion, "2"): one of the cheapest pack, smallest on a
+        # tie. The cheapest is never the 3 kg sack, and it keeps the three modes in price order.
+        return min(stock, key=lambda v: (_offer_price(v) or float("inf"), _pack_size(v) or float("inf"))), 1
     _, _, best, count = min(options, key=lambda o: (o[0], o[1]))
     return best, count
 
@@ -799,42 +841,49 @@ def _distinct(products):
     return out
 
 
+def _same_food_pool(found):
+    """What all three modes choose from, so they line up (2026-12-25: "Save money + quality" looked
+    at more products than "Save money" and could come out cheaper). The same food, names within
+    0.2 of the closest, each product once, at most 6."""
+    top = found[0][0]
+    return _distinct([p for score, p in found if score >= top - 0.2])[:6]
+
+
 def _balanced_pool(pool):
-    """Save money + quality: of the same-food matches (brand names may cost a little name score),
-    skip the lowest quality grade when a better one exists; the cheapest of the rest wins. With
-    only two, take the better one unless it costs more than 1.5x per g/ml. All the same grade:
-    plain cheapest. Search can list one product twice: once."""
-    ranked = sorted(_distinct(pool), key=_quality, reverse=True)
+    """Save money + quality: drop the lowest-quality third of the products (at least one), so
+    the cheapest of the rest wins. With only two, keep the better one unless it costs more than
+    1.5x per g/ml. All the same grade: everything stays (plain cheapest). Always a subset of
+    the Save money pool and always keeps the best-quality product, so its price sits between."""
+    ranked = sorted(pool, key=_quality, reverse=True)
     grades = [_quality(p) for p in ranked]
     if len(ranked) < 2 or grades[0] == grades[-1]:
         return ranked
     if len(ranked) == 2:
         better, cheaper = grades[0][1], grades[1][1]
         return ranked[:1] if cheaper and better <= 1.5 * cheaper else ranked
-    return [p for p, g in zip(ranked, grades) if g > grades[-1]]
+    drop = max(1, round(len(ranked) / 3))             # 3 -> 1, 4 -> 1, 5 -> 2, 6 -> 2
+    return ranked[:len(ranked) - drop]
 
 
 def best_match(products, query, need, mode="value"):
     """The product, pack and count to buy for one ingredient: the same food or nothing (see
     matcher.py: every food word of the ingredient on the product, no other food on it, nothing
-    non-veg for a veg ingredient). Of the closest names, mode "value" takes the pack and count
-    that covers `need` for the least money; "quality" the best-quality product, then its pack;
-    "balanced" (Save money + quality) skips the lowest-quality brands, then takes the cheapest
-    pack that covers `need` among the rest (_balanced_pool).
+    non-veg for a veg ingredient). All modes start from the same products (_same_food_pool):
+    "value" (Save money) the pack and count that covers `need` for the least money;
+    "balanced" (Save money + quality) the same after dropping the lowest-quality third;
+    "quality" (Best quality) the best-quality product, then its cheapest pack that covers `need`.
+    So Save money <= Save money + quality <= Best quality in price, every time.
     Returns (variation, count) or (None, 0)."""
     ing = query if isinstance(query, matcher.Ingredient) else matcher.Ingredient(query)
     found = matcher.candidates(products, ing)
     if not found:
         return None, 0
-    top = found[0][0]
-    best = [p for score, p in found if score >= top - 1e-9][:5]
+    pool = _same_food_pool(found)
     if mode == "quality":
-        best = [max(best, key=_quality)]
+        pool = [max(pool, key=_quality)]
     elif mode == "balanced":
-        pool = _balanced_pool([p for score, p in found if score >= top - 0.2][:6])
-        return choose_pack([v for p in pool for v in p.get("variations") or []], need,
-                           piece=amounts.piece_grams(ing.search))
-    return choose_pack([v for p in best for v in p.get("variations") or []], need,
+        pool = _balanced_pool(pool)
+    return choose_pack([v for p in pool for v in p.get("variations") or []], need,
                        piece=amounts.piece_grams(ing.search))
 
 
@@ -1391,6 +1440,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         b = self.bridge
         url = urllib.parse.urlparse(self.path)
+        if url.path == "/health":
+            # No key: says only whether Swiggy is answering, for the homelab Watchdog.
+            return self._send(200, {"ok": True, "swiggy": SwiggyAccess.snapshot()})
         if url.path == "/status":
             if not self._authorized():
                 return self._send(401, {"error": "Missing or wrong bridge key."})
@@ -1531,6 +1583,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(503, {"error": str(e), "retryAfter": e.wait})
         except NoAddress as e:
             return self._send(409, {"error": str(e), "code": "no_address"})
+        except SwiggyRefused as e:
+            _log(f"Swiggy refused the call (403 from its front door): {path}")
+            return self._send(403, {"error": str(e), "code": "swiggy_refused"})
         except MCPError as e:
             _log(f"Swiggy error: {e}")
             return self._send(502, {"error": str(e)})

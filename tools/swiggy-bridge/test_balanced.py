@@ -42,6 +42,43 @@ class BalancedModeTests(unittest.TestCase):
         self.assertEqual(pick(BUTTER, "butter", "something-new")[0], pick(BUTTER, "butter", "value")[0])
 
 
+class PriceOrderTests(unittest.TestCase):
+    """The three choices line up, every time (2026-12-25): Save money <= Save money + quality <=
+    Best quality, because each picks from inside the one before."""
+
+    def cost(self, products, query, mode, need):
+        variation, count = bridge.best_match(products, query, need, mode)
+        price = bridge._offer_price(variation) if variation else None
+        return None if price is None else price * count
+
+    def test_price_order_holds_on_every_saved_search(self):
+        import json, os
+        path = os.path.join(os.path.dirname(__file__), "fixtures", "instamart-search-corpus.json")
+        with open(path) as f:
+            corpus = json.load(f)
+        checked = differ = 0
+        for query, products in corpus.items():
+            for need in ("100 g", "250 g", "500 ml", "2"):
+                v, b, q = (self.cost(products, query, m, need) for m in ("value", "balanced", "quality"))
+                if None in (v, b, q):
+                    continue
+                checked += 1
+                differ += len({v, b, q}) > 1
+                with self.subTest(query=query, need=need):
+                    self.assertLessEqual(v, b)
+                    self.assertLessEqual(b, q)
+        self.assertGreater(checked, 50)
+        self.assertGreater(differ, 10, "the three choices should really differ on real searches")
+        print(f"\n  price order checked on {checked} searches; the choices differ on {differ}")
+
+    def test_a_middle_choice_on_a_wide_shelf(self):
+        shelf = [prod("Local Butter", 40), prod("Store Butter", 45), prod("Amul Butter", 56),
+                 prod("Britannia Butter", 58), prod("Organic Premium Butter", 120)]
+        self.assertEqual(pick(shelf, "butter", "value")[0], "Local Butter")
+        self.assertEqual(pick(shelf, "butter", "balanced")[0], "Amul Butter")     # bottom third (2 of 5) skipped
+        self.assertEqual(pick(shelf, "butter", "quality")[0], "Organic Premium Butter")
+
+
 class RealSearchesTests(unittest.TestCase):
     """The saved Instamart searches (fixtures/instamart-search-corpus.json)."""
 
