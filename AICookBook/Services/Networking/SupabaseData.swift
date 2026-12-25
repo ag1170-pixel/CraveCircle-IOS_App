@@ -640,6 +640,20 @@ struct SupabaseData {
             rows[i].removeValue(forKey: "gallery_urls")
             rows[i].removeValue(forKey: "english_ingredients")   // local helper for nutrition/shopping; not a column
         }
+        // The database takes a batch only when every row has the same fields (a recipe with no
+        // cook time leaves that field out). A mixed batch was refused whole, so a phone's imports
+        // never synced (2026-12-26). Send one request per set of fields (RecipeRowBatches).
+        var result = RecipeUpsertResult.ok
+        for group in RecipeRowBatches.split(rows) {
+            let one = await upsertRows(group, request: req)
+            if case .ok = one { continue }
+            result = one
+        }
+        return result
+    }
+
+    private func upsertRows(_ rows: [[String: Any]], request: URLRequest) async -> RecipeUpsertResult {
+        var req = request
         guard let body = try? JSONSerialization.data(withJSONObject: rows) else { return .failed("Couldn't encode recipes") }
         req.httpBody = body
         guard let (data, resp) = try? await send(req),

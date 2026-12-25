@@ -101,3 +101,17 @@ enum PrivateImportSync {
         local.filter { !onServer.contains($0) || edited.contains($0) }
     }
 }
+
+/// Rows grouped so each database request has one set of fields. Plain rule, tested.
+enum RecipeRowBatches {
+    static func split(_ rows: [[String: Any]]) -> [[[String: Any]]] {
+        var order: [Set<String>] = []
+        var groups: [Set<String>: [[String: Any]]] = [:]
+        for row in rows {
+            let keys = Set(row.keys)
+            if groups[keys] == nil { order.append(keys) }
+            groups[keys, default: []].append(row)
+        }
+        return order.compactMap { groups[$0] }
+    }
+}
