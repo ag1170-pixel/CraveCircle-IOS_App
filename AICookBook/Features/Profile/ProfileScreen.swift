@@ -265,11 +265,15 @@ struct ProfileScreen: View {
                 }
             }
             SettingsGroup(title: "Account") {
-                SettingRow(icon: "person.crop.circle.fill", title: "Account",
-                           detail: environment.currentUser?.username, tint: .blue) {
-                    showAccountSheet = true
+                // A guest has no account to manage or delete (owner call 2026-12-25): no row at all;
+                // the "Sign in or create account" button below the list is their way in.
+                if !environment.isGuest {
+                    SettingRow(icon: "person.crop.circle.fill", title: "Account",
+                               detail: environment.currentUser?.username, tint: .blue) {
+                        showAccountSheet = true
+                    }
+                    SettingsDivider()
                 }
-                SettingsDivider()
                 SettingLinkRow(icon: "hand.raised.fill", title: "Blocked accounts",
                                detail: CommunitySafety.shared.blocked.isEmpty ? nil : "\(CommunitySafety.shared.blocked.count)",
                                tint: .gray) {

@@ -766,21 +766,16 @@ struct RecipeDetailScreen: View {
                         Label("Meal Plan", systemImage: "calendar")
                     }
 
+                    // One Report for everything: wrong recipe details and offensive posts alike.
                     Button {
                         Haptics.tap()
-                        showReportSheet = true
+                        if environment.requireRealSessionOrPrompt(reason: .report) { showReportSheet = true }
                     } label: {
-                        Label("Report Issue", systemImage: "exclamationmark.triangle")
+                        Label("Report", systemImage: "flag")
                     }
 
-                    // Someone else's recipe: report it to the team, or block its author.
+                    // Someone else's recipe: block its author.
                     if !environment.isOwner(of: recipe), !CommunitySafety.key(recipe.ownerUsername).isEmpty {
-                        Button {
-                            Haptics.tap()
-                            community = CommunityRequest(kind: .report, target: .recipe(recipe))
-                        } label: {
-                            Label("Report recipe", systemImage: "flag")
-                        }
                         Button(role: .destructive) {
                             Haptics.tap()
                             community = CommunityRequest(kind: .block, target: .recipe(recipe))

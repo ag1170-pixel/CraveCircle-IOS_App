@@ -670,7 +670,7 @@ final class TranscriptListenTests: XCTestCase {
 final class RecipeReportTests: XCTestCase {
     func testReportKeepsTheNoteAndTheRecipe() {
         let recipe = makeRecipe(id: "paneer-1", title: "Paneer Butter Masala", ingredients: ["200g paneer", "1 onion, chopped"])
-        let content = RecipeReport.content(note: "Missed the cream", reason: "Wrong ingredients", photo: nil, reporter: "@anas", reporterId: "user-1", recipe: recipe)
+        let content = RecipeReport.content(note: "Missed the cream", reasons: ["Wrong ingredients"], photos: [], reporter: "@anas", reporterId: "user-1", recipe: recipe)
         let parsed = RecipeReport.parse(content)
         XCTAssertEqual(parsed?.note, "Missed the cream")
         XCTAssertEqual(parsed?.reason, "Wrong ingredients")
@@ -3049,10 +3049,24 @@ final class OnScreenRecipeTests: XCTestCase {
     HEBBARS KITCHEN
     """
 
+    /// The on-device model's answer varies run to run; what it drops from the written list comes back.
+    func testWrittenLinesTheModelDroppedComeBack() {
+        let screen = OnScreenText.normalized(Self.hebbarsScreen)
+        let plain = makeRecipe(title: "Paneer Bhurji", ingredients: ["2 tbsp oil", "salt, to taste", "1/2 tsp chili powder", "1 onion, finely chopped"])
+        let model = makeRecipe(title: "Paneer Bhurji", ingredients: ["2 tbsp oil", "1/2 tsp red chilli powder", "1 onion, chopped"])
+        let items = RecipeExtractor.withListedOnScreen(model, plain: plain, onScreenText: screen).ingredients.flatMap(\.items)
+        XCTAssertEqual(items, ["2 tbsp oil", "1/2 tsp red chilli powder", "1 onion, chopped", "salt, to taste"],
+                       "salt comes back; chilli and onion are already there in other words")
+        let spoken = makeRecipe(title: "x", ingredients: ["salt, to taste", "some random words"])
+        XCTAssertEqual(RecipeExtractor.withListedOnScreen(model, plain: spoken, onScreenText: nil).ingredients.flatMap(\.items).count, 3,
+                       "no written list, nothing added")
+        XCTAssertEqual(RecipeExtractor.foodKey("1/2 tsp Chilli Powder, to taste"), "chili powder")
+    }
+
     func testNameDashAmountLinesBecomeIngredients() async {
         let recipe = await RecipeExtractor.extract(
             transcript: "", caption: "Paneer Bhurji", ownerId: "me", sourceLanguage: nil,
-            onScreenText: Self.hebbarsScreen, targetLanguage: .english)
+            onScreenText: Self.hebbarsScreen, targetLanguage: .english, allowModel: false)
         let items = recipe.ingredients.flatMap(\.items).map { $0.lowercased() }
         for food in ["oil", "cumin", "onion", "tomato", "paneer", "kasuri methi", "salt"] {
             XCTAssertTrue(items.contains { $0.contains(food) }, "\(food) missing from \(items)")
@@ -3077,5 +3091,51 @@ final class OnScreenRecipeTests: XCTestCase {
         XCTAssertEqual(VideoTextOCR.frameCount(duration: 68), 68)
         XCTAssertEqual(VideoTextOCR.frameCount(duration: 300), 75)
         XCTAssertEqual(VideoTextOCR.frameCount(duration: 0.4), 1)
+    }
+}
+
+/// One Report sheet, any number of reasons (owner call 2026-12-25).
+final class RecipeReportReasonTests: XCTestCase {
+    func testOwnRecipeHidesCommunityReasons() {
+        let own = RecipeReportReason.options(isOwnRecipe: true)
+        XCTAssertFalse(own.contains(.offensive))
+        XCTAssertFalse(own.contains(.spam))
+        XCTAssertTrue(own.contains(.wrongNutrition))
+        XCTAssertEqual(RecipeReportReason.options(isOwnRecipe: false).count, RecipeReportReason.allCases.count)
+    }
+
+    func testOnlyCommunityReasonsReachTheModerationQueue() {
+        XCTAssertNil(RecipeReportReason.communityCode(for: [.wrongNutrition, .wrongSteps], isOwnRecipe: false))
+        XCTAssertEqual(RecipeReportReason.communityCode(for: [.spam, .offensive], isOwnRecipe: false), "harassment")
+        XCTAssertEqual(RecipeReportReason.communityCode(for: [.spam, .other], isOwnRecipe: false), "spam")
+        XCTAssertNil(RecipeReportReason.communityCode(for: [.offensive], isOwnRecipe: true))
+    }
+
+    func testSeveralReasonsAndPhotosRoundTrip() throws {
+        let recipe = makeRecipe(id: "r1", title: "Paneer Bhurji", ingredients: [])
+        let titles = RecipeReportReason.titles([.wrongSteps, .wrongNutrition])
+        XCTAssertEqual(titles, ["Wrong nutrition", "Wrong or missing steps"], "keeps the sheet's order")
+        let text = RecipeReport.content(note: "salt twice", reasons: titles, photos: ["AAA", "BBB"],
+                                        reporter: "me", reporterId: "u1", recipe: recipe)
+        let payload = try XCTUnwrap(RecipeReport.parse(text))
+        XCTAssertEqual(payload.allReasons, titles)
+        XCTAssertEqual(payload.allPhotos, ["AAA", "BBB"])
+        XCTAssertEqual(payload.photo, "AAA", "older admin builds still see one photo")
+    }
+
+    func testOldSingleReasonReportsStillRead() throws {
+        // A report saved before 2026-12-25: one reason, one photo, no lists.
+        let before = RecipeReport.Payload(note: "x", reason: "Wrong nutrition", reasons: nil, photo: "P", photos: nil,
+                                          reporter: nil, reporterId: nil,
+                                          recipe: makeRecipe(id: "r1", title: "T", ingredients: []))
+        let data = try JSONEncoder().encode(before)
+        let payload = try XCTUnwrap(RecipeReport.parse(String(data: data, encoding: .utf8)))
+        XCTAssertEqual(payload.allReasons, ["Wrong nutrition"])
+        XCTAssertEqual(payload.allPhotos, ["P"])
+    }
+
+    func testGuestsSignInToReport() {
+        XCTAssertTrue(AppEnvironment.GuestPromptReason.report.alwaysNeedsAccount)
+        XCTAssertFalse(AppEnvironment.GuestPromptReason.save.alwaysNeedsAccount)
     }
 }

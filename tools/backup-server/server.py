@@ -13,12 +13,15 @@ Routes, same shapes as the homelab:
 Listening to the reel and writing the recipe happen on the phone, so no Whisper here.
 Needs yt-dlp for /reels/download (YTDLP=/path/to/yt-dlp; optional COOKIES_FILE for Instagram).
 
-Run:  python3 tools/backup-server/server.py            (127.0.0.1:8099, PORT to change)
+Run:  python3 tools/backup-server/server.py            (127.0.0.1:8099, PORT / HOST to change)
+Key:  IMPORT_API_KEY set -> every route but /health needs header X-Api-Key (the app sends it).
+      Always set it when the server is reachable from the internet (homelab import.cravecircle.cc).
 Test: python3 -m unittest tools/backup-server/test_server.py
 """
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import re
@@ -39,6 +42,37 @@ MEDIA_DIR = os.environ.get("MEDIA_DIR") or os.path.join(tempfile.gettempdir(), "
 MEDIA_TTL = 3600
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,80}\.(m4a|mp4|webm|mp3|aac|opus)$")
 ALLOWED_HOSTS = ("instagram.com", "youtube.com", "youtu.be", "tiktok.com", "facebook.com", "fb.watch")
+
+
+DOWNLOADS_PER_WINDOW = int(os.environ.get("DOWNLOADS_PER_WINDOW", "30"))
+WINDOW_SECONDS = 600
+_recent: dict[str, list[float]] = {}
+_recent_lock = threading.Lock()
+
+
+def allow_download(client: str, now: float | None = None) -> bool:
+    """At most DOWNLOADS_PER_WINDOW reel downloads per person per 10 minutes. The app's key can be
+    pulled out of the app, so this keeps the server from being anyone's free video downloader."""
+    now = time.time() if now is None else now
+    with _recent_lock:
+        hits = [t for t in _recent.get(client, []) if now - t < WINDOW_SECONDS]
+        if len(hits) >= DOWNLOADS_PER_WINDOW:
+            _recent[client] = hits
+            return False
+        hits.append(now)
+        _recent[client] = hits
+        if len(_recent) > 5000:                     # forget idle callers
+            for k in [k for k, v in _recent.items() if not v or now - v[-1] >= WINDOW_SECONDS]:
+                del _recent[k]
+        return True
+
+
+def key_ok(sent: str | None) -> bool:
+    """No IMPORT_API_KEY configured: open (local use). Configured: the header must match."""
+    want = os.environ.get("IMPORT_API_KEY") or ""
+    if not want:
+        return True
+    return hmac.compare_digest((sent or "").encode(), want.encode())
 
 
 def ytdlp_path() -> str | None:
@@ -132,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/health":
             return self._json(200, {"ok": True, "server": "backup"})
+        if not key_ok(self.headers.get("X-Api-Key")):
+            return self._json(401, {"error": "missing or wrong key"})
         if path.startswith("/media/"):
             name = path[len("/media/"):]
             full = os.path.join(MEDIA_DIR, name)
@@ -149,6 +185,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
+        if not key_ok(self.headers.get("X-Api-Key")):
+            return self._json(401, {"error": "missing or wrong key"})
         body = self._body()
         if path == "/translate-text":
             texts = body.get("texts")
@@ -159,6 +197,10 @@ class Handler(BaseHTTPRequestHandler):
             url = str(body.get("url") or "")
             if not allowed_link(url):
                 return self._json(400, {"error": "not a supported link"})
+            # Behind Cloudflare the caller's address is in CF-Connecting-IP.
+            client = self.headers.get("CF-Connecting-IP") or self.client_address[0]
+            if not allow_download(client):
+                return self._json(429, {"error": "too many downloads, try again in a few minutes"})
             clean_media()
             try:
                 return self._json(200, download(url, bool(body.get("audio_only", True))))
@@ -171,8 +213,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     port = int(os.environ.get("PORT", "8099"))
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    sys.stderr.write(f"CraveCircle backup server on 127.0.0.1:{port} (yt-dlp: {ytdlp_path() or 'missing'})\n")
+    host = os.environ.get("HOST", "127.0.0.1")
+    server = ThreadingHTTPServer((host, port), Handler)
+    sys.stderr.write(f"CraveCircle backup server on {host}:{port} (yt-dlp: {ytdlp_path() or 'missing'})\n")
     server.serve_forever()
 
 

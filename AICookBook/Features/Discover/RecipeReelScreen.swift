@@ -258,7 +258,7 @@ private struct ReelCell: View {
                 menuPage = .actions
                 if reportAfterMenu {
                     reportAfterMenu = false
-                    showReport = true
+                    if environment.requireRealSessionOrPrompt(reason: .report) { showReport = true }
                 }
             }) {
                 ReelMoreSheet(
