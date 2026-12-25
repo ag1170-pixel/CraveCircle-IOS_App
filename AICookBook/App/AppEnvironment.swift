@@ -841,6 +841,11 @@ final class AppEnvironment {
 
     enum ReportTargetType: String { case recipe, comment, user }
 
+    // Blocks are kept by CommunitySafety (on this phone) and mirrored to the server here.
+    func blockedUserIdsOnServer() async -> [String]? { await supabase.blockedUserIds() }
+    func saveBlockOnServer(userId: String) async -> Bool { await supabase.block(userId: userId) }
+    func removeBlockOnServer(userId: String) async -> Bool { await supabase.unblock(userId: userId) }
+
     /// Public profile fetch for CreatorProfileSheet — gets bio, socials, verified for any user.
     func fetchPublicProfile(username: String) async -> UserProfile? {
         await supabase.fetchProfile(username: username)
@@ -4032,7 +4037,7 @@ final class AppEnvironment {
             suggestions: picks,
             ownedIDs: own,
             viewedIDs: seen
-        )
+        ).filter { !CommunitySafety.shared.hides($0) }   // never someone you blocked
     }
 
     /// Personalized suggestions. Prefers the server RPC (cross-user, dwell-weighted) when signed in;

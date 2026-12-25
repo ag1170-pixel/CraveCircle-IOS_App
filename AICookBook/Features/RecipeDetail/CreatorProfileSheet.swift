@@ -32,6 +32,11 @@ struct CreatorProfileSheet: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
     @State private var profile: UserProfile?
+    @State private var community: CommunityRequest?
+
+    private var isMe: Bool {
+        CommunitySafety.key(handle) == CommunitySafety.key(environment.currentUser?.username)
+    }
 
     private var cleanHandle: String {
         handle.hasPrefix("@") ? handle : "@\(handle)"
@@ -88,7 +93,35 @@ struct CreatorProfileSheet: View {
                         .font(AppFont.body(16, weight: .semibold))
                         .foregroundStyle(AppTheme.accentInk)
                 }
+                if !isMe {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu {
+                            Button {
+                                community = CommunityRequest(kind: .report, target: .user(handle: handle))
+                            } label: {
+                                Label("Report \(cleanHandle)", systemImage: "exclamationmark.bubble")
+                            }
+                            if CommunitySafety.shared.isBlocked(handle) {
+                                Button {
+                                    Task { await CommunitySafety.shared.unblock(handle, environment: environment) }
+                                } label: {
+                                    Label("Unblock \(cleanHandle)", systemImage: "hand.raised.slash")
+                                }
+                            } else {
+                                Button(role: .destructive) {
+                                    community = CommunityRequest(kind: .block, target: .user(handle: handle))
+                                } label: {
+                                    Label("Block \(cleanHandle)", systemImage: "hand.raised")
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("More for \(cleanHandle)")
+                    }
+                }
             }
+            .communityActions($community)
             .task { profile = await environment.fetchPublicProfile(username: cleanHandle) }
         }
     }

@@ -3092,3 +3092,42 @@ final class ImportPreviewTests: XCTestCase {
         XCTAssertEqual(LibraryHomeShelf.jumpBackIn(library: [a, b], history: history).map(\.id), ["a", "b"])
     }
 }
+
+
+// MARK: - Community safety (report, block, rules)
+
+@MainActor
+final class CommunitySafetyTests: XCTestCase {
+    private func freshSafety() -> CommunitySafety {
+        let suite = "community-tests-\(UUID().uuidString)"
+        return CommunitySafety(defaults: UserDefaults(suiteName: suite) ?? .standard)
+    }
+
+    func testHandlesMatchWhateverTheirCaseAndAt() {
+        XCTAssertEqual(CommunitySafety.key("@Chef_Amy "), "chef_amy")
+        XCTAssertEqual(CommunitySafety.key(nil), "")
+    }
+
+    func testAReportedCommentHidesOnlyThatComment() {
+        let safety = freshSafety()
+        let rude = RecipeComment(recipeId: "r", authorName: "A", authorUsername: "@amy", text: "rude", timeAgo: "now")
+        let kind = RecipeComment(recipeId: "r", authorName: "A", authorUsername: "@amy", text: "nice", timeAgo: "now")
+        safety.hideComment(rude.id)
+        XCTAssertTrue(safety.hides(rude))
+        XCTAssertFalse(safety.hides(kind))
+        XCTAssertFalse(safety.isBlocked("@amy"))
+    }
+
+    func testRulesAgreementIsRemembered() {
+        let safety = freshSafety()
+        XCTAssertFalse(safety.acceptedRules)
+        safety.acceptRules()
+        XCTAssertTrue(safety.acceptedRules)
+    }
+
+    func testEveryReportReasonHasItsOwnCode() {
+        let codes = CommunityReportReason.allCases.map(\.code)
+        XCTAssertEqual(Set(codes).count, codes.count)
+        XCTAssertFalse(codes.contains(""))
+    }
+}

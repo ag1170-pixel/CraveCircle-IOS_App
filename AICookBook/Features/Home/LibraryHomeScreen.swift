@@ -63,7 +63,8 @@ struct LibraryHomeScreen: View {
                             incomingRequestIds: environment.incomingRequests.map(\.id))
                     }
             }
-            .onChange(of: showMealPlan || showNotifications) { _, pushed in environment.hidesImportFAB = pushed }
+            // The + button belongs to this page itself: any page pushed on top hides it (G10).
+            .onChange(of: showsPushedPage) { _, pushed in environment.hidesImportFAB = pushed }
             .sheet(isPresented: $showPro) {
                 ProSheet()
                     .presentationDetents([.large])
@@ -72,6 +73,12 @@ struct LibraryHomeScreen: View {
             }
         }
         .tint(AppTheme.accentInk)
+    }
+
+    /// True while a page is pushed on this stack. Every `navigationDestination` must be listed
+    /// here, or the + button floats over that page (guardrail G10 checks it).
+    private var showsPushedPage: Bool {
+        showMealPlan || showNotifications
     }
 
     // MARK: Top bar and heading

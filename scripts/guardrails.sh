@@ -33,8 +33,8 @@ swift_grep() { # extended regex over app Swift files
 
 if [ "${1:-}" = "--list" ]; then
     sed -n '/^# RULES/,/^# G10 The + button stays off pages pushed from Home: it floated over Notifications, Library and
-#     See all (2026-12-19). Each `navigationDestination` binding in HomeScreen must be listed in
-#     `showsPushedPage`, which hides the button.
+#     See all (2026-12-19). Each `navigationDestination` binding in HomeScreen (Discover) and
+#     LibraryHomeScreen (Home, 2026-12-25) must be listed in `showsPushedPage`, which hides it.
 # G11 Studio publishes only the creator's own media picked from their phone: no link field, paste
 #     or link import in Studio (owner call 2026-12-19: a pasted reel is someone else's content).
 #     Link imports belong in the + sheet, and stay private to the importer.
@@ -149,14 +149,15 @@ for f in $(grep -rlE 'matching: \.videos' AICookBook --include='*.swift'); do
 done
 if [ -z "$out" ]; then pass; else fail 'Load picked videos with loadTransferable(type: VideoFile.self); keep the file extension.' "$out"; fi
 
-rule G10 "pages pushed from Home hide the + button"
-home=AICookBook/Features/Home/HomeScreen.swift
-pushed=$(sed -n '/var showsPushedPage: Bool {/,/^    }/p' "$home")
+rule G10 "pages pushed from Home and Discover hide the + button"
 out=""
-for b in $(grep -oE 'navigationDestination\((isPresented|item): \$[A-Za-z]+' "$home" | sed 's/.*\$//'); do
-    printf '%s' "$pushed" | grep -qw "$b" || out="$out$home: $b is pushed but not in showsPushedPage"$'\n'
+for home in AICookBook/Features/Home/HomeScreen.swift AICookBook/Features/Home/LibraryHomeScreen.swift; do
+    pushed=$(sed -n '/var showsPushedPage: Bool {/,/^    }/p' "$home")
+    for b in $(grep -oE 'navigationDestination\((isPresented|item): \$[A-Za-z]+' "$home" | sed 's/.*\$//'); do
+        printf '%s' "$pushed" | grep -qw "$b" || out="$out$home: $b is pushed but not in showsPushedPage"$'\n'
+    done
 done
-if [ -z "$out" ]; then pass; else fail 'Add the binding to showsPushedPage in HomeScreen.swift.' "$out"; fi
+if [ -z "$out" ]; then pass; else fail 'Add the binding to showsPushedPage in that file.' "$out"; fi
 
 rule G11 "Studio never imports from a link"
 out=$(grep -nE 'TextField|PasteButton|UIPasteboard|startImport\(|importFromSharedURL|reelLink' AICookBook/Features/Profile/StudioScreen.swift)

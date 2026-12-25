@@ -987,8 +987,9 @@ struct HomeScreen: View {
     }
 
     /// Allowed by the person's diet, allergy and health rules (no hard flag).
+    /// Diet and allergy rules hold, and nothing from someone you blocked.
     private func fitsRules(_ r: Recipe) -> Bool {
-        !environment.healthFlags(for: r).contains(where: \.hard)
+        !environment.healthFlags(for: r).contains(where: \.hard) && !CommunitySafety.shared.hides(r)
     }
 
     private func metaLine(_ r: Recipe) -> String { Self.metaLine(r) }
