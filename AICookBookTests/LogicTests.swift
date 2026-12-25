@@ -3415,3 +3415,14 @@ final class PrivateImportSyncTests: XCTestCase {
         XCTAssertEqual(PrivateImportSync.toUpload(local: ["a", "b", "new"], onServer: ["a", "b"], edited: ["b"]), ["b", "new"])
     }
 }
+
+/// A batch the database accepts has one set of fields per request (2026-12-26: a phone's three
+/// imports, one with a cook time, were refused together and never synced).
+final class RecipeRowBatchesTests: XCTestCase {
+    func testRowsWithDifferentFieldsGoInSeparateRequests() {
+        let rows: [[String: Any]] = [["id": "jalebi", "cook_time": 20], ["id": "maggi"], ["id": "jollof"]]
+        let groups = RecipeRowBatches.split(rows)
+        XCTAssertEqual(groups.count, 2)
+        XCTAssertEqual(groups.map { $0.compactMap { $0["id"] as? String } }, [["jalebi"], ["maggi", "jollof"]])
+    }
+}
