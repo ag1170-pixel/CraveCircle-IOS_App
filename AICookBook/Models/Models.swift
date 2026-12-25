@@ -161,6 +161,9 @@ enum RecipeVisibility: String, Codable {
     /// Shared by link (2026-12-25): anyone holding its link can open it; never in Discover,
     /// search or any feed (supabase/20261225_recipe_links.sql).
     case link
+    /// Only its owner, on any of their devices (2026-12-26): how imported recipes sync
+    /// (supabase/20261226_private_imports.sql).
+    case `private`
 }
 
 /// A user's request to become a creator — submitted with their social handle for verification,

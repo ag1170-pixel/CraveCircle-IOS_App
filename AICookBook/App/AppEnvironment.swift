@@ -726,7 +726,11 @@ final class AppEnvironment {
             await LiveSync.shared.start(
                 userId: uid, supabaseURL: config.supabaseURL, anonKey: config.supabaseAnonKey,
                 token: { await db.currentPass() },
-                onChange: { [weak self] in await self?.hydrateLikesAndSavesFromServer() })
+                onChange: { [weak self] what in
+                    // A like or save re-reads likes and saves; a new, edited or deleted recipe
+                    // (an import on another phone) re-reads recipes too.
+                    if what == "recipes" { await self?.refreshRecipes() } else { await self?.hydrateLikesAndSavesFromServer() }
+                })
         }
     }
 
@@ -1428,6 +1432,10 @@ final class AppEnvironment {
             }          // single assignment → one persist
             if added > 0 { hasMoreRecipes = true }   // new content available to scroll
         }
+        // Imports edited on this phone, taken before the publish step below drops their markers.
+        let editedImports = unsyncedRecipeIds.filter { id in
+            recipes.first(where: { $0.id == id })?.staysOnThisPhone == true
+        }
         // PUSH — send only a creator's or admin's original Studio work. Imported material is
         // library-only by policy, regardless of who imported it.
         if canPublish, supabase.hasSession, let uid = currentUser?.id {
@@ -1496,8 +1504,48 @@ final class AppEnvironment {
                 }
             }
         }
+        await syncPrivateImports(edited: editedImports)
         // Pull shares (Sent + Received) so the "Shared with you" inbox stays current.
         await syncShares()
+    }
+
+    /// Imported recipes on all of your own devices, privately (owner call 2026-12-26). Never
+    /// public: they go up as visibility .private (only you) or stay .link if you shared them.
+    ///  1. An import this account had on the server and no longer has was deleted on another
+    ///     device: it goes here too.
+    ///  2. Imports the server doesn't have yet, and imports edited here, go up (cover included).
+    ///  3. The download in syncRecipes brings the other devices' imports here.
+    private func syncPrivateImports(edited: Set<String>) async {
+        guard !isGuest, hasRealSession, let uid = currentUser?.id, !uid.isEmpty,
+              let onServer = await supabase.myRecipeIds() else { return }
+        let key = AccountScope.defaultsKey(userId: uid, key: "private_imports_on_server")
+        var known = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        let mine = recipes.filter { $0.ownerId == uid && $0.staysOnThisPhone }
+
+        let gone = PrivateImportSync.deletedElsewhere(local: mine.map(\.id), knownOnServer: known, onServer: onServer)
+        if !gone.isEmpty {
+            recipes.removeAll { gone.contains($0.id) }
+            known.subtract(gone)
+        }
+        known.formUnion(Set(mine.map(\.id)).intersection(onServer))
+
+        let send = PrivateImportSync.toUpload(local: mine.map(\.id), onServer: onServer, edited: edited)
+        var batch: [Recipe] = []
+        for id in send {
+            guard let local = recipes.first(where: { $0.id == id }) else { continue }
+            var copy = LibraryLanguage.uploadCopy(local, entry: libraryLanguage[id])
+            copy.visibility = local.visibility == .link ? .link : .private
+            if let url = await uploadedThumbnailURL(for: copy) {
+                copy.thumbnailUrl = url
+                if let i = recipes.firstIndex(where: { $0.id == id }) { recipes[i].thumbnailUrl = url }
+            }
+            batch.append(copy)
+        }
+        if !batch.isEmpty, case .ok = await supabase.upsertRecipes(batch, ownerId: uid) {
+            known.formUnion(batch.map(\.id))
+            unsyncedRecipeIds.subtract(batch.map(\.id))
+        }
+        UserDefaults.standard.set(Array(known), forKey: key)
     }
 
     /// Upload a device-local cover (not http/https) to public Storage and return the public URL,
@@ -3304,6 +3352,8 @@ final class AppEnvironment {
         if let url = await uploadedThumbnailURL(for: copy) { copy.thumbnailUrl = url }
         switch await supabase.upsertRecipes([copy], ownerId: uid) {
         case .ok:
+            // Keep it shareable: the private sync of imports leaves a .link recipe as .link.
+            if let i = recipes.firstIndex(where: { $0.id == recipe.id }) { recipes[i].visibility = .link }
             return .ready
         case .unauthorized:
             if await authClient.refreshSessionIfPossible(),

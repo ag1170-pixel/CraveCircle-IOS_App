@@ -34,7 +34,7 @@ final class LiveSync {
     /// keeps the connection that's there.
     func start(userId: String, supabaseURL: URL, anonKey: String,
                token: @escaping @Sendable () async -> String?,
-               onChange: @escaping @MainActor () async -> Void) async {
+               onChange: @escaping @MainActor (_ what: String) async -> Void) async {
         guard userId != self.userId || channel == nil else { return }
         await stop()
         self.userId = userId
@@ -49,8 +49,9 @@ final class LiveSync {
         self.client = client
         self.channel = channel
         listening = Task { [weak self] in
-            for await _ in changes {
-                self?.changed(onChange)
+            for await change in changes {
+                // user_sync.what: "recipe_likes", "recipe_saves" or "recipes".
+                self?.changed(change.record["what"]?.stringValue ?? "", onChange)
             }
         }
         await channel.subscribe()
@@ -72,13 +73,31 @@ final class LiveSync {
         await client?.setAuth()
     }
 
-    /// Several changes in a row (a double tap, a save and a like) re-read once.
-    private func changed(_ onChange: @escaping @MainActor () async -> Void) {
+    /// Several changes in a row (a double tap, a save and a like) re-read once; a recipe change
+    /// in the burst wins, since re-reading recipes re-reads likes and saves as well.
+    private var pendingWhat = ""
+    private func changed(_ what: String, _ onChange: @escaping @MainActor (_ what: String) async -> Void) {
+        if pendingWhat != "recipes" { pendingWhat = what }
         nudge?.cancel()
         nudge = Task {
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            await onChange()
+            let what = pendingWhat
+            pendingWhat = ""
+            await onChange(what)
         }
+    }
+}
+
+/// Which imports go up, and which were deleted on another device. Plain rules, tested.
+enum PrivateImportSync {
+    /// Imports this device knew were on the server and the server no longer has.
+    static func deletedElsewhere(local: [String], knownOnServer: Set<String>, onServer: Set<String>) -> Set<String> {
+        Set(local).intersection(knownOnServer).subtracting(onServer)
+    }
+
+    /// New here (the server never had it) or edited here.
+    static func toUpload(local: [String], onServer: Set<String>, edited: Set<String>) -> [String] {
+        local.filter { !onServer.contains($0) || edited.contains($0) }
     }
 }

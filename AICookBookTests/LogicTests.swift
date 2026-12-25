@@ -3403,3 +3403,15 @@ final class SessionClockTests: XCTestCase {
         func bump() { value += 1 }
     }
 }
+
+/// Imported recipes reach your other devices, privately (2026-12-26).
+final class PrivateImportSyncTests: XCTestCase {
+    func testAnImportDeletedOnAnotherDeviceGoesHereToo() {
+        let gone = PrivateImportSync.deletedElsewhere(local: ["a", "b", "new"], knownOnServer: ["a", "b"], onServer: ["a"])
+        XCTAssertEqual(gone, ["b"], "'new' was never on the server: it's waiting to go up, not deleted")
+    }
+
+    func testOnlyNewOrEditedImportsGoUp() {
+        XCTAssertEqual(PrivateImportSync.toUpload(local: ["a", "b", "new"], onServer: ["a", "b"], edited: ["b"]), ["b", "new"])
+    }
+}
