@@ -38,9 +38,16 @@ struct RecipeCommentsSection: View {
     @State private var pickedImage: UIImage?
     @State private var notice: String?
     @FocusState private var isFocused: Bool
+    @State private var community: CommunityRequest?
+    @State private var showRules = false
 
+    /// Comments by people you blocked, and ones you reported, never show.
     private var comments: [RecipeComment] {
-        environment.comments(for: recipeId)
+        environment.comments(for: recipeId).filter { !CommunitySafety.shared.hides($0) }
+    }
+
+    private func isMine(_ comment: RecipeComment) -> Bool {
+        CommunitySafety.key(comment.authorUsername) == CommunitySafety.key(environment.currentUser?.username)
     }
 
     private var canPost: Bool {
@@ -49,6 +56,12 @@ struct RecipeCommentsSection: View {
 
     private func post() {
         guard canPost, !isSubmitting else { return }
+        // The community rules are agreed to once, before the first comment.
+        guard CommunitySafety.shared.acceptedRules else {
+            isFocused = false
+            showRules = true
+            return
+        }
         let text = commentText
         let image = pickedImage
         isSubmitting = true
@@ -185,6 +198,18 @@ struct RecipeCommentsSection: View {
                         // delete server-side (author, recipe owner, admin). Everyone else sees
                         // no affordance, so it doesn't look like a broken button.
                         .contextMenu {
+                            if !isMine(comment) {
+                                Button {
+                                    community = CommunityRequest(kind: .report, target: .comment(comment))
+                                } label: {
+                                    Label("Report comment", systemImage: "exclamationmark.bubble")
+                                }
+                                Button(role: .destructive) {
+                                    community = CommunityRequest(kind: .block, target: .comment(comment))
+                                } label: {
+                                    Label("Block \(CommunityTarget.comment(comment).shownHandle)", systemImage: "hand.raised")
+                                }
+                            }
                             if environment.canDeleteComment(comment, recipeId: recipeId) {
                                 Button(role: .destructive) {
                                     Haptics.warning()
@@ -202,6 +227,11 @@ struct RecipeCommentsSection: View {
                     }
                 }
             }
+        }
+        .communityActions($community)
+        .sheet(isPresented: $showRules) {
+            CommunityRulesSheet(onAgree: post)
+                .presentationDragIndicator(.visible)
         }
         .task(id: recipeId) {
             while !Task.isCancelled {

@@ -247,6 +247,37 @@ struct SupabaseData {
         return true
     }
 
+    // MARK: - Blocks (supabase/20261225_blocks.sql)
+
+    /// The people this account blocked (their user ids). Nil when the server can't be read, so a
+    /// failed read never un-hides anyone on this phone.
+    func blockedUserIds() async -> [String]? {
+        guard hasSession, let req = request(path: "rest/v1/blocks?select=blocked_id", method: "GET") else { return nil }
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        return rows.compactMap { $0["blocked_id"] as? String }
+    }
+
+    /// Save a block on the server. A repeat block of the same person is fine (true).
+    func block(userId: String) async -> Bool {
+        guard let uid = currentUserId(), uid != userId, var req = request(path: "rest/v1/blocks") else { return false }
+        req.setValue("return=minimal,resolution=ignore-duplicates", forHTTPHeaderField: "Prefer")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["blocker_id": uid, "blocked_id": userId])
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) || http.statusCode == 409 else { return false }
+        return true
+    }
+
+    func unblock(userId: String) async -> Bool {
+        guard let uid = currentUserId(),
+              var req = request(path: "rest/v1/blocks?blocker_id=eq.\(uid)&blocked_id=eq.\(userId)", method: "DELETE") else { return false }
+        req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
+        return true
+    }
+
     /// Admin-only: disable another user. The server trigger `enforce_disabled_admin_only`
     /// rejects anything that isn't an admin even if the UI slips through.
     func setUserDisabled(userId: String, disabled: Bool) async -> Bool {

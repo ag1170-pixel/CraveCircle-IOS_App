@@ -667,6 +667,8 @@ struct MainTabView: View {
         .task {
             await environment.refreshRecipes()
             await environment.fetchSuggestedFeed(force: true)
+            // Blocks made on another phone arrive; blocks made offline are saved to the account.
+            await CommunitySafety.shared.syncWithServer(environment)
         }
         .onChange(of: environment.pendingSearchFocus) { _, want in
             guard want else { return }

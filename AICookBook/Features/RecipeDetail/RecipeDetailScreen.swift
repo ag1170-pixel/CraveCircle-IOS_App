@@ -74,6 +74,7 @@ struct RecipeDetailScreen: View {
     @State private var heartBurstY: CGFloat = 0
     @State private var showOriginalRecipeInfo = false
     @State private var showReportSheet = false
+    @State private var community: CommunityRequest?
     @State private var showCustomizationMenu = false
     @State private var showScaleRecipeSheet = false
     @State private var showAddToGrocerySheet = false
@@ -342,6 +343,7 @@ struct RecipeDetailScreen: View {
                     .presentationDragIndicator(.visible)
             }
         }
+        .communityActions($community)
         .sheet(isPresented: $showReportSheet) {
             ReportIssueSheet(recipe: recipe)
                 .presentationDetents([.large])
@@ -793,6 +795,22 @@ struct RecipeDetailScreen: View {
                         showReportSheet = true
                     } label: {
                         Label("Report Issue", systemImage: "exclamationmark.triangle")
+                    }
+
+                    // Someone else's recipe: report it to the team, or block its author.
+                    if !environment.isOwner(of: recipe), !CommunitySafety.key(recipe.ownerUsername).isEmpty {
+                        Button {
+                            Haptics.tap()
+                            community = CommunityRequest(kind: .report, target: .recipe(recipe))
+                        } label: {
+                            Label("Report recipe", systemImage: "flag")
+                        }
+                        Button(role: .destructive) {
+                            Haptics.tap()
+                            community = CommunityRequest(kind: .block, target: .recipe(recipe))
+                        } label: {
+                            Label("Block \(CommunityTarget.recipe(recipe).shownHandle)", systemImage: "hand.raised")
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis")

@@ -41,6 +41,8 @@ struct StudioScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var pickedPhotos: [PhotosPickerItem] = []
+    /// A draft waiting for the community rules to be agreed before its first publish.
+    @State private var rulesBeforePublish: String?
     @State private var pickedVideo: PhotosPickerItem?
     @State private var isLoadingMedia = false
     @State private var mediaError: String?
@@ -78,6 +80,13 @@ struct StudioScreen: View {
         .background(AppScreenBackground())
         .navigationTitle("Studio")
         .navigationBarTitleDisplayMode(.large)
+        .sheet(isPresented: Binding(get: { rulesBeforePublish != nil }, set: { if !$0 { rulesBeforePublish = nil } })) {
+            CommunityRulesSheet {
+                guard let id = rulesBeforePublish else { return }
+                rulesBeforePublish = nil
+                environment.publishDraft(recipeId: id)
+            }
+        }
         .alert("Couldn't add that", isPresented: Binding(get: { mediaError != nil }, set: { if !$0 { mediaError = nil } })) {
             Button("OK", role: .cancel) { mediaError = nil }
         } message: {
@@ -348,6 +357,11 @@ struct StudioScreen: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 Button {
+                    // The community rules are agreed to once, before the first post.
+                    guard CommunitySafety.shared.acceptedRules else {
+                        rulesBeforePublish = recipe.id
+                        return
+                    }
                     Haptics.success()
                     environment.publishDraft(recipeId: recipe.id)
                 } label: {

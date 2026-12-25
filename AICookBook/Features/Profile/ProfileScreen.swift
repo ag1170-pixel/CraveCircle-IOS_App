@@ -256,6 +256,12 @@ struct ProfileScreen: View {
                     showAccountSheet = true
                 }
                 SettingsDivider()
+                SettingLinkRow(icon: "hand.raised.fill", title: "Blocked accounts",
+                               detail: CommunitySafety.shared.blocked.isEmpty ? nil : "\(CommunitySafety.shared.blocked.count)",
+                               tint: .gray) {
+                    BlockedAccountsScreen()
+                }
+                SettingsDivider()
                 SettingLinkRow(icon: "questionmark.circle.fill", title: "Help & about", tint: .teal) {
                     HelpAndAboutScreen()
                 }

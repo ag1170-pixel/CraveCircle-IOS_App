@@ -286,10 +286,14 @@ struct HelpAndAboutScreen: View {
     @State private var showContactOptions = false
     @State private var activeSafariURL: IdentifiableURL?
     @State private var activeLegalDocument: LocalLegalDocument?
+    @State private var showCommunityRules = false
 
     var body: some View {
         ProfileMenuPage(title: "Help & about") {
             SettingsGroup(title: "Support") {
+                SettingRow(icon: "person.3.fill", title: "Community rules", tint: .indigo) { showCommunityRules = true }
+                    .sheet(isPresented: $showCommunityRules) { CommunityRulesSheet() }
+                SettingsDivider()
                 SettingRow(icon: "star.bubble.fill", title: "Give feedback", tint: .orange) { showFeedbackForm = true }
                 SettingsDivider()
                 SettingRow(icon: "envelope.fill", title: "Contact the team", tint: .pink) { showContactOptions = true }

@@ -15,7 +15,7 @@ struct CommunityRecipesScreen: View {
     private static let batchSize = 10
 
     private var recipes: [Recipe] {
-        environment.recipes.filter { !environment.isDraft(recipeId: $0.id) }
+        environment.recipes.filter { !environment.isDraft(recipeId: $0.id) && !CommunitySafety.shared.hides($0) }
     }
     private var visible: [Recipe] { Array(recipes.prefix(visibleCount)) }
     private var hasMore: Bool { visibleCount < recipes.count || environment.hasMoreRecipes }
