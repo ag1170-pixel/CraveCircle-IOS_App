@@ -12,7 +12,11 @@
 import SwiftUI
 
 struct DiscoverReelsPage: View {
+    /// The Reels button on Discover it grows out of, and shrinks back into (owner, 2026-12-25:
+    /// going back showed an empty background, not Discover).
+    static let zoomID = "discover-reels"
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.recipeZoomNamespace) private var zoomNamespace
     @State private var reel: [Recipe] = []
     @State private var currentID: String?
 
@@ -38,6 +42,20 @@ struct DiscoverReelsPage: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .toolbar(.hidden, for: .tabBar)
-            .leadingEdgeBack { dismiss() }
+            // iOS's own zoom: Discover stays drawn underneath while you swipe back.
+            .modifier(ReelsZoom(namespace: zoomNamespace))
+    }
+}
+
+/// Grow out of / shrink into the Reels button; a plain push when there's no namespace or with
+/// Reduce Motion on.
+private struct ReelsZoom: ViewModifier {
+    let namespace: Namespace.ID?
+    func body(content: Content) -> some View {
+        if let namespace {
+            content.recipeZoomDestination(from: DiscoverReelsPage.zoomID, in: namespace)
+        } else {
+            content
+        }
     }
 }
