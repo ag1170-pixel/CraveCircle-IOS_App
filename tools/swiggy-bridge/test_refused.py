@@ -35,11 +35,23 @@ class RefusedTests(unittest.TestCase):
     def test_an_answer_after_a_refusal_clears_it(self):
         with self.assertRaises(bridge.SwiggyRefused):
             self.post(403, "<html></html>")
+        bridge.SwiggyAccess.last_refused -= bridge.SwiggyAccess.PAUSE_SEC + 1   # the pause is over
         try:
             self.post(200, '{"jsonrpc":"2.0","id":1,"result":{}}')
         except Exception:
             pass                                   # parsing the reply is not what this test checks
         self.assertEqual(bridge.SwiggyAccess.snapshot()["state"], "ok")
+
+    def test_after_a_refusal_swiggy_is_not_asked_again_for_30_minutes(self):
+        with self.assertRaises(bridge.SwiggyRefused):
+            self.post(403, "<html></html>")
+        with mock.patch.object(bridge, "_http_json") as http, \
+             mock.patch.object(bridge._Limiter, "acquire"):
+            with self.assertRaises(bridge.SwiggyRefused):
+                self.server._post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            http.assert_not_called()                        # no request left our server
+        later = bridge.SwiggyAccess.last_refused + bridge.SwiggyAccess.PAUSE_SEC + 1
+        self.assertFalse(bridge.SwiggyAccess.paused(now=later), "after 30 minutes one call may try")
 
     def test_unknown_until_the_first_call(self):
         self.assertEqual(bridge.SwiggyAccess.snapshot(), {"state": "unknown", "lastOkAt": None, "lastRefusedAt": None})
