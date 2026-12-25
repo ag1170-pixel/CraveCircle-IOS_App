@@ -88,7 +88,7 @@ struct LibraryScreen: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: f.symbol).font(.system(size: 13, weight: .semibold))
-                            Text("\(f.title) \(recipes(f).count)")
+                            Text(f.title)   // no counts on the chips (owner call 2026-12-25)
                                 .font(AppFont.body(14, weight: on ? .bold : .semibold))
                                 .monospacedDigit()
                         }

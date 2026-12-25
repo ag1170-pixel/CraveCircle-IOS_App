@@ -46,6 +46,34 @@ struct SupabaseData {
         return t != "dev-preview-token"   // the DEBUG dev-bypass placeholder is not a real JWT
     }
 
+    /// Every database call goes through here (SessionKeeper.swift): the pass is renewed before it
+    /// runs out, and a 401 renews once and retries. Calls made without a session are left alone.
+    func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        var req = request
+        let anonBearer = "Bearer \(config.supabaseAnonKey)"
+        let signedIn = req.value(forHTTPHeaderField: "Authorization").map { $0 != anonBearer } ?? false
+        if signedIn, SessionClock.needsRenewal(tokenStore.readAccessToken()), await renewSession() {
+            stampToken(&req)
+        }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard signedIn, (response as? HTTPURLResponse)?.statusCode == 401, await renewSession() else {
+            return (data, response)
+        }
+        stampToken(&req)
+        return try await URLSession.shared.data(for: req)
+    }
+
+    func renewSession() async -> Bool {
+        let auth = SupabaseAuthClient(config: config, tokenStore: tokenStore)
+        return await SessionRefresher.shared.renew { await auth.refreshSessionIfPossible() }
+    }
+
+    private func stampToken(_ req: inout URLRequest) {
+        if let t = tokenStore.readAccessToken(), !t.isEmpty {
+            req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
+        }
+    }
+
     private func request(path: String, method: String = "POST") -> URLRequest? {
         guard !config.supabaseAnonKey.isEmpty,
               let url = URL(string: config.supabaseURL.absoluteString + "/" + path) else { return nil }
@@ -77,7 +105,7 @@ struct SupabaseData {
         }
         guard let body = try? JSONSerialization.data(withJSONObject: ["p_events": payload]) else { return false }
         req.httpBody = body
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -89,7 +117,7 @@ struct SupabaseData {
         guard hasSession, var req = request(path: "rest/v1/rpc/get_suggested_recipes") else { return nil }
         guard let body = try? JSONSerialization.data(withJSONObject: ["p_limit": limit]) else { return nil }
         req.httpBody = body
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? SupabaseRecipeDecoder.decode(data)
     }
@@ -124,7 +152,7 @@ struct SupabaseData {
     func fetchMyProfile() async -> UserProfile? {
         guard let uid = currentUserId(),
               let req = request(path: "rest/v1/profiles?select=*&id=eq.\(uid)&limit=1", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return (try? Self.decoder().decode([UserProfile].self, from: data))?.first
     }
@@ -137,7 +165,7 @@ struct SupabaseData {
               var req = request(path: "rest/v1/profiles?id=eq.\(uid)", method: "PATCH") else { return false }
         req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["role": role.rawValue])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -149,7 +177,7 @@ struct SupabaseData {
               var req = request(path: "rest/v1/profiles?id=eq.\(uid)", method: "PATCH") else { return false }
         req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["onboarded_at": ISO8601DateFormatter().string(from: Date())])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -184,7 +212,7 @@ struct SupabaseData {
         guard !body.isEmpty else { return .ok }
         req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse else { return .failed(nil) }
         if (200..<300).contains(http.statusCode) { return .ok }
         // Postgres unique-violation (SQLSTATE 23505). Supabase surfaces it as {code: "23505", …}.
@@ -206,7 +234,7 @@ struct SupabaseData {
         ]
         req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -216,7 +244,7 @@ struct SupabaseData {
     func adminSignals(topN: Int = 10) async -> AdminSignals? {
         guard var req = request(path: "rest/v1/rpc/admin_signals", method: "POST") else { return nil }
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["top_n": topN])
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? Self.decoder().decode(AdminSignals.self, from: data)
     }
@@ -227,7 +255,7 @@ struct SupabaseData {
         guard var req = request(path: "rest/v1/profiles?id=eq.\(userId)", method: "PATCH") else { return false }
         req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["verified": verified])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -242,7 +270,7 @@ struct SupabaseData {
         ]
         if let note, !note.isEmpty { row["note"] = note }
         req.httpBody = try? JSONSerialization.data(withJSONObject: row)
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -264,7 +292,7 @@ struct SupabaseData {
         guard hasSession,
               let req = request(path: "rest/v1/reports?select=id,target_type,target_id,reason,note,status,created_at&status=eq.open&order=created_at.desc&limit=200",
                                 method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? Self.decoder().decode([CommunityReportRow].self, from: data)
     }
@@ -277,7 +305,7 @@ struct SupabaseData {
         req.httpBody = try? JSONSerialization.data(withJSONObject: [
             "status": "closed", "reviewed_by": uid, "reviewed_at": ISO8601DateFormatter().string(from: Date())
         ])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -286,7 +314,7 @@ struct SupabaseData {
     func commentText(id: String) async -> String? {
         guard let enc = id.lowercased().addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let req = request(path: "rest/v1/comments?select=text&id=eq.\(enc)&limit=1", method: "GET"),
-              let (data, resp) = try? await URLSession.shared.data(for: req),
+              let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
         return rows.first?["text"] as? String
@@ -298,7 +326,7 @@ struct SupabaseData {
     /// failed read never un-hides anyone on this phone.
     func blockedUserIds() async -> [String]? {
         guard hasSession, let req = request(path: "rest/v1/blocks?select=blocked_id", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
         return rows.compactMap { $0["blocked_id"] as? String }
@@ -309,7 +337,7 @@ struct SupabaseData {
         guard let uid = currentUserId(), uid != userId, var req = request(path: "rest/v1/blocks") else { return false }
         req.setValue("return=minimal,resolution=ignore-duplicates", forHTTPHeaderField: "Prefer")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["blocker_id": uid, "blocked_id": userId])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) || http.statusCode == 409 else { return false }
         return true
     }
@@ -318,7 +346,7 @@ struct SupabaseData {
         guard let uid = currentUserId(),
               var req = request(path: "rest/v1/blocks?blocker_id=eq.\(uid)&blocked_id=eq.\(userId)", method: "DELETE") else { return false }
         req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -329,7 +357,7 @@ struct SupabaseData {
         guard var req = request(path: "rest/v1/profiles?id=eq.\(userId)", method: "PATCH") else { return false }
         req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["disabled": disabled])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -338,7 +366,7 @@ struct SupabaseData {
     /// and verified status for a creator the viewer hasn't signed in as.
     func fetchProfile(id: String) async -> UserProfile? {
         guard let req = request(path: "rest/v1/profiles?select=*&id=eq.\(id)&limit=1", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return (try? Self.decoder().decode([UserProfile].self, from: data))?.first
     }
@@ -349,7 +377,7 @@ struct SupabaseData {
         let clean = username.hasPrefix("@") ? String(username.dropFirst()) : username
         let enc = clean.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? clean
         guard let req = request(path: "rest/v1/profiles?select=*&username=ilike.\(enc)&limit=1", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return (try? Self.decoder().decode([UserProfile].self, from: data))?.first
     }
@@ -365,7 +393,7 @@ struct SupabaseData {
         if let note, !note.isEmpty { row["note"] = note }
         guard let body = try? JSONSerialization.data(withJSONObject: row) else { return false }
         req.httpBody = body
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -374,7 +402,7 @@ struct SupabaseData {
     func fetchMyCreatorRequests() async -> [CreatorRequest]? {
         guard hasSession,
               let req = request(path: "rest/v1/creator_requests?select=*&order=created_at.desc", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? Self.decoder().decode([CreatorRequest].self, from: data)
     }
@@ -383,7 +411,7 @@ struct SupabaseData {
     func fetchPendingCreatorRequests() async -> [CreatorRequest]? {
         guard hasSession,
               let req = request(path: "rest/v1/creator_requests?select=*&status=eq.pending&order=created_at.asc", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? Self.decoder().decode([CreatorRequest].self, from: data)
     }
@@ -395,7 +423,7 @@ struct SupabaseData {
             "requester_id": fromUserId, "addressee_id": toUserId
         ]) else { return false }
         req.httpBody = body
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -403,7 +431,7 @@ struct SupabaseData {
     func fetchFriendships() async -> [RemoteFriendship]? {
         guard hasSession,
               let req = request(path: "rest/v1/friendships?select=id,requester_id,addressee_id,status&order=created_at.desc", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? Self.decoder().decode([RemoteFriendship].self, from: data)
     }
@@ -412,7 +440,7 @@ struct SupabaseData {
         let unique = Array(Set(ids)).filter { !$0.isEmpty }
         guard hasSession, !unique.isEmpty,
               let req = request(path: "rest/v1/profiles?id=in.(\(unique.joined(separator: ",")))&select=id,username,full_name", method: "GET") else { return [:] }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let rows = try? Self.decoder().decode([RemoteProfileName].self, from: data) else { return [:] }
         var out: [String: (name: String, username: String)] = [:]
@@ -427,7 +455,7 @@ struct SupabaseData {
         guard hasSession, var req = request(path: "rest/v1/friendships?id=eq.\(id.uuidString.lowercased())", method: "PATCH") else { return false }
         req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["status": "accepted"])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -435,7 +463,7 @@ struct SupabaseData {
     func deleteFriendship(id: UUID) async -> Bool {
         guard hasSession,
               let req = request(path: "rest/v1/friendships?id=eq.\(id.uuidString.lowercased())", method: "DELETE") else { return false }
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -444,14 +472,14 @@ struct SupabaseData {
     func noteSearchMiss(_ query: String) async {
         guard hasSession, var req = request(path: "rest/v1/rpc/note_search_miss") else { return }
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["p_query": query])
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await send(req)
     }
 
     /// Dishes that crossed the demand line. Empty for anyone who is not an admin.
     func fetchSearchDemands() async -> [SearchDemandAlert]? {
         guard hasSession,
               let req = request(path: "rest/v1/admin_alerts?kind=eq.search_demand&select=*&order=ask_count.desc", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? Self.decoder().decode([SearchDemandAlert].self, from: data)
     }
@@ -467,13 +495,13 @@ struct SupabaseData {
             guard var req = request(path: "rest/v1/recipe_likes", method: "POST") else { return false }
             req.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
             req.httpBody = try? JSONSerialization.data(withJSONObject: ["user_id": uid, "recipe_id": recipeId])
-            guard let (_, resp) = try? await URLSession.shared.data(for: req),
+            guard let (_, resp) = try? await send(req),
                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
             return true
         } else {
             let path = "rest/v1/recipe_likes?user_id=eq.\(uid)&recipe_id=eq.\(recipeId)"
             guard let req = request(path: path, method: "DELETE") else { return false }
-            guard let (_, resp) = try? await URLSession.shared.data(for: req),
+            guard let (_, resp) = try? await send(req),
                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
             return true
         }
@@ -486,13 +514,13 @@ struct SupabaseData {
             guard var req = request(path: "rest/v1/recipe_saves", method: "POST") else { return false }
             req.setValue("resolution=ignore-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
             req.httpBody = try? JSONSerialization.data(withJSONObject: ["user_id": uid, "recipe_id": recipeId])
-            guard let (_, resp) = try? await URLSession.shared.data(for: req),
+            guard let (_, resp) = try? await send(req),
                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
             return true
         } else {
             let path = "rest/v1/recipe_saves?user_id=eq.\(uid)&recipe_id=eq.\(recipeId)"
             guard let req = request(path: path, method: "DELETE") else { return false }
-            guard let (_, resp) = try? await URLSession.shared.data(for: req),
+            guard let (_, resp) = try? await send(req),
                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
             return true
         }
@@ -513,7 +541,7 @@ struct SupabaseData {
     private func fetchRecent<T: Decodable>(table: String, limit: Int) async -> [T]? {
         guard let uid = currentUserId(),
               let req = request(path: "rest/v1/\(table)?select=recipe_id&user_id=eq.\(uid)&order=created_at.desc&limit=\(limit)", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? JSONDecoder().decode([T].self, from: data)
     }
@@ -523,7 +551,7 @@ struct SupabaseData {
     /// SECURITY DEFINER RPC. Returns true on 2xx.
     func deleteMyAccount() async -> Bool {
         guard hasSession, let req = request(path: "rest/v1/rpc/delete_me", method: "POST") else { return false }
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -532,7 +560,7 @@ struct SupabaseData {
         guard hasSession, var req = request(path: "rest/v1/rpc/decide_creator_request") else { return false }
         guard let body = try? JSONSerialization.data(withJSONObject: ["p_request_id": id, "p_approve": approve]) else { return false }
         req.httpBody = body
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -545,7 +573,7 @@ struct SupabaseData {
     @concurrent
     func fetchRecipes(limit: Int = 200, offset: Int = 0) async -> [Recipe]? {
         guard let req = request(path: "rest/v1/recipes?select=*&order=updated_at.desc&limit=\(limit)&offset=\(offset)", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? SupabaseRecipeDecoder.decode(data)
     }
@@ -556,7 +584,7 @@ struct SupabaseData {
     func fetchRecipe(id: String) async -> Recipe? {
         guard let enc = id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let req = request(path: "rest/v1/recipes?select=*&id=eq.\(enc)&limit=1", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return (try? SupabaseRecipeDecoder.decode(data))?.first
     }
@@ -566,7 +594,7 @@ struct SupabaseData {
     func recipeByLink(id: String) async -> Recipe? {
         guard hasSession, var req = request(path: "rest/v1/rpc/recipe_by_link") else { return nil }
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["p_id": id])
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return (try? SupabaseRecipeDecoder.decode(data))?.first
     }
@@ -595,7 +623,7 @@ struct SupabaseData {
         }
         guard let body = try? JSONSerialization.data(withJSONObject: rows) else { return .failed("Couldn't encode recipes") }
         req.httpBody = body
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse else { return .failed("Network request failed") }
         if (200..<300).contains(http.statusCode) { return .ok }
         if http.statusCode == 401 { return .unauthorized }
@@ -621,7 +649,7 @@ struct SupabaseData {
         ]
         guard let body = try? JSONSerialization.data(withJSONObject: row) else { return false }
         req.httpBody = body
-        guard let (_, response) = try? await URLSession.shared.data(for: req),
+        guard let (_, response) = try? await send(req),
               let http = response as? HTTPURLResponse else { return false }
         return (200..<300).contains(http.statusCode)
     }
@@ -632,7 +660,7 @@ struct SupabaseData {
         guard hasSession, let userId = currentUserId(),
               let encodedUserId = userId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let req = request(path: "rest/v1/user_feedback?select=id&user_id=eq.\(encodedUserId)&kind=eq.nps&limit=1", method: "GET"),
-              let (data, response) = try? await URLSession.shared.data(for: req),
+              let (data, response) = try? await send(req),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
         return !rows.isEmpty
@@ -647,7 +675,7 @@ struct SupabaseData {
         }
         guard hasSession,
               let req = request(path: "rest/v1/user_feedback?\(query)", method: "GET"),
-              let (data, response) = try? await URLSession.shared.data(for: req),
+              let (data, response) = try? await send(req),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return [] }
         return (try? Self.decoder().decode([UserFeedbackRow].self, from: data)) ?? []
     }
@@ -659,7 +687,7 @@ struct SupabaseData {
               var req = request(path: "rest/v1/user_feedback?id=eq.\(encodedID)", method: "PATCH") else { return false }
         req.setValue("return=minimal", forHTTPHeaderField: "Prefer")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["status": status])
-        guard let (_, response) = try? await URLSession.shared.data(for: req),
+        guard let (_, response) = try? await send(req),
               let http = response as? HTTPURLResponse else { return false }
         return (200..<300).contains(http.statusCode)
     }
@@ -675,7 +703,7 @@ struct SupabaseData {
         // Covers are content-addressed by recipe id, so they can cache hard (CDN + client).
         req.setValue("public, max-age=31536000, immutable", forHTTPHeaderField: "Cache-Control")
         req.httpBody = data
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return config.supabaseURL.absoluteString + "/storage/v1/object/public/recipe-thumbnails/\(path)"
     }
@@ -685,7 +713,7 @@ struct SupabaseData {
         guard hasSession,
               let req = request(path: "rest/v1/recipes?id=eq.\(id)&owner_id=eq.\(ownerId)", method: "DELETE") else { return false }
         do {
-            let (_, response) = try await URLSession.shared.data(for: req)
+            let (_, response) = try await send(req)
             if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) { return true }
         } catch {}
         return false
@@ -699,7 +727,7 @@ struct SupabaseData {
         guard !handle.isEmpty,
               let enc = handle.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let req = request(path: "rest/v1/profiles?select=id&username=ilike.\(enc)&limit=1", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return nil }
         return rows.first?["id"] as? String
@@ -714,7 +742,7 @@ struct SupabaseData {
         if let thumbnail { row["recipe_thumbnail"] = thumbnail }
         guard let body = try? JSONSerialization.data(withJSONObject: row) else { return false }
         req.httpBody = body
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -723,7 +751,7 @@ struct SupabaseData {
     func fetchShares() async -> [SharedRecipeRecord]? {
         guard hasSession,
               let req = request(path: "rest/v1/shares?select=*&order=created_at.desc&limit=200", method: "GET") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? Self.decoder().decode([SharedRecipeRecord].self, from: data)
     }
@@ -736,12 +764,12 @@ struct SupabaseData {
             req.setValue("resolution=merge-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
             guard let body = try? JSONSerialization.data(withJSONObject: ["creator_id": creatorId]) else { return false }
             req.httpBody = body
-            guard let (_, resp) = try? await URLSession.shared.data(for: req),
+            guard let (_, resp) = try? await send(req),
                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
             return true
         } else {
             guard let req = request(path: "rest/v1/follows?creator_id=eq.\(creatorId)", method: "DELETE") else { return false }
-            guard let (_, resp) = try? await URLSession.shared.data(for: req),
+            guard let (_, resp) = try? await send(req),
                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
             return true
         }
@@ -758,7 +786,7 @@ struct SupabaseData {
                 method: "GET"
               ) else { return nil }
         req.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let rows = try? Self.decoder().decode([RemoteCommentRow].self, from: data) else { return nil }
         return rows.map { $0.comment }
@@ -779,7 +807,7 @@ struct SupabaseData {
         if let url = comment.imageURL { row["image_url"] = url }
         guard let body = try? JSONSerialization.data(withJSONObject: row) else { return false }
         req.httpBody = body
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -805,7 +833,7 @@ struct SupabaseData {
         } else {
             req = request(path: "rest/v1/comment_likes?comment_id=eq.\(id)&user_id=eq.\(uid)", method: "DELETE")
         }
-        guard let req, let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let req, let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse else { return false }
         return (200..<300).contains(http.statusCode)
     }
@@ -816,7 +844,7 @@ struct SupabaseData {
         guard var req = request(path: "rest/v1/rpc/comment_like_counts") else { return nil }
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["p_recipe": recipeId])
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let rows = try? JSONDecoder().decode([Row].self, from: data) else { return nil }
         return Dictionary(rows.map { ($0.comment_id, ($0.likes, $0.liked_by_me)) }, uniquingKeysWith: { a, _ in a })
@@ -827,7 +855,7 @@ struct SupabaseData {
         struct Row: Decodable { let recipe_id: String; let likes: Int }
         guard !ids.isEmpty, var req = request(path: "rest/v1/rpc/recipe_like_counts") else { return nil }
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["p_ids": ids])
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let rows = try? JSONDecoder().decode([Row].self, from: data) else { return nil }
         return Dictionary(rows.map { ($0.recipe_id, $0.likes) }, uniquingKeysWith: { a, _ in a })
@@ -847,7 +875,7 @@ struct SupabaseData {
             "slot": meal.slot.rawValue
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: row)
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -856,7 +884,7 @@ struct SupabaseData {
         guard hasSession,
               let enc = id.uuidString.lowercased().addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let req = request(path: "rest/v1/meal_plan?id=eq.\(enc)", method: "DELETE") else { return false }
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -873,7 +901,7 @@ struct SupabaseData {
             let slot: String
             let created_at: Date?
         }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         let rows = (try? Self.decoder().decode([Row].self, from: data)) ?? []
         return rows.compactMap { r in
@@ -891,7 +919,7 @@ struct SupabaseData {
         // Column name differs per table: comments uses `author_id`, everyone else `user_id`.
         let col = (table == "comments") ? "author_id" : "user_id"
         guard let req = request(path: "rest/v1/\(table)?\(col)=eq.\(uid)", method: "DELETE") else { return false }
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
@@ -905,7 +933,7 @@ struct SupabaseData {
               let enc = id.uuidString.lowercased().addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               var req = request(path: "rest/v1/comments?id=eq.\(enc)", method: "DELETE") else { return false }
         req.setValue("return=representation", forHTTPHeaderField: "Prefer")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let rows = try? JSONDecoder().decode([DeletedRow].self, from: data) else { return false }
         return !rows.isEmpty
@@ -916,7 +944,7 @@ struct SupabaseData {
     func adminDeleteUser(id: UUID) async -> Bool {
         guard hasSession, var req = request(path: "rest/v1/rpc/admin_delete_user", method: "POST") else { return false }
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["p_user_id": id.uuidString.lowercased()])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
         return true
     }
