@@ -1139,12 +1139,14 @@ final class AppEnvironment {
     var guestPaywallMessage: String = GuestPromptReason.generic.copy
 
     enum GuestPromptReason {
-        case generic, importRecipe, importLimit, publishRecipe, follow, like, save, comment, share, report, feedback
+        case generic, importRecipe, importLimit, publishRecipe, follow, like, save, comment, share, report, feedback, shareImport
 
         /// Owner call (2026-12-19): a like or a comment is something other people see, so a guest
         /// is always asked to sign in for these, even while the other guest walls are off.
         /// A report needs to know who sent it (2026-12-25).
-        var alwaysNeedsAccount: Bool { self == .like || self == .comment || self == .report || self == .feedback }
+        var alwaysNeedsAccount: Bool {
+            self == .like || self == .comment || self == .report || self == .feedback || self == .shareImport
+        }
 
         var copy: String {
             switch self {
@@ -1170,6 +1172,8 @@ final class AppEnvironment {
                 return "You're a guest. Sign in to send a report, so we can follow up with you."
             case .feedback:
                 return "You're a guest. Sign in to write to us, so we can reply to you."
+            case .shareImport:
+                return "You're a guest. Sign in to share recipes you imported, so your friends can open them."
             }
         }
     }
@@ -1328,7 +1332,13 @@ final class AppEnvironment {
     func openRecipe(id: String) {
         if let local = recipes.first(where: { $0.id == id }) { selectRecipe(local); return }
         Task {
-            guard let remote = await supabase.fetchRecipe(id: id) else { return }
+            // A recipe shared by link isn't in any feed: the link itself opens it.
+            var found = await supabase.fetchRecipe(id: id)
+            if found == nil { found = await supabase.recipeByLink(id: id) }
+            guard let remote = found else {
+                errorMessage = "This recipe isn't available any more. Ask whoever sent it to share it again."
+                return
+            }
             if !recipes.contains(where: { $0.id == id }) { recipes.insert(remote, at: 0) }
             selectRecipe(remote)
         }
@@ -3273,6 +3283,30 @@ final class AppEnvironment {
     }
 
     // MARK: - Share Recipe With Friend
+    enum LinkPrep { case ready, needsAccount, failed }
+
+    /// Before an imported recipe is sent or shared by link: put a link-only copy on the server
+    /// (visibility .link, cover uploaded) so whoever gets it can open it. Never in Discover:
+    /// the database refuses imports as 'everyone'. Public recipes already have a working link.
+    func prepareShareLink(for recipe: Recipe) async -> LinkPrep {
+        guard recipe.staysOnThisPhone else { return .ready }
+        guard !isGuest, hasRealSession, let uid = currentUser?.id, !uid.isEmpty else { return .needsAccount }
+        guard recipe.ownerId == uid else { return .ready }       // someone else's: already on the server
+        var copy = recipe
+        copy.visibility = .link
+        if let url = await uploadedThumbnailURL(for: copy) { copy.thumbnailUrl = url }
+        switch await supabase.upsertRecipes([copy], ownerId: uid) {
+        case .ok:
+            return .ready
+        case .unauthorized:
+            if await authClient.refreshSessionIfPossible(),
+               case .ok = await supabase.upsertRecipes([copy], ownerId: uid) { return .ready }
+            return .needsAccount
+        default:
+            return .failed
+        }
+    }
+
     func shareRecipeWithFriend(recipeId: String, friend: FriendItem) async -> Bool {
         let ok = await shareRecipeToUsername(recipeId: recipeId, username: friend.username)
         guard ok, let recipe = recipes.first(where: { $0.id == recipeId }) else { return ok }

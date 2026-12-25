@@ -3350,3 +3350,20 @@ final class ImportLineTests: XCTestCase {
         XCTAssertEqual(ImportQueueRules.place(23), "23rd in line")
     }
 }
+
+/// Share from anywhere; a link opens the app, or a page with the dish (2026-12-25).
+final class RecipeLinkTests: XCTestCase {
+    func testLinksOpenTheAppsRecipePage() {
+        XCTAssertEqual(RecipeLink.url("abc-123")?.absoluteString, "https://import.cravecircle.cc/recipe/abc-123")
+    }
+
+    func testLinkSharedRecipesReadBackFromTheServer() throws {
+        let json = #"{"id":"r1","title":"Dal","visibility":"link"}"#.data(using: .utf8)!
+        let v = try JSONDecoder().decode([String: String].self, from: json)["visibility"]
+        XCTAssertEqual(RecipeVisibility(rawValue: v ?? ""), .link)
+    }
+
+    func testGuestsSignInToShareImports() {
+        XCTAssertTrue(AppEnvironment.GuestPromptReason.shareImport.alwaysNeedsAccount)
+    }
+}
