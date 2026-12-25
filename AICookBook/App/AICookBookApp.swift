@@ -113,7 +113,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             switch type {
             case "search":
                 env.dismissRecipeDetail()
-                env.requestTabSwitch(.home)
+                env.requestTabSwitch(.discover)
                 env.pendingSearchFocus = true
             case "grocery":  env.requestTabSwitch(.groceries)
             case "writeCEO": env.pendingFeedback = true
@@ -201,7 +201,7 @@ struct CraveCircleApp: App {
                             return
                         case "search":
                             environment.dismissRecipeDetail()
-                            environment.requestTabSwitch(.home)
+                            environment.requestTabSwitch(.discover)
                             environment.pendingSearchFocus = true
                             return
                         case "add":

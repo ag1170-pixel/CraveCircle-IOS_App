@@ -301,9 +301,10 @@ struct Recipe: Codable, Identifiable, Hashable {
 
     /// Header duration is cook time only. `prepTime` stays on the model so older saves still decode,
     /// but it is never added or shown. Free-form cook values ("15 min", "1 hr 10 min") are re-formatted.
+    /// No-cook dishes (an açaí bowl saved as "0 min") show no time at all instead of "0 min".
     var totalTimeText: String? {
         guard let cook = cookTime?.trimmingCharacters(in: .whitespacesAndNewlines), !cook.isEmpty else { return nil }
-        if let mins = Recipe.minutes(from: cook) { return Recipe.formatMinutes(mins) }
+        if let mins = Recipe.minutes(from: cook) { return mins == 0 ? nil : Recipe.formatMinutes(mins) }
         return cook
     }
 

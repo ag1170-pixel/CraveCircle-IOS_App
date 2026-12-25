@@ -67,6 +67,7 @@ struct NutritionScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: AppSpacing.md) {
                         dishHeading
+                        NutritionPortionTiles(servings: servings, cookTime: recipe.totalTimeText)
                         portionPicker
                         ringCard
                         macros
@@ -135,26 +136,13 @@ struct NutritionScreen: View {
                 .scaledToFill()
                 .frame(width: 52, height: 52)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(recipe.title)
-                    .font(AppFont.body(16, weight: .bold))
-                    .foregroundStyle(AppTheme.textPrimary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(headingMeta)
-                    .font(AppFont.body(13, weight: .medium))
-                    .foregroundStyle(AppTheme.textSecondary)
-                    .lineLimit(1)
-            }
+            Text(recipe.title)
+                .font(AppFont.body(17, weight: .bold))
+                .foregroundStyle(AppTheme.textPrimary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-    }
-
-    private var headingMeta: String {
-        let count = servings
-        var parts = ["\(count) \(count == 1 ? "serving" : "servings")"]
-        if let cook = recipe.totalTimeText { parts.append("\(cook) cook") }
-        return parts.joined(separator: " · ")
     }
 
     private var portionPicker: some View {
@@ -228,8 +216,10 @@ struct NutritionScreen: View {
                 Text("kcal")
                     .font(AppFont.body(13, weight: .medium))
                     .foregroundStyle(AppTheme.textSecondary)
+                NutritionPortionLabel(whole: whole, size: 11)
+                    .padding(.top, 4)
             }
-            .frame(width: 78)
+            .frame(width: 104)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(shown.kcal) kilocalories, \(whole ? "whole recipe" : "per serving")")
@@ -447,9 +437,7 @@ struct NutritionSummaryCard: View {
                         .font(AppFont.body(17, weight: .bold))
                         .foregroundStyle(AppTheme.textPrimary)
                     Spacer(minLength: 8)
-                    Text("Per serving")
-                        .font(AppFont.body(15, weight: .medium))
-                        .foregroundStyle(AppTheme.textSecondary)
+                    NutritionPortionLabel(whole: false)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(AppTheme.textTertiary)

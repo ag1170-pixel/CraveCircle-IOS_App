@@ -245,6 +245,12 @@ struct ProfileScreen: View {
                                  subtitle: "The chef cat that peeks over cards on Home",
                                  tint: Color(hex: "EA5A38"), isOn: $kitchenCatEnabled)
                 SettingsDivider()
+                SettingLinkRow(icon: "house.fill", title: "Things I keep at home",
+                               detail: environment.alwaysAtHome.isEmpty ? nil : "\(environment.alwaysAtHome.count)",
+                               tint: .green) {
+                    AtHomeSettingsScreen()
+                }
+                SettingsDivider()
                 SettingLinkRow(icon: "iphone", title: "App & storage", tint: .gray) {
                     AppSettingsScreen()
                 }

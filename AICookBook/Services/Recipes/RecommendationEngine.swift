@@ -261,6 +261,22 @@ extension RecommendationEngine {
     /// 1. sort by `answerScore`, keeping the incoming order (taste history) for ties;
     /// 2. with "Try new cuisines", every 4th place goes to a dish from a cuisine not picked;
     /// 3. no more than 2 dishes of one cuisine in any 6 in a row, so it never turns into one dish type.
+    /// "See all" and Discover never stop at the favourite cuisines: the ranked picks first, then
+    /// every other dish in `all` (favourite cuisines before the rest, each kept in `all`'s order),
+    /// each recipe once. Picking Indian at onboarding still shows Italian after the Indian dishes.
+    static func favouritesThenEverything(ranked: [Recipe], all: [Recipe], preferredCuisines: Set<String>) -> [Recipe] {
+        var seen = Set<String>()
+        var out: [Recipe] = []
+        for recipe in ranked where seen.insert(recipe.id).inserted { out.append(recipe) }
+        let rest = all.filter { !seen.contains($0.id) }
+        let favourite = rest.filter { !preferredCuisines.isDisjoint(with: cuisineIds(for: $0)) }
+        let favouriteIds = Set(favourite.map(\.id))
+        for recipe in favourite + rest.filter({ !favouriteIds.contains($0.id) }) where seen.insert(recipe.id).inserted {
+            out.append(recipe)
+        }
+        return out
+    }
+
     static func answerOrdered(_ recipes: [Recipe],
                               goals: Set<CookingGoal>,
                               preferredCuisines: Set<String>,

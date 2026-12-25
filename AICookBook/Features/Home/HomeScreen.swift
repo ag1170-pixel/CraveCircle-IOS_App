@@ -50,8 +50,8 @@ struct HomeScreen: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var showingImportSheet: Bool
-    @State private var showNotifications = false
-    @State private var showMealPlan = false
+    /// The full-screen recipe reel, pushed from the Reels button.
+    @State private var showReels = false
     /// Community Recipes shows this many cards; reaching the last one reveals the next batch.
     @State private var showCommunity = false
     /// A section's "See all" list.
@@ -63,8 +63,6 @@ struct HomeScreen: View {
     @State private var searchQuery = ""
     @AppStorage("recent_home_searches") private var recentSearchesCSV: String = ""
     @State private var filters = RecipeFilters()
-    /// Your Library, opened on one of its filters (All, Imported, Saved, Liked, Created).
-    @State private var libraryFilter: LibraryScreen.Filter?
     /// The dish showing in the swipeable meal picks at the top.
     @State private var pickID: String?
     @State private var showShared = false
@@ -74,8 +72,6 @@ struct HomeScreen: View {
     @FocusState private var searchFocused: Bool
     @State private var catHeld = false                   // true while dragging the chef-cat → freeze scroll
     @AppStorage("last_opened_shared_screen") private var lastOpenedSharedScreen: Double = 0
-    /// Follow requests already seen on the Notifications page (ids are unique, so one key is fine).
-    @AppStorage("bell_seen_request_ids") private var seenRequestsRaw: String = ""
 
     private var unreadSharedCount: Int {
         let lastDate = Date(timeIntervalSince1970: lastOpenedSharedScreen)
@@ -182,30 +178,16 @@ struct HomeScreen: View {
                 if environment.pendingSearchFocus { focusSearchSoon(proxy) }
             }
             }
-            .navigationDestination(isPresented: $showMealPlan) {
-                MealPlanScreen()
-            }
             // The + button belongs to Home itself: any page pushed on top hides it (guardrail G10).
             .onChange(of: showsPushedPage) { _, pushed in environment.hidesImportFAB = pushed }
-            .navigationDestination(item: $libraryFilter) { filter in
-                LibraryScreen(filter: filter)
+            .navigationDestination(isPresented: $showReels) {
+                DiscoverReelsPage()
             }
             .navigationDestination(isPresented: $showCommunity) {
                 CommunityRecipesScreen()
             }
             .navigationDestination(item: $seeAll) { list in
                 RecipeListScreen(list: list)
-            }
-            .navigationDestination(isPresented: $showNotifications) {
-                CircleNotificationsScreen()
-                    .onDisappear {
-                        // Opening the page is proof they've seen the activity — clear the badge
-                        // so the bell on home stops saying "new" the moment they come back.
-                        // Requests seen here stop lighting the dot until a new one arrives.
-                        environment.markAllNotificationsRead()
-                        seenRequestsRaw = ActivityFeed.seenRequestsValue(
-                            incomingRequestIds: environment.incomingRequests.map(\.id))
-                    }
             }
             .sheet(isPresented: $showShared) {
                 SharedScreen()
@@ -221,36 +203,34 @@ struct HomeScreen: View {
     /// True while any page is pushed on Home's stack. Every `navigationDestination` above must be
     /// listed here, or the + button floats over that page (guardrail G10 checks it).
     private var showsPushedPage: Bool {
-        showMealPlan || libraryFilter != nil || showCommunity || seeAll != nil || showNotifications
+        showReels || showCommunity || seeAll != nil
     }
 
     // MARK: Top bar (brand)
 
     private var topBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
-                    .font(AppFont.label(13, weight: .semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(AppTheme.textSecondary)
-                Text(Self.heading(for: MealSlot.suggested(for: .now)))
-                    .font(AppFont.display(34, weight: .bold))
-                    .foregroundStyle(AppTheme.textPrimary)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
+            Text("Discover")
+                .font(AppFont.display(34, weight: .bold))
+                .foregroundStyle(AppTheme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            iconButton("calendar", label: "Meal plan") {
-                Haptics.tap(); showMealPlan = true
+            // The full-screen recipe reel (it used to be the whole Discover tab).
+            Button {
+                Haptics.tap(); showReels = true
+            } label: {
+                Label("Reels", systemImage: "play.rectangle.on.rectangle.fill")
+                    .font(AppFont.body(15, weight: .semibold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .padding(.horizontal, 14)
+                    .frame(height: 38)
+                    .background(AppTheme.surface, in: Capsule())
+                    .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            // A single red dot when there's anything new (unread activity or an unseen follow request).
-            let unread = ActivityFeed.bellIsLit(
-                hasUnread: environment.circleNotifications.contains { !$0.isRead },
-                incomingRequestIds: environment.incomingRequests.map(\.id),
-                seenRequestIds: ActivityFeed.seenRequestIds(seenRequestsRaw))
-            iconButton("bell", label: "Notifications", showsDot: unread) {
-                Haptics.tap(); showNotifications = true
-            }
+            .buttonStyle(PressableStyle())
+            .accessibilityHint("Swipe through recipes full screen")
         }
         .padding(.horizontal, AppSpacing.md)
         .padding(.top, AppSpacing.md)
@@ -297,11 +277,9 @@ struct HomeScreen: View {
     /// switch gets dropped), scrolling the field into view by clearing any pushed sub-page first.
     private func focusSearchSoon(_ proxy: ScrollViewProxy) {
         environment.pendingSearchFocus = false
-        showMealPlan = false
-        libraryFilter = nil
+        showReels = false
         showCommunity = false
         seeAll = nil
-        showNotifications = false
         showShared = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             withAnimation(.easeOut(duration: 0.25)) {
@@ -954,12 +932,7 @@ struct HomeScreen: View {
         let thaliPool = environment.recipes.filter {
             !shown.contains($0.id) && !environment.isDraft(recipeId: $0.id) && fitsRules($0)
         }
-        let library = environment.myLibraryRecipes
         return VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            // Your own recipes come first, once there are any (imported, saved, liked or written).
-            if !library.isEmpty {
-                librarySection(library)
-            }
             if picks.isEmpty {
                 EmptyRecipesState { showingImportSheet = true }
             } else {
@@ -1159,9 +1132,19 @@ struct HomeScreen: View {
 
     // MARK: Suggested for you (top 3, See all for the rest)
 
+    /// See all: the suggestions, then every other dish the rules allow (favourite cuisines first),
+    /// so picking one cuisine never leaves someone with only a handful of dishes.
+    private func everyDish(after suggested: [Recipe]) -> [Recipe] {
+        let pool = environment.recipes.filter {
+            !environment.isOwner(of: $0) && !environment.isDraft(recipeId: $0.id) && fitsRules($0)
+        }
+        return RecommendationEngine.favouritesThenEverything(
+            ranked: suggested, all: pool, preferredCuisines: environment.preferredCuisines)
+    }
+
     private func suggestedList(_ recipes: [Recipe]) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            sectionHeader("Suggested for you") { openList("Suggested for you", recipes) }
+            sectionHeader("Suggested for you") { openList("Suggested for you", everyDish(after: recipes)) }
             VStack(spacing: 0) {
                 ForEach(Array(recipes.prefix(3).enumerated()), id: \.element.id) { index, recipe in
                     recipeRow(recipe,
@@ -1303,47 +1286,6 @@ struct HomeScreen: View {
         return followed + others.filter { !followedIds.contains($0.id) }
     }
 
-    // MARK: Your Library
-
-    /// "Your Library ›" and your most recent recipes. The arrow opens the full library
-    /// (All, Imported, Saved, Liked, Created).
-    private func librarySection(_ mine: [Recipe]) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Button {
-                Haptics.tap(); libraryFilter = .all
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("Your Library")
-                        .font(AppFont.display(22, weight: .bold))
-                        .foregroundStyle(AppTheme.textPrimary)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(AppTheme.textSecondary)
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Your Library, \(mine.count) recipes")
-            .accessibilityHint("Opens all your imported, saved, liked and written recipes")
-            .padding(.horizontal, AppSpacing.md)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: AppSpacing.md) {
-                    ForEach(Array(mine.prefix(Self.railLimit))) { recipe in
-                        FreshCard(recipe: recipe, zoomID: "lib-\(recipe.id)") { environment.selectRecipe(recipe, in: mine) }
-                            .reportsCardFrame(id: "lib-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
-                    }
-                }
-                .padding(.horizontal, AppSpacing.md)
-            }
-            .scrollClipDisabled()
-            .background(GeometryReader { geo in
-                Color.clear.preference(key: HorizontalScrollFrameKey.self, value: [geo.frame(in: .global)])
-            })
-        }
-    }
 }
 
 // MARK: - Brand mark (coral chef-hat)
@@ -1840,7 +1782,7 @@ struct MetaLine: View {
     var body: some View {
         let parts = [
             recipe.servings.map { "\($0) servings" },
-            recipe.cookTime.map { "\($0) cook" }
+            recipe.totalTimeText.map { "\($0) cook" }
         ].compactMap { $0 }
         Text(parts.joined(separator: " · "))
             .font(AppFont.body(11, weight: .medium))

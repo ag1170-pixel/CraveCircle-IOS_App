@@ -109,6 +109,7 @@ final class AppEnvironment {
     @ObservationIgnored private var shareSyncTask: Task<Void, Never>?
     private(set) var importState: ImportFlowState = .idle {
         didSet {
+            if !importState.isBusy || importState == .submitting { ImportPreview.shared.clear() }
             reflectImportInLiveActivity()
             pumpImportQueueIfIdle(after: oldValue)
             maybeOfferImportFeedback(after: oldValue)
@@ -2159,6 +2160,8 @@ final class AppEnvironment {
             if Task.isCancelled { try? FileManager.default.removeItem(at: localAudio); return }
 
             let resolvedThumb = Self.absoluteMediaURL(reel.thumbnail, apiBase: await apiClient.currentBaseURL())
+            // The Library's glowing importing card shows the reel's own tagline and cover from now on.
+            ImportPreview.shared.show(caption: reel.caption, siteTitle: reel.title, cover: resolvedThumb)
             // Start the poster download now, while the CDN link is fresh, overlapping the listen.
             let coverTask = Task { await self.fetchCover(resolvedThumb) }
             let caption = [reel.caption, extraCaption].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
@@ -3452,7 +3455,11 @@ final class AppEnvironment {
     /// Mark or unmark an item as always at home. Marking ticks every row of it now; unmarking
     /// leaves the ticks as they are (the person may have it today).
     func setAlwaysAtHome(_ item: GroceryItem, _ on: Bool) {
-        let core = GrocerySort.coreName(item.ingredientName)
+        setAlwaysAtHome(core: GrocerySort.coreName(item.ingredientName), on)
+    }
+
+    /// The same by food name ("mustard oil"), for the "Things I keep at home" list.
+    func setAlwaysAtHome(core: String, _ on: Bool) {
         guard !core.isEmpty else { return }
         if on { alwaysAtHome.insert(core) } else { alwaysAtHome.remove(core) }
         UserDefaults.standard.set(alwaysAtHome.sorted(), forKey: "grocery_always_at_home")
@@ -3471,24 +3478,6 @@ final class AppEnvironment {
             out[recipe.title] = max(1, recipe.servings ?? 2)
         }
         return out
-    }
-
-    /// Ask "Always have it at home?" once per food, right after the person ticks it, when it's
-    /// a pantry staple or the same food ticked again for another dish. Never asks twice.
-    func offersAlwaysAtHome(after item: GroceryItem) -> Bool {
-        let core = GrocerySort.coreName(item.ingredientName)
-        guard !core.isEmpty, !alwaysAtHome.contains(core) else { return false }
-        let defaults = UserDefaults.standard
-        var asked = Set(defaults.stringArray(forKey: "grocery_at_home_asked") ?? [])
-        guard !asked.contains(core) else { return false }
-        var tickedRow = defaults.dictionary(forKey: "grocery_ticked_row") as? [String: String] ?? [:]
-        let again = tickedRow[core].map { $0 != item.id } ?? false
-        tickedRow[core] = item.id
-        defaults.set(tickedRow, forKey: "grocery_ticked_row")
-        guard again || PantryStaples.isStaple(core) else { return false }
-        asked.insert(core)
-        defaults.set(asked.sorted(), forKey: "grocery_at_home_asked")
-        return true
     }
 
     /// A dish's row arrives ticked when it's something the person always has.
@@ -4021,7 +4010,7 @@ final class AppEnvironment {
             history: interactionHistory,
             excluding: excluded,
             preferredCuisines: preferredCuisines,
-            limit: 60
+            limit: recipes.count   // every unseen dish, favourite cuisines first; never a short reel
         )
         if picks.isEmpty {
             // Seen everything the recommender would pick — show the rest (unseen first).
