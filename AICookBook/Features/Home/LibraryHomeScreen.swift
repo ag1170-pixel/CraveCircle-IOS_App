@@ -6,8 +6,8 @@
 //
 //  Home is your own cookbook: every recipe you imported, saved, liked or wrote, and the glowing
 //  box of the one importing right now. Browsing other people's dishes lives in Discover.
-//  Top: CraveCircle, then search (your Library), meal plan, notifications and Pro; the date and
-//  the meal heading ("Cook tonight") stay as before. Cards are the same Library cards as always.
+//  Top: the date and the meal heading ("Cook tonight") as before, with search (your Library), meal
+//  plan and notifications. Pro lives in Profile. Cards are the same Library cards as always.
 //
 
 import SwiftUI
@@ -24,7 +24,6 @@ struct LibraryHomeScreen: View {
     @FocusState private var searchFocused: Bool
     @State private var showNotifications = false
     @State private var showMealPlan = false
-    @State private var showPro = false
     @State private var catHeld = false
     @AppStorage("bell_seen_request_ids") private var seenRequestsRaw: String = ""
 
@@ -38,7 +37,6 @@ struct LibraryHomeScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     topBar
-                    heading
                     if searching { searchField }
                     content
                 }
@@ -65,12 +63,6 @@ struct LibraryHomeScreen: View {
             }
             // The + button belongs to this page itself: any page pushed on top hides it (G10).
             .onChange(of: showsPushedPage) { _, pushed in environment.hidesImportFAB = pushed }
-            .sheet(isPresented: $showPro) {
-                ProSheet()
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-                    .presentationBackground { AppScreenBackground() }
-            }
         }
         .tint(AppTheme.accentInk)
     }
@@ -83,13 +75,20 @@ struct LibraryHomeScreen: View {
 
     // MARK: Top bar and heading
 
+    /// The date and "Cook tonight" as before, with search (your Library), meal plan and
+    /// notifications beside it. No logo or Pro here: Pro lives in Profile.
     private var topBar: some View {
-        HStack(spacing: 4) {
-            HStack(spacing: 8) {
-                ChefHatLogo(size: 26)
-                Text("CraveCircle")
-                    .font(AppFont.serif(22, weight: .bold))
+        HStack(alignment: .bottom, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
+                    .font(AppFont.label(13, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(AppTheme.textSecondary)
+                Text(HomeScreen.heading(for: MealSlot.suggested(for: .now)))
+                    .font(AppFont.display(34, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
@@ -107,41 +106,9 @@ struct LibraryHomeScreen: View {
                 incomingRequestIds: environment.incomingRequests.map(\.id),
                 seenRequestIds: ActivityFeed.seenRequestIds(seenRequestsRaw))
             iconButton("bell", label: "Notifications", showsDot: unread) { showNotifications = true }
-            if ProFeature.isVisible {
-                Button {
-                    Haptics.tap(); showPro = true
-                } label: {
-                    Text("PRO")
-                        .font(AppFont.label(12, weight: .heavy))
-                        .tracking(0.8)
-                        .foregroundStyle(AppTheme.onAccent)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(AppTheme.accent, in: Capsule())
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle())
-                .accessibilityLabel("CraveCircle Pro")
-            }
         }
         .padding(.horizontal, AppSpacing.md)
-        .padding(.top, AppSpacing.sm)
-    }
-
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
-                .font(AppFont.label(13, weight: .semibold))
-                .tracking(0.6)
-                .foregroundStyle(AppTheme.textSecondary)
-            Text(HomeScreen.heading(for: MealSlot.suggested(for: .now)))
-                .font(AppFont.display(34, weight: .bold))
-                .foregroundStyle(AppTheme.textPrimary)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .padding(.horizontal, AppSpacing.md)
+        .padding(.top, AppSpacing.md)
     }
 
     private func iconButton(_ symbol: String, label: String, showsDot: Bool = false, action: @escaping () -> Void) -> some View {

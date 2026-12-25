@@ -39,6 +39,7 @@ struct ProfileScreen: View {
 
     @State private var showNotifications = false
     @State private var showAccountSheet = false
+    @State private var showPro = false
     @State private var showEditProfile = false
     @State private var showShared = false
 
@@ -215,6 +216,19 @@ struct ProfileScreen: View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             // Recipes, Liked, Friends and Collections live in the stat tiles above; only what isn't
             // there gets a row here, so nothing appears twice.
+            // Pro: shown in development builds until the subscription is real (ProFeature).
+            if ProFeature.isVisible {
+                SettingsGroup(title: nil) {
+                    SettingRow(icon: "crown.fill", title: "CraveCircle Pro", detail: "Coming soon", tint: .orange) {
+                        showPro = true
+                    }
+                    .sheet(isPresented: $showPro) {
+                        ProSheet()
+                            .presentationDragIndicator(.visible)
+                            .presentationBackground { AppScreenBackground() }
+                    }
+                }
+            }
             SettingsGroup(title: "Your kitchen") {
                 SettingRow(icon: "tray.and.arrow.down.fill", title: "Shared with you",
                            badgeCount: unreadSharedCount, tint: .teal) {

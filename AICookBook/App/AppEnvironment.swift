@@ -841,6 +841,18 @@ final class AppEnvironment {
 
     enum ReportTargetType: String { case recipe, comment, user }
 
+    // Admin: the community reports queue (Profile > Admin tools > Community reports).
+    func openCommunityReports() async -> [SupabaseData.CommunityReportRow]? {
+        guard isAdmin else { return nil }
+        return await supabase.openReports()
+    }
+    func closeCommunityReport(id: UUID) async -> Bool { isAdmin ? await supabase.closeReport(id: id) : false }
+    func reportedCommentText(id: String) async -> String? { await supabase.commentText(id: id) }
+    func adminDeleteComment(id: String) async -> Bool {
+        guard isAdmin, let uuid = UUID(uuidString: id) else { return false }
+        return await supabase.deleteComment(id: uuid)
+    }
+
     // Blocks are kept by CommunitySafety (on this phone) and mirrored to the server here.
     func blockedUserIdsOnServer() async -> [String]? { await supabase.blockedUserIds() }
     func saveBlockOnServer(userId: String) async -> Bool { await supabase.block(userId: userId) }
