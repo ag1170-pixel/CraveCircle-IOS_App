@@ -51,6 +51,8 @@ struct GroceryScreen: View {
     // Rotating terms — only the quoted word cycles ("Add 'milk'").
     static let addHints = ["milk", "curd", "bread", "eggs", "onions", "tomatoes", "bananas", "atta"]
 
+    @State private var showShop = false
+
     private var validGroceryItems: [GroceryItem] {
         environment.groceryItems.filter { IngredientListFormat.isDisplayableIngredient($0.ingredientName) }
     }
@@ -86,6 +88,7 @@ struct GroceryScreen: View {
                         GroceryEmptyState()
                     } else {
                         sortBar
+                        shopButton
                         if groups.count > 1 { dishFilter }   // filter by recipe in BOTH modes
                         if !servingsTargets.isEmpty { servingsCard }
                         checklist
@@ -107,6 +110,11 @@ struct GroceryScreen: View {
             .sheet(isPresented: $showAtHomePicker) {
                 AtHomePickerSheet(items: validGroceryItems)
                     .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showShop) {
+                ShopListSheet(items: validGroceryItems)
+                    .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
             .navigationTitle("Grocery")
@@ -317,6 +325,25 @@ struct GroceryScreen: View {
     }
 
     // MARK: Checklist (inset grouped — recipe groups or aisle groups)
+
+    /// Shop what's left in a grocery app (ShopListSheet). Hidden when everything is ticked.
+    @ViewBuilder private var shopButton: some View {
+        let left = ShopList.lines(validGroceryItems).count
+        if left > 0 {
+            Button {
+                Haptics.tap(); showShop = true
+            } label: {
+                Label("Shop this list · \(left)", systemImage: "cart")
+                    .font(AppFont.body(16, weight: .bold))
+                    .foregroundStyle(AppTheme.onBrand)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(AppTheme.brand, in: Capsule())
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityHint("Search each item in Instamart, Zepto, Blinkit or BigBasket")
+        }
+    }
 
     private var checklist: some View {
         List {

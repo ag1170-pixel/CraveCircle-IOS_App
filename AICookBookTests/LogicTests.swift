@@ -3152,3 +3152,43 @@ final class RecipeReportReasonTests: XCTestCase {
         XCTAssertFalse(AppEnvironment.GuestPromptReason.save.alwaysNeedsAccount)
     }
 }
+
+
+/// "Shop this list": each store's public search, the list as you'd shop it (2026-12-25).
+final class ShopListTests: XCTestCase {
+    private func item(_ name: String, checked: Bool = false, dish: String? = nil) -> GroceryItem {
+        GroceryItem(id: UUID().uuidString, ingredientName: name, checked: checked, recipeName: dish)
+    }
+
+    func testEveryStoreSearchesTheWordGiven() {
+        for store in ShopStore.allCases {
+            let url = store.searchURL(for: "green chilli & coriander")
+            XCTAssertNotNil(url, store.title)
+            XCTAssertEqual(url?.scheme, "https")
+            let items = URLComponents(url: url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertEqual(items.first?.value, "green chilli & coriander", "\(store.title) keeps the term whole")
+        }
+        XCTAssertEqual(ShopStore.instamart.searchURL(for: "paneer")?.absoluteString,
+                       "https://www.swiggy.com/instamart/search?query=paneer")
+    }
+
+    func testOneLinePerFoodWithAmountsAddedUp() {
+        let lines = ShopList.lines([item("200 g paneer", dish: "Bhurji"), item("100 g paneer", dish: "Tikka"),
+                                    item("2 onions, finely chopped"), item("salt", checked: true)])
+        XCTAssertEqual(lines.map(\.term), ["paneer", "onion"], "salt is ticked (at home): not shopped")
+        XCTAssertEqual(lines.first?.amount, "300 g")
+    }
+
+    func testEitherOrSearchesTheFirstChoice() {
+        XCTAssertEqual(ShopList.searchTerm("ghee or butter"), "ghee")
+        XCTAssertEqual(ShopList.searchTerm("honey or brown sugar"), "honey")
+        XCTAssertEqual(ShopList.searchTerm("kasuri methi"), "kasuri methi")
+        XCTAssertEqual(ShopList.searchTerm("corn"), "corn", "a word containing 'or' stays whole")
+    }
+
+    func testCopiedListReadsCleanly() {
+        let text = ShopList.text([ShopList.Line(id: "1", term: "paneer", amount: "300 g"),
+                                  ShopList.Line(id: "2", term: "lemon", amount: "")])
+        XCTAssertEqual(text, "• paneer (300 g)\n• lemon")
+    }
+}
