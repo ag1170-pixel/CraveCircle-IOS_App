@@ -226,6 +226,7 @@ struct HomeScreen: View {
                     .frame(height: 38)
                     .background(AppTheme.surface, in: Capsule())
                     .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+                    .recipeZoomSource(DiscoverReelsPage.zoomID, cornerRadius: 19)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }

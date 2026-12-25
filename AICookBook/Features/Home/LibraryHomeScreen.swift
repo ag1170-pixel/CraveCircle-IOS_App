@@ -198,41 +198,20 @@ struct LibraryHomeScreen: View {
         importing && query.isEmpty && (filter == .all || filter == .imported)
     }
 
+    /// One card per reel waiting its turn, after the one importing now.
+    private var waitingImports: [ImportQueueRules.Waiting] {
+        guard query.isEmpty, filter == .all || filter == .imported else { return [] }
+        return ImportQueueRules.waiting(queue: environment.importQueue, offline: environment.offlineImports)
+    }
+
     @ViewBuilder
     private var content: some View {
         if environment.myLibraryRecipes.isEmpty && !importing {
             LibraryHomeEmptyState(onImport: { showingImportSheet = true }, onExplore: onExplore)
         } else {
-            let recent = LibraryHomeShelf.jumpBackIn(
-                library: environment.myLibraryRecipes, history: environment.interactionHistory)
-            if query.isEmpty && recent.count >= 2 {
-                jumpBackRail(recent)
-            }
+            // No "Jump back in" rail (owner call 2026-12-25): the Library below already is your recipes.
             filterChips
             grid
-        }
-    }
-
-    private func jumpBackRail(_ recent: [Recipe]) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Jump back in")
-                .font(AppFont.display(22, weight: .bold))
-                .foregroundStyle(AppTheme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, AppSpacing.md)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: AppSpacing.md) {
-                    ForEach(recent) { recipe in
-                        FreshCard(recipe: recipe, zoomID: "jump-\(recipe.id)") { environment.selectRecipe(recipe, in: recent) }
-                            .reportsCardFrame(id: "jump-\(recipe.id)", liked: environment.isLiked(recipeId: recipe.id))
-                    }
-                }
-                .padding(.horizontal, AppSpacing.md)
-            }
-            .scrollClipDisabled()
-            .background(GeometryReader { geo in
-                Color.clear.preference(key: HorizontalScrollFrameKey.self, value: [geo.frame(in: .global)])
-            })
         }
     }
 
@@ -272,7 +251,7 @@ struct LibraryHomeScreen: View {
     @ViewBuilder
     private var grid: some View {
         let list = shown
-        if list.isEmpty && !showsImportingCard {
+        if list.isEmpty && !showsImportingCard && waitingImports.isEmpty {
             Text(query.isEmpty ? "Nothing here yet." : "No recipe in your Library matches “\(query)”.")
                 .font(AppFont.body(15))
                 .foregroundStyle(AppTheme.textSecondary)
@@ -284,31 +263,18 @@ struct LibraryHomeScreen: View {
                     ImportingRecipeCard()
                         .transition(.scale(scale: 0.96).combined(with: .opacity))
                 }
+                ForEach(waitingImports) { item in
+                    WaitingImportCard(item: item)
+                        .transition(.scale(scale: 0.96).combined(with: .opacity))
+                }
                 ForEach(list) { recipe in
                     LibraryCard(recipe: recipe, zoomID: "home-\(recipe.id)") { environment.selectRecipe(recipe, in: list) }
                 }
             }
             .padding(.horizontal, AppSpacing.md)
             .animation(AppMotion.smooth, value: showsImportingCard)
+            .animation(AppMotion.smooth, value: waitingImports)
         }
-    }
-}
-
-// MARK: - Rules for the Home shelf (tested in LogicTests)
-
-enum LibraryHomeShelf {
-    /// "Jump back in": Library recipes you opened lately, newest first, each once, at most `limit`.
-    static func jumpBackIn(library: [Recipe], history: [AppEnvironment.InteractionEvent], limit: Int = 8) -> [Recipe] {
-        let byId = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var seen = Set<String>()
-        var out: [Recipe] = []
-        for event in history.sorted(by: { $0.timestamp > $1.timestamp })
-        where ["view", "cook"].contains(event.eventType) {
-            guard let recipe = byId[event.recipeId], seen.insert(recipe.id).inserted else { continue }
-            out.append(recipe)
-            if out.count == limit { break }
-        }
-        return out
     }
 }
 

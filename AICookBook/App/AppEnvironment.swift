@@ -234,7 +234,20 @@ final class AppEnvironment {
     /// FIFO of URLs the user shared while another import was running. Each new share lands here
     /// instead of being dropped; the pump auto-starts the next one as soon as the current import
     /// finishes, fails (after a 15s grace so the user sees why), or is cancelled.
-    private(set) var importQueue: [String] = []
+    /// Kept per account (owner call 2026-12-25: share as many reels as you like, close the app,
+    /// and every one still imports, each with its own card on Home).
+    private(set) var importQueue: [String] = [] {
+        didSet {
+            guard hydrated, let id = currentUser?.id, !id.isEmpty else { return }
+            UserDefaults.standard.set(importQueue, forKey: AccountScope.defaultsKey(userId: id, key: "import_queue"))
+        }
+    }
+
+    /// Take a reel out of the waiting line (long-press its card on Home).
+    func removeQueuedImport(_ link: String) {
+        importQueue = ImportQueueRules.without(link, in: importQueue)
+        offlineImports = ImportQueueRules.without(link, in: offlineImports)
+    }
 
     /// Set while a 15s "failed, auto-dismiss" timer is in flight so we don't stack cancellations.
     private var queuePumpTask: Task<Void, Never>?
@@ -429,6 +442,15 @@ final class AppEnvironment {
 
         savedRecipeIds = Set(defaults.array(forKey: AccountScope.defaultsKey(userId: userId, key: "saved_recipe_ids")) as? [String] ?? [])
         offlineImports = defaults.stringArray(forKey: AccountScope.defaultsKey(userId: userId, key: "offline_import_queue")) ?? []
+        importQueue = defaults.stringArray(forKey: AccountScope.defaultsKey(userId: userId, key: "import_queue")) ?? []
+        if !importQueue.isEmpty {
+            // Reels still waiting from last time carry on by themselves once the app has settled.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !self.importState.isBusy else { return }
+                self.startNextQueuedImport()
+            }
+        }
         CommunitySafety.shared.load(for: userId)   // this account's blocks and hidden comments
         likedRecipeIds = Set(defaults.array(forKey: AccountScope.defaultsKey(userId: userId, key: "liked_recipe_ids")) as? [String] ?? [])
 
