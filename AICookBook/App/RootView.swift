@@ -581,8 +581,12 @@ struct MainTabView: View {
             )
         }
         .overlay(alignment: .top) {
-            ImportToastBanner(onOpenDetails: { showingProgressDetail = true })
-                .padding(.top, 46)
+            // On Home the glowing card in the Library already shows the import; the banner comes
+            // back for "ready" or a problem, and on every other tab.
+            if !(tab == .home && environment.importState.isBusy && environment.selectedRecipe == nil) {
+                ImportToastBanner(onOpenDetails: { showingProgressDetail = true })
+                    .padding(.top, 46)
+            }
         }
         .onChange(of: homeWantsImport) { _, wants in
             guard wants else { return }

@@ -316,6 +316,14 @@ struct AddRecipeSheet: View {
 
     // MARK: Paste link field
 
+    private func importLink() {
+        guard canImportLink else { return }
+        Haptics.tap()
+        let url = link
+        showing = false
+        Task { await environment.startImport(from: url) }
+    }
+
     private var linkField: some View {
         HStack(spacing: AppSpacing.xs) {
             Image(systemName: "link").font(.system(size: 15, weight: .semibold)).foregroundStyle(AppTheme.textTertiary)
@@ -324,6 +332,9 @@ struct AddRecipeSheet: View {
                 .foregroundStyle(AppTheme.textPrimary)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
+                .submitLabel(.go)
+                .onSubmit(importLink)   // Return imports, same as the Import button
                 .focused($linkFocused)
             if link.isEmpty {
                 // Reads the clipboard only when tapped, so iOS doesn't ask for permission.
@@ -335,12 +346,7 @@ struct AddRecipeSheet: View {
                 .buttonBorderShape(.capsule)
                 .tint(AppTheme.accent)
             } else {
-            Button {
-                Haptics.tap()
-                let url = link
-                showing = false
-                Task { await environment.startImport(from: url) }
-            } label: {
+            Button(action: importLink) {
                 Text("Import")
                     .font(AppFont.body(14, weight: .bold))
                     .foregroundStyle(canImportLink ? AppTheme.onAccent : AppTheme.textTertiary)

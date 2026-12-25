@@ -95,7 +95,7 @@ struct MealPlanPickerSheet: View {
 
     private var recipeMeta: String {
         var parts: [String] = []
-        if let s = recipe.servings { parts.append("\(s) servings") }
+        if let s = recipe.servings { parts.append(Recipe.servingsLabel(s)) }
         if let t = recipe.totalTimeText { parts.append(t) }
         return parts.joined(separator: " · ")
     }

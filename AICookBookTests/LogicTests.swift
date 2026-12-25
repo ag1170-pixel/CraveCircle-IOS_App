@@ -676,7 +676,17 @@ final class TranscriptListenTests: XCTestCase {
     }
 
     func testSpokenRecipeWithCoverSkipsVideo() {
-        XCTAssertFalse(TranscriptListen.needsVideoDownload(transcriptCount: 80, context: "anything", hasCover: true))
+        let spoken = "Take two cups of rice and one tbsp oil. Heat the oil, fry the onions, then boil the rice and serve hot."
+        XCTAssertFalse(TranscriptListen.needsVideoDownload(transcriptCount: spoken.count, context: spoken, hasCover: true))
+        XCTAssertFalse(TranscriptListen.wantsScreenText(transcriptCount: spoken.count, context: spoken))
+    }
+
+    func testMusicOnlyReelStillReadsTheScreen() {
+        // Real import 25 Dec: song "heard" as words, caption only links; the recipe was on screen.
+        let context = "paneer bhurji recipe\nfull recipe: http://hebbarskitchen.com/easy-dry-paneer-bhurji-recipe/\n"
+            + "la la la oh oh yeah the night is young and we are dancing all the way home tonight"
+        XCTAssertTrue(TranscriptListen.needsVideoDownload(transcriptCount: 80, context: context, hasCover: true))
+        XCTAssertTrue(TranscriptListen.wantsScreenText(transcriptCount: 80, context: context))
     }
 
     func testMissingCoverStillNeedsAFrame() {
@@ -3063,6 +3073,23 @@ final class CookTimeTextTests: XCTestCase {
 // MARK: - The Library's importing card and Home shelf
 
 final class ImportPreviewTests: XCTestCase {
+    func testRealYouTubeShortShowsTheDishNotALink() {
+        // Real import, 25 Dec: the description starts with the blog link.
+        let out = ImportPreview.tagline(
+            caption: "Written recipe: http://www.vegrecipesofindia.com/easy-dry-paneer-bhurji/\nPaneer bhurji is quick",
+            siteTitle: "paneer bhurji recipe | how to make dry paneer bhurji recipe")
+        XCTAssertEqual(out, "Paneer Bhurji")
+        XCTAssertEqual(ImportPreview.tagline(caption: "Full recipe: https://x.co/abc\nCrispy aloo tikki 🥔", siteTitle: nil),
+                       "Crispy aloo tikki 🥔")
+    }
+
+    func testReelTitlesBecomeDishNames() {
+        XCTAssertEqual(ReelCaption.dishName("paneer bhurji recipe | how to make dry paneer bhurji recipe"), "Paneer Bhurji")
+        XCTAssertEqual(ReelCaption.dishName("How to make Butter Chicken at home"), "Butter Chicken at home")
+        XCTAssertEqual(ReelCaption.dishName("Crispy Aloo Tikki Recipe"), "Crispy Aloo Tikki")
+        XCTAssertNil(ReelCaption.dishName("Video by hemas_cookery"))
+    }
+
     func testTaglineIsTheCaptionsFirstRealLine() {
         XCTAssertEqual(ImportPreview.tagline(caption: "#reels #food\nS'mores cookie bars! 🍪\nRecipe below", siteTitle: nil),
                        "S'mores cookie bars! 🍪")
@@ -3070,7 +3097,7 @@ final class ImportPreviewTests: XCTestCase {
     }
 
     func testFallsBackToADishTitleButNotToVideoBy() {
-        XCTAssertEqual(ImportPreview.tagline(caption: "#food #yum", siteTitle: "Butter chicken"), "Butter chicken")
+        XCTAssertEqual(ImportPreview.tagline(caption: "S'mores bars", siteTitle: "Butter Chicken"), "Butter Chicken")
         XCTAssertNil(ImportPreview.tagline(caption: nil, siteTitle: "Video by hemas_cookery"))
     }
 
@@ -3125,9 +3152,105 @@ final class CommunitySafetyTests: XCTestCase {
         XCTAssertTrue(safety.acceptedRules)
     }
 
+    func testEachAccountKeepsItsOwnBlocksAndRules() {
+        let safety = freshSafety()
+        let rude = RecipeComment(recipeId: "r", authorName: "A", authorUsername: "@amy", text: "rude", timeAgo: "now")
+        safety.load(for: "user-1")
+        safety.hideComment(rude.id)
+        safety.acceptRules()
+        safety.load(for: "user-2")
+        XCTAssertFalse(safety.hides(rude))
+        XCTAssertFalse(safety.acceptedRules)
+        safety.load(for: "user-1")
+        XCTAssertTrue(safety.hides(rude))
+        XCTAssertTrue(safety.acceptedRules)
+    }
+
     func testEveryReportReasonHasItsOwnCode() {
         let codes = CommunityReportReason.allCases.map(\.code)
         XCTAssertEqual(Set(codes).count, codes.count)
         XCTAssertFalse(codes.contains(""))
+    }
+}
+
+
+// MARK: - One reel imports once
+
+final class ImportQueueRulesTests: XCTestCase {
+    func testOtherCopiesOfTheSameReelLeaveTheQueue() {
+        let queue = ["https://www.youtube.com/shorts/MUzjIceBV70",
+                     "https://youtube.com/shorts/MUzjIceBV70?si=share123",
+                     "https://www.instagram.com/reel/DgIJCwaT0Il/"]
+        XCTAssertEqual(ImportQueueRules.without("https://www.youtube.com/shorts/MUzjIceBV70", in: queue),
+                       ["https://www.instagram.com/reel/DgIJCwaT0Il/"])
+    }
+}
+
+
+// MARK: - Recipe titles read like titles
+
+final class RecipeTitleTests: XCTestCase {
+    func testTitlesStartWithACapitalAndLoseSearchTails() {
+        XCTAssertEqual(RecipeFinish.titled("paneer bhurji recipe | how to make dry paneer bh"), "Paneer bhurji recipe")
+        XCTAssertEqual(RecipeFinish.titled("  aloo gobi "), "Aloo gobi")
+        XCTAssertEqual(RecipeFinish.titled("Mom's Dal"), "Mom's Dal")
+        XCTAssertEqual(RecipeFinish.titled("éclair"), "Éclair")
+    }
+
+    func testServingsReadRight() {
+        XCTAssertEqual(Recipe.servingsLabel(1), "1 serving")
+        XCTAssertEqual(Recipe.servingsLabel(4), "4 servings")
+    }
+}
+
+// MARK: - A music-only reel with the recipe written on screen
+
+final class OnScreenRecipeTests: XCTestCase {
+    /// What Vision read from the real reel (one frame a second), 25 Dec 2026: "NAME - amount, note".
+    static let hebbarsScreen = """
+    OIL - 2 tbsp
+    CUMIN (jeera) - 1 tsp
+    GINGER-GARLIC PASTE - 1 tsp
+    ONION - 1, finely chopped
+    TOMATO - 1, finely chopped
+    CHILI POWDER - 1/2 tsp
+    SALT - to taste
+    SAUTE - low flame
+    PANEER (cottage cheese) - 2 cups, crumbled
+    KASURI METHI - 1 tsp, crushed
+    MIX GENTLY
+    music courtesy:
+    hooksounds.com
+    HEBBARS KITCHEN
+    """
+
+    func testNameDashAmountLinesBecomeIngredients() async {
+        let recipe = await RecipeExtractor.extract(
+            transcript: "", caption: "Paneer Bhurji", ownerId: "me", sourceLanguage: nil,
+            onScreenText: Self.hebbarsScreen, targetLanguage: .english)
+        let items = recipe.ingredients.flatMap(\.items).map { $0.lowercased() }
+        for food in ["oil", "cumin", "onion", "tomato", "paneer", "kasuri methi", "salt"] {
+            XCTAssertTrue(items.contains { $0.contains(food) }, "\(food) missing from \(items)")
+        }
+        XCTAssertFalse(items.contains { $0.contains("hooksounds") || $0.contains("saute") }, "\(items)")
+        let shown = recipe.ingredients.flatMap(\.items)
+        XCTAssertFalse(shown.contains { $0.contains("PANEER") || $0.contains("GARLIC") || $0.contains(" ,") }, "\(shown)")
+        XCTAssertTrue(items.contains { $0.contains("ginger-garlic paste") }, "\(items)")
+    }
+
+    func testCaptionLinesReadLikeRecipeLines() {
+        XCTAssertEqual(OnScreenText.line("ONION - 1, finely chopped"), "1 onion, finely chopped")
+        XCTAssertEqual(OnScreenText.line("PANEER (cottage cheese) - 2 cups, crumbled"), "2 cups paneer, crumbled")
+        XCTAssertEqual(OnScreenText.line("GINGER-GARLIC PASTE - 1 tsp"), "1 tsp ginger-garlic paste")
+        XCTAssertEqual(OnScreenText.line("OIL - 2 tbsp"), "2 tbsp oil")
+        XCTAssertEqual(OnScreenText.line("SALT - to taste"), "salt, to taste")
+        XCTAssertEqual(OnScreenText.line("Add the onions - stir well"), "Add the onions - stir well")   // not a caption
+        XCTAssertEqual(OnScreenText.line("MIX GENTLY"), "MIX GENTLY")
+    }
+
+    func testOneFrameASecondSoShortCaptionsAreCaught() {
+        XCTAssertEqual(VideoTextOCR.frameCount(duration: 68), 68)
+        XCTAssertEqual(VideoTextOCR.frameCount(duration: 300), 75)
+        XCTAssertEqual(VideoTextOCR.frameCount(duration: 0.4), 1)
     }
 }

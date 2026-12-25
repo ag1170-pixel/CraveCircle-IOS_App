@@ -53,13 +53,20 @@ def allowed_link(url: str) -> bool:
     return any(host == h or host.endswith("." + h) for h in ALLOWED_HOSTS)
 
 
+VIDEO_FORMAT = ("best[ext=mp4][height<=720]/bestvideo[vcodec^=avc1][height<=720]"
+                "/bestvideo[ext=mp4][height<=720]/bestvideo[vcodec^=avc1]/best[ext=mp4]/best")
+
+
 def download(url: str, audio_only: bool) -> dict:
     """Fetch a reel with yt-dlp into MEDIA_DIR. Raises RuntimeError with a short reason."""
     tool = ytdlp_path()
     if not tool:
         raise RuntimeError("unavailable")          # -> 503: the app tries another server or waits
     os.makedirs(MEDIA_DIR, exist_ok=True)
-    fmt = "bestaudio[ext=m4a]/bestaudio/best" if audio_only else "best[ext=mp4]/best"
+    # The picture is for reading on-screen text and the cover, so a video-only stream is fine:
+    # many YouTube Shorts have no file with picture and sound together (found 2026-12-25).
+    # H.264 (avc1) first: the phone decodes it everywhere; at most 720p keeps it small.
+    fmt = "bestaudio[ext=m4a]/bestaudio/best" if audio_only else VIDEO_FORMAT
     cmd = [tool, "--no-playlist", "--no-progress", "-f", fmt,
            "-o", os.path.join(MEDIA_DIR, "%(id)s.%(ext)s"), "--print-json", url]
     cookies = os.environ.get("COOKIES_FILE")

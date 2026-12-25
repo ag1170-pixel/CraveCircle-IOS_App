@@ -231,12 +231,18 @@ enum TranscriptListen {
         return quantityHits(t) >= 2 && stepCueHits(t) >= 2
     }
 
-    /// Remote video for on-screen OCR. A caption or transcript that already reads as a recipe
-    /// does not need OCR, even when a poster was saved. The cover frame is downloaded separately.
+    /// Remote video for on-screen OCR. Only a caption or transcript that already reads as a
+    /// recipe (amounts and cooking steps) skips it. Length alone doesn't: a music-only reel with
+    /// the recipe on screen "transcribed" 40+ characters of song and came out as two ingredients
+    /// (25 Dec 2026). Without a cover the video is needed for a frame anyway.
     static func needsVideoDownload(transcriptCount: Int, context: String, hasCover: Bool) -> Bool {
-        if hasCover && transcriptCount >= 40 { return false }
         if hasCover && readsAsRecipe(context) { return false }
-        return transcriptCount < 40 || !hasCover
+        return true
+    }
+
+    /// Read the text on screen unless what was said or written is already a recipe.
+    static func wantsScreenText(transcriptCount: Int, context: String) -> Bool {
+        transcriptCount < 40 || !readsAsRecipe(context)
     }
 
     private static let quantity = try? NSRegularExpression(

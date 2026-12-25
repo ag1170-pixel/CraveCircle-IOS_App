@@ -5,18 +5,21 @@
 //  Created by CraveCircle team.
 //
 //  The box that appears in the Library the moment a reel starts importing: the same size as a
-//  recipe card, filled with a soft moving glow (like Gemini while it makes an image), and the
-//  reel's own Instagram tagline at the bottom once it's known. No status text on purpose: the
-//  glow says "working". When the recipe is ready the import finishes and the real card takes
-//  its place. Reduce Motion: the glow holds still.
+//  recipe card, with a calm light passing over it (the way an image develops while Google makes
+//  it). Colours come from AppTheme: warm paper in light mode, charcoal in dark; nothing bright. When the reel is found,
+//  its cover fades in softly blurred and its dish name appears at the bottom (never a link). No
+//  status text on purpose. When the recipe is ready the real card takes its place.
+//  Reduce Motion: the light holds still.
 //
 
 import SwiftUI
 
 struct ImportingRecipeCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @ScaledMetric(relativeTo: .body) private var titleSlotHeight: CGFloat = 40
     private var preview: ImportPreview { ImportPreview.shared }
+    private var palette: ImportGlow.Palette { scheme == .dark ? .dark : .light }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -27,7 +30,7 @@ struct ImportingRecipeCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous)
-                        .stroke(.white.opacity(0.22), lineWidth: 1)
+                        .stroke(AppTheme.hairline, lineWidth: 1)
                 }
             // Quiet placeholders where the title and meta will go, so the row lines up.
             VStack(alignment: .leading, spacing: 6) {
@@ -44,44 +47,68 @@ struct ImportingRecipeCard: View {
 
     private var box: some View {
         ZStack(alignment: .bottomLeading) {
-            Color(hex: "1C1712")
+            palette.base
             if let url = preview.coverURL {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: { Color.clear }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .blur(radius: 6)
-                .opacity(0.45)
-                .transition(.opacity)
+                // In an overlay so a wide cover fills the card without widening it (a wider
+                // ZStack pushed the dish name off the left edge).
+                Color.clear
+                    .overlay {
+                        AsyncImage(url: url) { image in
+                            image.resizable().scaledToFill()
+                        } placeholder: { Color.clear }
+                    }
+                    .clipped()
+                    .blur(radius: 10)
+                    .opacity(palette.coverOpacity)
+                    .transition(.opacity)
             }
-            ImportGlow(moving: !reduceMotion)
-                .blendMode(.screen)
+            ImportGlow(palette: palette, moving: !reduceMotion)
             if let tagline = preview.tagline {
-                LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+                LinearGradient(colors: [.clear, palette.scrim], startPoint: .center, endPoint: .bottom)
                 Text(tagline)
                     .font(AppFont.body(14, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(palette.text)
                     .lineLimit(2)
+                    .truncationMode(.tail)
                     .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.5), value: preview.tagline)
-        .animation(.easeInOut(duration: 0.5), value: preview.coverURL)
+        .animation(.easeInOut(duration: 0.6), value: preview.tagline)
+        .animation(.easeInOut(duration: 0.8), value: preview.coverURL)
     }
 }
 
-/// Soft blobs of warm light drifting and breathing, with a slow sheen across.
+/// A soft light that breathes and passes slowly across the card, tinted to the theme.
 struct ImportGlow: View {
-    var moving = true
+    /// Our own theme colours (AppTheme), so it sits with the cards around it in light, dark and
+    /// high contrast: a quiet surface, one lighter pool of light, a faint warm tint, and a soft
+    /// sheen passing over. Nothing bright: Google-style "developing" placeholders stay calm.
+    struct Palette {
+        let base: Color
+        let glow: Color
+        let warmth: Color
+        let sheen: Color
+        let scrim: Color
+        let text: Color
+        let coverOpacity: Double
 
-    private static let blobs: [(color: Color, x: Double, y: Double, speed: Double, size: CGFloat)] = [
-        (Color(hex: "EA5A38"), 0.25, 0.30, 0.55, 0.95),   // coral
-        (Color(hex: "F2B14C"), 0.75, 0.25, 0.42, 0.85),   // amber
-        (Color(hex: "D96570"), 0.70, 0.80, 0.48, 0.90),   // rose
-        (Color(hex: "9B72CB"), 0.20, 0.78, 0.37, 0.80),   // violet
-    ]
+        /// Warm paper: the accent-soft card colour with white light over it.
+        static let light = Palette(
+            base: AppTheme.accentSoft, glow: AppTheme.surface, warmth: Color(hex: "EADCCB"),
+            sheen: .white.opacity(0.6), scrim: AppTheme.background.opacity(0.94),
+            text: AppTheme.textPrimary, coverOpacity: 0.5)
+        /// Charcoal: the dark card colour with a slightly lighter, warm light.
+        static let dark = Palette(
+            base: AppTheme.surface, glow: AppTheme.hairline, warmth: Color(hex: "3A2F25"),
+            sheen: .white.opacity(0.07), scrim: .black.opacity(0.6),
+            text: AppTheme.textPrimary, coverOpacity: 0.4)
+    }
+
+    let palette: Palette
+    var moving = true
 
     var body: some View {
         if moving {
@@ -96,26 +123,32 @@ struct ImportGlow: View {
     private func field(time: TimeInterval) -> some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
+            let drift = sin(time * 0.45)
             ZStack {
-                ForEach(Array(Self.blobs.enumerated()), id: \.offset) { i, blob in
-                    let phase = time * blob.speed + Double(i) * 1.7
-                    let breathe = 0.85 + 0.15 * sin(phase * 1.3)
-                    Circle()
-                        .fill(blob.color.opacity(0.85))
-                        .frame(width: w * blob.size * breathe, height: w * blob.size * breathe)
-                        .position(x: w * (blob.x + 0.16 * sin(phase)), y: h * (blob.y + 0.14 * cos(phase * 0.9)))
-                }
-                // A slow diagonal sheen, like light passing over the card.
-                let sweep = (time * 0.35).truncatingRemainder(dividingBy: 1.6) - 0.3
-                LinearGradient(colors: [.clear, .white.opacity(0.28), .clear],
-                               startPoint: .leading, endPoint: .trailing)
-                    .frame(width: w * 0.45)
-                    .rotationEffect(.degrees(20))
-                    .offset(x: w * (sweep - 0.5))
+                // Two soft pools of light drifting slowly.
+                Circle()
+                    .fill(palette.glow)
+                    .frame(width: w * 0.9, height: w * 0.9)
+                    .position(x: w * (0.3 + 0.12 * drift), y: h * (0.35 + 0.08 * cos(time * 0.38)))
+                    .opacity(0.85)
+                Circle()
+                    .fill(palette.warmth)
+                    .frame(width: w * 0.8, height: w * 0.8)
+                    .position(x: w * (0.75 - 0.1 * drift), y: h * (0.75 + 0.06 * sin(time * 0.31)))
+                    .opacity(0.6)
+            }
+            .blur(radius: w * 0.18)
+            .overlay {
+                // The light passing over, edge to edge, every few seconds.
+                let sweep = (time * 0.28).truncatingRemainder(dividingBy: 1.4) - 0.2
+                LinearGradient(colors: [.clear, palette.sheen, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: w * 0.55, height: h * 2)
+                    .rotationEffect(.degrees(18))
+                    .position(x: w * sweep, y: h / 2)
+                    .blur(radius: 6)
                     .opacity(moving ? 1 : 0)
             }
-            .blur(radius: w * 0.12)
         }
-        .drawingGroup()
+        .clipped()
     }
 }

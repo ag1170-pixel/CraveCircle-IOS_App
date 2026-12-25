@@ -33,19 +33,29 @@ final class ImportPreview {
         coverURL = nil
     }
 
-    /// The line people would recognise the reel by: the caption's first line that isn't only
-    /// hashtags or @mentions, else the site title when it names the dish ("Video by …" doesn't).
-    /// At most `limit` characters, cut at a word.
+    /// The line people would recognise the reel by: the video's title when it names the dish
+    /// (YouTube: "paneer bhurji recipe | how to make…" -> "Paneer Bhurji"), else the
+    /// caption's first real line. Links, hashtags and @names are never shown, and a line that is
+    /// mostly a link ("Written recipe: http://…") is skipped. At most `limit` characters.
     nonisolated static func tagline(caption: String?, siteTitle: String?, limit: Int = 70) -> String? {
-        let lines = (caption ?? "").components(separatedBy: .newlines)
-        for raw in lines {
-            let line = ReelCaption.withoutHashtags(raw)
-                .replacingOccurrences(of: #"@[\w.]+"#, with: "", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard line.contains(where: \.isLetter) else { continue }
-            return shortened(line, to: limit)
+        if let name = ReelCaption.dishName(siteTitle), let clean = readable(name) {
+            return shortened(clean, to: limit)
         }
-        return ReelCaption.dishTitle(siteTitle).map { shortened($0, to: limit) }
+        for raw in (caption ?? "").components(separatedBy: .newlines) {
+            if raw.range(of: #"https?://|www\."#, options: [.regularExpression, .caseInsensitive]) != nil { continue }
+            if let clean = readable(raw) { return shortened(clean, to: limit) }
+        }
+        return nil
+    }
+
+    /// The words people would read: no links, hashtags or @names; nil when too little is left.
+    nonisolated private static func readable(_ text: String) -> String? {
+        let clean = ReelCaption.withoutHashtags(text)
+            .replacingOccurrences(of: #"https?://\S+|www\.\S+"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: #"@[\w.]+"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        guard clean.filter(\.isLetter).count >= 3 else { return nil }
+        return clean.prefix(1).uppercased() + clean.dropFirst()
     }
 
     nonisolated private static func shortened(_ text: String, to limit: Int) -> String {

@@ -48,15 +48,29 @@ final class CommunitySafety {
     private(set) var acceptedRules: Bool
 
     private let defaults: UserDefaults
-    private static let blockedKey = "community_blocked"
-    private static let hiddenKey = "community_hidden_comments"
-    private static let rulesKey = "community_rules_accepted"
+    /// Whose blocks these are: each account keeps its own (a friend signing in on the same phone
+    /// doesn't inherit them). Set by AppEnvironment when an account's data loads.
+    private var account = "guest"
+    private var blockedKey: String { AccountScope.defaultsKey(userId: account, key: "community_blocked") }
+    private var hiddenKey: String { AccountScope.defaultsKey(userId: account, key: "community_hidden_comments") }
+    private var rulesKey: String { AccountScope.defaultsKey(userId: account, key: "community_rules_accepted") }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        blocked = defaults.dictionary(forKey: Self.blockedKey) as? [String: String] ?? [:]
-        hiddenCommentIds = Set((defaults.stringArray(forKey: Self.hiddenKey) ?? []).compactMap(UUID.init(uuidString:)))
-        acceptedRules = defaults.bool(forKey: Self.rulesKey)
+        acceptedRules = false
+        reload()
+    }
+
+    /// Switch to an account's own blocks, hidden comments and rules agreement.
+    func load(for userId: String) {
+        account = userId.isEmpty ? "guest" : userId
+        reload()
+    }
+
+    private func reload() {
+        blocked = defaults.dictionary(forKey: blockedKey) as? [String: String] ?? [:]
+        hiddenCommentIds = Set((defaults.stringArray(forKey: hiddenKey) ?? []).compactMap(UUID.init(uuidString:)))
+        acceptedRules = defaults.bool(forKey: rulesKey)
     }
 
     // MARK: Rules everything else reads
@@ -83,12 +97,12 @@ final class CommunitySafety {
 
     func hideComment(_ id: UUID) {
         hiddenCommentIds.insert(id)
-        defaults.set(hiddenCommentIds.map(\.uuidString), forKey: Self.hiddenKey)
+        defaults.set(hiddenCommentIds.map(\.uuidString), forKey: hiddenKey)
     }
 
     func acceptRules() {
         acceptedRules = true
-        defaults.set(true, forKey: Self.rulesKey)
+        defaults.set(true, forKey: rulesKey)
     }
 
     /// Block on this phone at once; then look up who it is, save it on the server, and tell the
@@ -109,7 +123,7 @@ final class CommunitySafety {
         let k = Self.key(handle)
         let id = blocked[k]
         blocked[k] = nil
-        defaults.set(blocked, forKey: Self.blockedKey)
+        defaults.set(blocked, forKey: blockedKey)
         if let id, !id.isEmpty, !environment.isGuest { _ = await environment.removeBlockOnServer(userId: id) }
     }
 
@@ -134,6 +148,6 @@ final class CommunitySafety {
 
     private func setBlocked(_ key: String, id: String) {
         blocked[key] = id
-        defaults.set(blocked, forKey: Self.blockedKey)
+        defaults.set(blocked, forKey: blockedKey)
     }
 }
