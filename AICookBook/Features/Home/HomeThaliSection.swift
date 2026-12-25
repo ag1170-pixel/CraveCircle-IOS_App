@@ -233,7 +233,12 @@ struct HomeThaliSection: View {
         }
         .buttonStyle(PressableStyle())
         .contextMenu {
-            // A tap opens it; long-press only swaps.
+            // A tap opens it; long-press shares or swaps.
+            Button {
+                ShareCenter.shared.share(recipe)
+            } label: {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
             if canSwap {
                 Button {
                     swap(course, on: thali, in: dishes)

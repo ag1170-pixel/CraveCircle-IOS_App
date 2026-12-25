@@ -158,6 +158,9 @@ struct ImportJob: Codable, Identifiable {
 enum RecipeVisibility: String, Codable {
     case everyone
     case followers
+    /// Shared by link (2026-12-25): anyone holding its link can open it; never in Discover,
+    /// search or any feed (supabase/20261225_recipe_links.sql).
+    case link
 }
 
 /// A user's request to become a creator — submitted with their social handle for verification,

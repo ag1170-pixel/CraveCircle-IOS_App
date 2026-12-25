@@ -572,6 +572,13 @@ struct MainTabView: View {
         }
         // A finished import is told the iOS way (ImportOutcome): notification, Home badge, alert.
         .importOutcome(environment)
+        // "Share" from any long-press menu (ShareCenter).
+        .sheet(item: Binding(get: { ShareCenter.shared.recipe }, set: { ShareCenter.shared.recipe = $0 })) { recipe in
+            RecipeShareSheet(recipe: recipe)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground { AppScreenBackground() }
+        }
         .onChange(of: environment.importState) { _, state in
             if case .done = state, !environment.lastImportWasDuplicate, tab != .home { newRecipesBadge += 1 }
         }

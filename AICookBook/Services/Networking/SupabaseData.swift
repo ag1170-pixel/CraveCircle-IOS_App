@@ -561,6 +561,16 @@ struct SupabaseData {
         return (try? SupabaseRecipeDecoder.decode(data))?.first
     }
 
+    /// A recipe someone shared by link (not in any feed): the database's recipe_by_link.
+    @concurrent
+    func recipeByLink(id: String) async -> Recipe? {
+        guard hasSession, var req = request(path: "rest/v1/rpc/recipe_by_link") else { return nil }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["p_id": id])
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        return (try? SupabaseRecipeDecoder.decode(data))?.first
+    }
+
     /// Upsert the user's own recipes (insert or merge by id). Requires a session — RLS only lets a
     /// user write rows where owner_id = auth.uid(). `ownerId` is forced onto every row for safety.
     func upsertRecipes(_ recipes: [Recipe], ownerId: String) async -> RecipeUpsertResult {

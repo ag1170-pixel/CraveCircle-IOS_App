@@ -35,8 +35,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "translator"))
+sys.path.insert(0, HERE)   # recipe_page.py; python3 -I (how the homelab runs it) skips the script's folder
 
 import translate  # noqa: E402
+import recipe_page  # noqa: E402  (next to this file)
 
 MEDIA_DIR = os.environ.get("MEDIA_DIR") or os.path.join(tempfile.gettempdir(), "cravecircle-backup-media")
 MEDIA_TTL = 3600
@@ -166,6 +168,21 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/health":
             return self._json(200, {"ok": True, "server": "backup"})
+        # Public on purpose (shared recipe links): no key, nothing private (recipe_page.py).
+        if path == "/.well-known/apple-app-site-association":
+            return self._json(200, recipe_page.association())
+        if path.startswith("/recipe/"):
+            rid = path[len("/recipe/"):].strip("/")
+            if not recipe_page.RECIPE_ID.match(rid):
+                return self._json(404, {"error": "not found"})
+            body = recipe_page.page(rid, recipe_page.preview(rid)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "public, max-age=300")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return None
         if not key_ok(self.headers.get("X-Api-Key")):
             return self._json(401, {"error": "missing or wrong key"})
         if path.startswith("/media/"):
