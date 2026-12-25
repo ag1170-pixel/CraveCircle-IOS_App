@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C0C0A11E5E0000000000A002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C0C0A11E5E0000000000A001 /* PrivacyInfo.xcprivacy */; };
+		C0C0A11E5E0000000000A004 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C0C0A11E5E0000000000A003 /* PrivacyInfo.xcprivacy */; };
 		07461873BB92CE6DCEE50617 /* CookingImportActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98577CBFB17090AC8A76AA7D /* CookingImportActivity.swift */; };
 		2A303018B560A693360B19EA /* LogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0D5D4D23ACE2F87DB8CF62 /* LogicTests.swift */; };
 		7906A88F190D4EF8293C4F71 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C04660930E4E2FD0277B90E7 /* Foundation.framework */; };
@@ -63,6 +65,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		C0C0A11E5E0000000000A001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		C0C0A11E5E0000000000A003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0D0D5D4D23ACE2F87DB8CF62 /* LogicTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LogicTests.swift; sourceTree = "<group>"; };
 		0F474FCE780F18081789464D /* ShareViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		27945DB12F9F211200B8F8B8 /* AICookBook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AICookBook.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -133,6 +137,7 @@
 				CCD9AB484D1CE9C13CBF453A /* Info.plist */,
 				AD283A8C955D8588104A2836 /* Assets.xcassets */,
 				9189F5948181ABDFBC2BDE98 /* QuickActionsWidget.swift */,
+				C0C0A11E5E0000000000A003 /* PrivacyInfo.xcprivacy */,
 			);
 			path = CookingWidget;
 			sourceTree = "<group>";
@@ -184,6 +189,7 @@
 				0F474FCE780F18081789464D /* ShareViewController.swift */,
 				31BFCFFA7F646DD91D98B8B4 /* Info.plist */,
 				648742CD310234B2E3B7E7A9 /* ShareExtension.entitlements */,
+				C0C0A11E5E0000000000A001 /* PrivacyInfo.xcprivacy */,
 			);
 			path = ShareExtension;
 			sourceTree = "<group>";
@@ -336,6 +342,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C0C0A11E5E0000000000A002 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -344,6 +351,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1C5965EFA48BE72855521E8 /* Assets.xcassets in Resources */,
+				C0C0A11E5E0000000000A004 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -603,8 +611,8 @@
 				INFOPLIST_KEY_API_BASE_URL = "https://import.cravecircle.cc";
 				INFOPLIST_KEY_NSAllowsLocalNetworking = YES;
 				INFOPLIST_KEY_NSContactsUsageDescription = "CraveCircle finds the friends in your contacts who are already using the app, so you can follow them.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "CraveCircle uses the microphone so you can speak to search recipes and to cook hands-free with voice.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "CraveCircle transcribes cooking-video audio on your device to turn reels into recipes.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "CraveCircle uses the microphone so you can search recipes by voice and move through cooking steps hands-free (“Hey Crave, next”).";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "CraveCircle turns the voice in a cooking video into a written recipe, and understands your voice while you search and cook.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg0MzIzMjk1LCJleHAiOjIwOTk2ODMyOTV9.rfoxjE7PA4mov-tN7nebaT_BbdN5fLiiDCJDrE_kJeM";
 				INFOPLIST_KEY_SUPABASE_URL = "http://100.70.151.71:54321";
@@ -645,8 +653,8 @@
 				INFOPLIST_KEY_API_BASE_URL = "https://import.cravecircle.cc";
 				INFOPLIST_KEY_NSAllowsLocalNetworking = YES;
 				INFOPLIST_KEY_NSContactsUsageDescription = "CraveCircle finds the friends in your contacts who are already using the app, so you can follow them.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "CraveCircle uses the microphone so you can speak to search recipes and to cook hands-free with voice.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "CraveCircle transcribes cooking-video audio on your device to turn reels into recipes.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "CraveCircle uses the microphone so you can search recipes by voice and move through cooking steps hands-free (“Hey Crave, next”).";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "CraveCircle turns the voice in a cooking video into a written recipe, and understands your voice while you search and cook.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg0MzIzMjk1LCJleHAiOjIwOTk2ODMyOTV9.rfoxjE7PA4mov-tN7nebaT_BbdN5fLiiDCJDrE_kJeM";
 				INFOPLIST_KEY_SUPABASE_URL = "http://100.70.151.71:54321";

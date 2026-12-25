@@ -107,8 +107,8 @@ private struct CommunityActionsModifier: ViewModifier {
             withAnimation(AppMotion.snappy) { CommunitySafety.shared.hideComment(c.id) }
         }
         guard !environment.isGuest else {
-            outcome = ("Sign in to send reports",
-                       "We need to know who sent a report so we can follow up. It's hidden for you either way.")
+            let hidden: String = { if case .comment = target { return " It's hidden for you either way." }; return "" }()
+            outcome = ("Sign in to send reports", "We need to know who sent a report so we can follow up." + hidden)
             return
         }
         Task {

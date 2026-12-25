@@ -293,7 +293,7 @@ struct HomeScreen: View {
 
     private var searchResult: RecipeSearch.Result {
         let performanceStart = PerformanceDiagnostics.start()
-        let result = RecipeSearch.search(environment.recipes, query: normalizedSearchQuery, filters: filters)
+        let result = RecipeSearch.search(visibleRecipes, query: normalizedSearchQuery, filters: filters)
         PerformanceDiagnostics.record("Search · \(environment.recipes.count) recipes", since: performanceStart)
         return result
     }
@@ -639,7 +639,8 @@ struct HomeScreen: View {
 
     /// Up to 5 dish names from suggested recipes, filtered to the user's preferred cuisines when set.
     private var trendingSuggestions: [String] {
-        let candidates = environment.suggestedRecipes.isEmpty ? environment.recipes : environment.suggestedRecipes
+        let candidates = (environment.suggestedRecipes.isEmpty ? environment.recipes : environment.suggestedRecipes)
+            .filter { !CommunitySafety.shared.hides($0) }
         let pool: [Recipe] = {
             if environment.preferredCuisines.isEmpty { return candidates }
             let cuisines = environment.preferredCuisines.map { $0.lowercased() }
@@ -825,7 +826,7 @@ struct HomeScreen: View {
     // saved. Both key off ownership, not `canDelete` (a moderation check that's true for any imported
     // recipe, which leaked other creators' recipes into your library and drained the Circle feed).
     private var freshFeedRecipes: [Recipe] {
-        let pool = environment.recipes.filter { !environment.isOwner(of: $0) && !$0.isImportedFromSocial }
+        let pool = visibleRecipes.filter { !environment.isOwner(of: $0) && !$0.isImportedFromSocial }
         var rng = FeedShuffleRNG(seed: environment.freshFeedSeed)
         return Self.interleaveForDiscovery(pool.shuffled(using: &rng), rng: &rng)
     }
@@ -922,7 +923,7 @@ struct HomeScreen: View {
     /// recipes from your Circle. Diet and allergy rules hold in every section.
     private var homeFeed: some View {
         let slot = MealSlot.suggested(for: .now)
-        let suggested = environment.suggestedForHealth
+        let suggested = environment.suggestedForHealth.filter { !CommunitySafety.shared.hides($0) }
         let circle = circleRecipes
         let picks = mealPicks(for: slot, suggested: suggested, fallback: Array(circle.prefix(Self.railLimit)))
         let pickIds = Set(picks.map(\.id))
@@ -987,6 +988,11 @@ struct HomeScreen: View {
     }
 
     /// Allowed by the person's diet, allergy and health rules (no hard flag).
+    /// Every recipe except those by people you blocked: what search and the feeds read.
+    private var visibleRecipes: [Recipe] {
+        environment.recipes.filter { !CommunitySafety.shared.hides($0) }
+    }
+
     /// Diet and allergy rules hold, and nothing from someone you blocked.
     private func fitsRules(_ r: Recipe) -> Bool {
         !environment.healthFlags(for: r).contains(where: \.hard) && !CommunitySafety.shared.hides(r)

@@ -32,16 +32,7 @@ swift_grep() { # extended regex over app Swift files
 }
 
 if [ "${1:-}" = "--list" ]; then
-    sed -n '/^# RULES/,/^# G10 The + button stays off pages pushed from Home: it floated over Notifications, Library and
-#     See all (2026-12-19). Each `navigationDestination` binding in HomeScreen (Discover) and
-#     LibraryHomeScreen (Home, 2026-12-25) must be listed in `showsPushedPage`, which hides it.
-# G11 Studio publishes only the creator's own media picked from their phone: no link field, paste
-#     or link import in Studio (owner call 2026-12-19: a pasted reel is someone else's content).
-#     Link imports belong in the + sheet, and stay private to the importer.
-# G12 Studio is only for creators the CraveCircle team confirmed: `canPublish` never lets a guest
-#     in. Turning guest walls off (88eebba) also opened Studio to guests and unconfirmed accounts
-#     through `guestHasFullAccess` (found 2026-12-19).
-# END RULES/p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '/^# RULES/,/^# END RULES/p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 fi
 
@@ -68,6 +59,15 @@ fi
 # G9  Picked videos go through VideoFile: copied as a file with their own extension. Studio read a
 #     whole clip into memory as Data (out of memory on long clips) and saved every clip as .mov
 #     (2026-12-19). No ".mov" names typed in, and any screen picking `.videos` uses VideoFile.
+# G10 The + button stays off pages pushed from Home: it floated over Notifications, Library and
+#     See all (2026-12-19). Each `navigationDestination` binding in HomeScreen (Discover) and
+#     LibraryHomeScreen (Home, 2026-12-25) must be listed in `showsPushedPage`, which hides it.
+# G11 Studio publishes only the creator's own media picked from their phone: no link field, paste
+#     or link import in Studio (owner call 2026-12-19: a pasted reel is someone else's content).
+#     Link imports belong in the + sheet, and stay private to the importer.
+# G12 Studio is only for creators the CraveCircle team confirmed: `canPublish` never lets a guest
+#     in. Turning guest walls off (88eebba) also opened Studio to guests and unconfirmed accounts
+#     through `guestHasFullAccess` (found 2026-12-19).
 # G13 Import work never runs on the main thread: every `static func ... async` in RecipeImport and
 #     OnDeviceTranslator is `@concurrent`. SWIFT_APPROACHABLE_CONCURRENCY runs a plain async function
 #     on its caller's thread, so imports froze the screen for seconds (2026-12-21).
@@ -84,6 +84,11 @@ fi
 #     counted as running, so the next shared link was dropped without a word (2026-12-21).
 # G19 AppEnvironment never loads an AI model: it lives on the main thread, and reading a caption's
 #     language there froze the screen after a share (2026-12-21).
+# G20 Search never shows people you blocked: Discover search read every recipe directly, so a
+#     blocked creator's dish still came up (found 2026-12-25). Search reads `visibleRecipes`.
+# G21 App Store must-haves stay in place (2026-12-25): every bundle (app, Share Extension, widget)
+#     ships a PrivacyInfo.xcprivacy, and the app answers the export question in its Info.plist
+#     (ITSAppUsesNonExemptEncryption). Missing either gets the upload flagged.
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -206,6 +211,18 @@ if [ -z "$out" ]; then pass; else fail 'Use importState.isBusy.' "$out"; fi
 rule G19 "AI models never load on the main thread"
 out=$(grep -nE '(NLLanguageRecognizer|NLTagger|NLTokenizer|LanguageModelSession|VNImageRequestHandler)\(' AICookBook/App/*.swift)
 if [ -z "$out" ]; then pass; else fail 'Move it to a service, in a @concurrent function.' "$out"; fi
+
+rule G20 "search never shows people you blocked"
+out=$(grep -rnE 'RecipeSearch\.search\(environment\.recipes' AICookBook/Features)
+if [ -z "$out" ]; then pass; else fail 'Search visibleRecipes (blocked creators filtered out), not environment.recipes.' "$out"; fi
+
+rule G21 "every bundle has a privacy manifest; the export answer is set"
+out=""
+for dir in AICookBook ShareExtension CookingWidget; do
+    [ -f "$dir/PrivacyInfo.xcprivacy" ] || out="$out$dir/PrivacyInfo.xcprivacy is missing"$'\n'
+done
+grep -q "ITSAppUsesNonExemptEncryption" Config/AICookBook-Info.plist || out="${out}Config/AICookBook-Info.plist has no ITSAppUsesNonExemptEncryption"$'\n'
+if [ -z "$out" ]; then pass; else fail 'Put the privacy manifest back (and list it in the target), and keep the export answer.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then
