@@ -3221,3 +3221,38 @@ final class RecipeLinkTests: XCTestCase {
         XCTAssertTrue(AppEnvironment.GuestPromptReason.shareImport.alwaysNeedsAccount)
     }
 }
+
+
+/// The database pass is renewed before it runs out (2026-12-25: likes undid themselves after an hour).
+final class SessionClockTests: XCTestCase {
+    private func token(exp: TimeInterval) -> String {
+        let claims = (try? JSONSerialization.data(withJSONObject: ["sub": "u1", "exp": exp])) ?? Data()
+        let body = claims.base64EncodedString().replacingOccurrences(of: "=", with: "")
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+        return "eyJhbGciOiJIUzI1NiJ9.\(body).sig"
+    }
+
+    func testRenewsJustBeforeTheHourRunsOut() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertFalse(SessionClock.needsRenewal(token(exp: 1_000_000 + 3_000), now: now), "50 minutes left")
+        XCTAssertTrue(SessionClock.needsRenewal(token(exp: 1_000_000 + 30), now: now), "30 seconds left")
+        XCTAssertTrue(SessionClock.needsRenewal(token(exp: 1_000_000 - 600), now: now), "already expired")
+        XCTAssertFalse(SessionClock.needsRenewal("not-a-jwt", now: now))
+        XCTAssertFalse(SessionClock.needsRenewal(nil, now: now))
+    }
+
+    func testOneRenewalAtATime() async {
+        let counter = Counter()
+        async let a = SessionRefresher.shared.renew { await counter.bump(); try? await Task.sleep(for: .milliseconds(200)); return true }
+        async let b = SessionRefresher.shared.renew { await counter.bump(); return true }
+        let results = await [a, b]
+        XCTAssertEqual(results, [true, true])
+        let n = await counter.value
+        XCTAssertEqual(n, 1, "the second caller waits for the first renewal instead of starting its own")
+    }
+
+    private actor Counter {
+        var value = 0
+        func bump() { value += 1 }
+    }
+}

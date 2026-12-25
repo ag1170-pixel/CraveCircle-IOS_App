@@ -110,6 +110,9 @@ fi
 # G29 Nothing builds as a teammate's app (owner call 2026-12-25): a build without Local.xcconfig
 #     came out as com.anassyed.cravecircle with Anas's App Group. The default id is the owner's;
 #     the App Group and link names follow CRAVE_BUNDLE_ID. No com.anassyed in app config or code.
+# G30 The database pass lasts an hour and was renewed in two places only: after an hour likes undid
+#     themselves and feeds came back empty (2026-12-25). SupabaseData reaches the network only
+#     through send(), which renews the pass and retries a 401 once.
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -282,6 +285,10 @@ if [ -z "$out" ]; then pass; else fail 'A tap already opens it: leave Open/View 
 rule G29 "no teammate's app id in the app's config or code"
 out=$(git grep -n "com\.anassyed" -- 'AICookBook/*' 'ShareExtension/*' 'CookingWidget/*' 'Config/*' ':!Config/Local.xcconfig.example' 2>/dev/null)
 if [ -z "$out" ]; then pass; else fail 'Use $(CRAVE_BUNDLE_ID) / $(CRAVE_APP_GROUP) (Config/Signing.xcconfig); teammates set theirs in Local.xcconfig.' "$out"; fi
+
+rule G30 "database calls renew the sign-in (SupabaseData.send)"
+out=$(grep -n "URLSession.shared" AICookBook/Services/Networking/SupabaseData.swift | awk -F: 'NR>2 {print}')
+if [ -z "$out" ]; then pass; else fail 'Call send(req), not URLSession.shared, so the pass is renewed.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then
