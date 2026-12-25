@@ -81,6 +81,69 @@ struct ImportingRecipeCard: View {
     }
 }
 
+/// A reel waiting its turn: the same glow (it's on its way), where it stands in line, and where
+/// it's from. Long-press to take it out of the line. One per waiting reel (owner, 2026-12-25).
+struct WaitingImportCard: View {
+    let item: ImportQueueRules.Waiting
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .body) private var titleSlotHeight: CGFloat = 40
+    private var palette: ImportGlow.Palette { scheme == .dark ? .dark : .light }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .aspectRatio(1 / 0.78, contentMode: .fit)
+                .overlay { box }
+                .clipShape(RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: AppRadius.tile, style: .continuous)
+                        .stroke(AppTheme.hairline, lineWidth: 1)
+                }
+            VStack(alignment: .leading, spacing: 6) {
+                Capsule().fill(AppTheme.accentSoft).frame(height: 12)
+                Capsule().fill(AppTheme.accentSoft).frame(width: 90, height: 12)
+            }
+            .frame(maxWidth: .infinity, minHeight: titleSlotHeight, alignment: .topLeading)
+            Capsule().fill(AppTheme.accentSoft.opacity(0.7)).frame(width: 64, height: 10)
+        }
+        .contextMenu {
+            Button(role: .destructive) {
+                Haptics.tap()
+                withAnimation(AppMotion.smooth) { environment.removeQueuedImport(item.link) }
+            } label: {
+                Label("Don't import", systemImage: "xmark")
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.source), \(item.status)")
+    }
+
+    private var box: some View {
+        ZStack(alignment: .topLeading) {
+            palette.base
+            ImportGlow(palette: palette, moving: !reduceMotion)
+            Text(item.status)
+                .font(AppFont.body(12, weight: .bold))
+                .foregroundStyle(palette.text)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(10)
+            VStack {
+                Spacer()
+                Text(item.source)
+                    .font(AppFont.body(14, weight: .semibold))
+                    .foregroundStyle(palette.text.opacity(0.8))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            }
+        }
+    }
+}
+
 /// A soft light that breathes and passes slowly across the card, tinted to the theme.
 struct ImportGlow: View {
     /// Our own theme colours (AppTheme), so it sits with the cards around it in light, dark and

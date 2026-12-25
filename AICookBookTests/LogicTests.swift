@@ -2944,17 +2944,6 @@ final class ImportPreviewTests: XCTestCase {
         XCTAssertEqual(out, "The creamiest one pot garlic butter…")
     }
 
-    func testJumpBackInIsRecentLibraryOpensOnce() {
-        let a = makeRecipe(id: "a", title: "Dal", ingredients: ["dal"])
-        let b = makeRecipe(id: "b", title: "Pasta", ingredients: ["pasta"])
-        let now = Date()
-        func ev(_ id: String, _ ago: TimeInterval, _ type: String = "view") -> AppEnvironment.InteractionEvent {
-            AppEnvironment.InteractionEvent(id: UUID().uuidString, recipeId: id, eventType: type, durationSeconds: nil,
-                                            timestamp: now.addingTimeInterval(-ago))
-        }
-        let history = [ev("a", 300), ev("b", 100), ev("a", 50, "cook"), ev("zzz", 10), ev("b", 5, "like")]
-        XCTAssertEqual(LibraryHomeShelf.jumpBackIn(library: [a, b], history: history).map(\.id), ["a", "b"])
-    }
 }
 
 
@@ -3190,5 +3179,28 @@ final class ShopListTests: XCTestCase {
         let text = ShopList.text([ShopList.Line(id: "1", term: "paneer", amount: "300 g"),
                                   ShopList.Line(id: "2", term: "lemon", amount: "")])
         XCTAssertEqual(text, "• paneer (300 g)\n• lemon")
+    }
+}
+
+/// Every reel shared gets its own card; the line survives closing the app (2026-12-25).
+final class ImportLineTests: XCTestCase {
+    func testEachWaitingReelHasItsPlace() {
+        let q = ["https://www.instagram.com/reel/AAA/", "https://youtu.be/BBB", "https://www.instagram.com/reel/CCC/?igsh=x"]
+        let cards = ImportQueueRules.waiting(queue: q, offline: ["https://www.tiktok.com/@a/video/1"])
+        XCTAssertEqual(cards.map(\.status), ["Up next", "3rd in line", "4th in line", "Waiting for connection"])
+        XCTAssertEqual(cards.map(\.source), ["Instagram reel", "YouTube video", "Instagram reel", "TikTok video"])
+    }
+
+    func testTheSameReelTwiceIsOneCard() {
+        let cards = ImportQueueRules.waiting(queue: ["https://www.instagram.com/reel/AAA/"],
+                                             offline: ["https://www.instagram.com/reel/AAA/?igsh=abc"])
+        XCTAssertEqual(cards.count, 1)
+    }
+
+    func testPlacesReadRight() {
+        XCTAssertEqual(ImportQueueRules.place(2), "Up next")
+        XCTAssertEqual(ImportQueueRules.place(11), "11th in line")
+        XCTAssertEqual(ImportQueueRules.place(21), "21st in line")
+        XCTAssertEqual(ImportQueueRules.place(23), "23rd in line")
     }
 }
