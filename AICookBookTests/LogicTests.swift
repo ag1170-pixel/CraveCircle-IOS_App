@@ -2823,3 +2823,97 @@ final class DishSpellingTests: XCTestCase {
         }
     }
 }
+
+
+// MARK: - Favourite cuisines first, never only them
+
+final class FavouriteCuisineOrderTests: XCTestCase {
+    func testOtherCuisinesFollowTheFavourites() {
+        let tikka = makeRecipe(id: "in1", title: "Chicken Tikka", ingredients: ["tikka", "masala"])
+        let dal = makeRecipe(id: "in2", title: "Dal Tadka", ingredients: ["dal", "ghee"])
+        let carbonara = makeRecipe(id: "it1", title: "Carbonara", ingredients: ["pasta", "parmesan"])
+        let tacos = makeRecipe(id: "mx1", title: "Tacos", ingredients: ["tortilla", "salsa"])
+        let out = RecommendationEngine.favouritesThenEverything(
+            ranked: [tikka], all: [carbonara, tikka, tacos, dal], preferredCuisines: ["indian"])
+        XCTAssertEqual(out.map(\.id), ["in1", "in2", "it1", "mx1"])
+    }
+
+    func testEveryDishOnceWithNoFavourites() {
+        let a = makeRecipe(id: "a", title: "Carbonara", ingredients: ["pasta"])
+        let b = makeRecipe(id: "b", title: "Tacos", ingredients: ["tortilla"])
+        let out = RecommendationEngine.favouritesThenEverything(ranked: [b, b], all: [a, b], preferredCuisines: [])
+        XCTAssertEqual(out.map(\.id), ["b", "a"])
+    }
+}
+
+
+// MARK: - "I have this at home" on the grocery list
+
+final class AtHomeListTests: XCTestCase {
+    private func row(_ id: String, _ name: String, checked: Bool = false, dish: String? = "Dal") -> GroceryItem {
+        GroceryItem(id: id, ingredientName: name, checked: checked, recipeName: dish)
+    }
+
+    func testPickerListsEachFoodOnceStaplesFirst() {
+        let foods = AtHomeList.foods([row("1", "200 g paneer"), row("2", "1 tsp salt"),
+                                      row("3", "salt", dish: "Rice"), row("4", "1/2 tsp haldi")])
+        XCTAssertEqual(foods.map(\.core), ["salt", "haldi", "paneer"])
+        XCTAssertEqual(foods.first?.items.map(\.id), ["2", "3"])   // one tick covers both dishes
+    }
+
+    func testIndianStapleNamesAreOffered() {
+        for core in ["namak", "kali mirch", "chaat masala", "tej patta"] {
+            XCTAssertTrue(PantryStaples.isStaple(core), core)
+        }
+    }
+
+    func testTypedNameMatchesListRows() {
+        XCTAssertEqual(AtHomeList.core(ofTyped: "  2 tbsp Mustard Oil "), "mustard oil")
+        XCTAssertEqual(AtHomeList.core(ofTyped: "   "), "")
+    }
+}
+
+
+// MARK: - Cook time shown on screen
+
+final class CookTimeTextTests: XCTestCase {
+    func testNoCookDishShowsNoTime() {
+        XCTAssertNil(makeRecipe(title: "Açaí bowl", ingredients: ["açaí"], cook: "0 min").totalTimeText)
+        XCTAssertEqual(makeRecipe(title: "Dal", ingredients: ["dal"], cook: "25 mins").totalTimeText, "25 min")
+        XCTAssertEqual(makeRecipe(title: "Biryani", ingredients: ["rice"], cook: "1 hr 10 min").totalTimeText, "1 hr 10 min")
+        XCTAssertNil(makeRecipe(title: "Salad", ingredients: ["lettuce"]).totalTimeText)
+    }
+}
+
+// MARK: - The Library's importing card and Home shelf
+
+final class ImportPreviewTests: XCTestCase {
+    func testTaglineIsTheCaptionsFirstRealLine() {
+        XCTAssertEqual(ImportPreview.tagline(caption: "#reels #food\nS'mores cookie bars! 🍪\nRecipe below", siteTitle: nil),
+                       "S'mores cookie bars! 🍪")
+        XCTAssertEqual(ImportPreview.tagline(caption: "@chef_amy 5-minute paneer tikka", siteTitle: nil), "5-minute paneer tikka")
+    }
+
+    func testFallsBackToADishTitleButNotToVideoBy() {
+        XCTAssertEqual(ImportPreview.tagline(caption: "#food #yum", siteTitle: "Butter chicken"), "Butter chicken")
+        XCTAssertNil(ImportPreview.tagline(caption: nil, siteTitle: "Video by hemas_cookery"))
+    }
+
+    func testLongTaglinesAreCutAtAWord() {
+        let long = "The creamiest one pot garlic butter pasta you will ever make in just fifteen minutes flat tonight"
+        let out = ImportPreview.tagline(caption: long, siteTitle: nil, limit: 40)
+        XCTAssertEqual(out, "The creamiest one pot garlic butter…")
+    }
+
+    func testJumpBackInIsRecentLibraryOpensOnce() {
+        let a = makeRecipe(id: "a", title: "Dal", ingredients: ["dal"])
+        let b = makeRecipe(id: "b", title: "Pasta", ingredients: ["pasta"])
+        let now = Date()
+        func ev(_ id: String, _ ago: TimeInterval, _ type: String = "view") -> AppEnvironment.InteractionEvent {
+            AppEnvironment.InteractionEvent(id: UUID().uuidString, recipeId: id, eventType: type, durationSeconds: nil,
+                                            timestamp: now.addingTimeInterval(-ago))
+        }
+        let history = [ev("a", 300), ev("b", 100), ev("a", 50, "cook"), ev("zzz", 10), ev("b", 5, "like")]
+        XCTAssertEqual(LibraryHomeShelf.jumpBackIn(library: [a, b], history: history).map(\.id), ["a", "b"])
+    }
+}

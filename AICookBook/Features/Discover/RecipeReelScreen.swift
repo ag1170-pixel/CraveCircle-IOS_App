@@ -409,7 +409,7 @@ private struct ReelCell: View {
                 .foregroundStyle(.white)
                 .lineLimit(2)
             HStack(spacing: 6) {
-                if let c = recipe.cookTime, !c.isEmpty { metaPill(icon: "clock", text: c) }
+                if let c = recipe.totalTimeText { metaPill(icon: "clock", text: c) }
                 if let k = recipe.nutrition?.calories { metaPill(icon: "flame", text: "\(Int(k)) kcal") }
             }
         }

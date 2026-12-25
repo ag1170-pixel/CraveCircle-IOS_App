@@ -357,9 +357,6 @@ struct MainTabView: View {
     @State private var newRecipe: Recipe?          // write-from-scratch editor (from the home widget)
     @State private var showFeedback = false        // "Write to CEO" app-icon quick action
     @State private var tab: AppTab = .home
-    @State private var discoverSignal = DiscoverTabSignal()
-    @State private var discoverReel: [Recipe] = []
-    @State private var discoverCurrentID: String?
     @State private var visitedTabs: Set<AppTab> = [.home]
     // Swipe between tabs from the open parts of a page. Each tab reports the areas that slide
     // sideways on their own (rails, carousel, chips) and whether its cat is being dragged; a
@@ -466,7 +463,10 @@ struct MainTabView: View {
             TabView(selection: $tab) {
                 Tab(value: AppTab.home) {
                     Group {
-                        HomeScreen(showingImportSheet: $homeWantsImport)
+                        // Home is your own cookbook (Library + the recipe importing now).
+                        LibraryHomeScreen(showingImportSheet: $homeWantsImport) {
+                            withAnimation(.easeOut(duration: 0.25)) { tab = .discover }
+                        }
                     }
                     .reportsTabSwipeAreas(for: .home, store: swipe)
                 } label: {
@@ -476,12 +476,9 @@ struct MainTabView: View {
                 Tab(value: AppTab.discover) {
                     Group {
                         if visitedTabs.contains(.discover) {
-                            // Search lives on Home; the immersive reel loads only on first visit.
-                            RecipeReelScreen(
-                                tabSignal: discoverSignal,
-                                reel: $discoverReel,
-                                currentID: $discoverCurrentID
-                            )
+                            // Browse: search, Suggested, Circle, every dish. The full-screen reel
+                            // opens from its Reels button.
+                            HomeScreen(showingImportSheet: $homeWantsImport)
                         } else {
                             Color.clear
                         }
@@ -543,11 +540,11 @@ struct MainTabView: View {
                 .sheet(item: importFeedbackTarget(whileRecipeOpen: true)) { importFeedbackSheet($0) }
             }
         }
-        // Keep the floating add action on Home and Grocery, where it has a clear context.
-        // Discover is immersive, and Profile has no profile-specific add action.
+        // The floating add action on Home (your Library), Discover (browse, as Home used to be)
+        // and Grocery. Profile has no profile-specific add action; the full-screen reel hides it
+        // (pushed page, `hidesImportFAB`).
         .overlay(alignment: .bottomTrailing) {
-            if tab != .discover,
-               tab != .profile,
+            if tab != .profile,
                environment.selectedRecipe == nil,
                !environment.hidesImportFAB {
                 importFAB
@@ -557,16 +554,16 @@ struct MainTabView: View {
         .background {
             DiscoverTabTapCatcher(
                 onDoubleTap: {
+                    // A second tap on Discover puts the cursor in its search box.
                     guard tab == .discover else { return }
                     Haptics.select()
-                    discoverSignal.token += 1
+                    environment.pendingSearchFocus = true
                 },
                 onHomeDoubleTap: {
                     Haptics.select()
                     if tab != .home {
                         withAnimation(.easeOut(duration: 0.25)) { tab = .home }
                     }
-                    environment.pendingSearchFocus = true
                 }
             )
         }

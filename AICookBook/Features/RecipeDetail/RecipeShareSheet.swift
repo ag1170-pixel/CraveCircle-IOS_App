@@ -166,7 +166,7 @@ struct RecipeShareSheet: View {
                     .foregroundStyle(AppTheme.textPrimary)
                     .lineLimit(1)
                 CreatorLine(handle: recipe.ownerUsername)
-                if let cook = recipe.cookTime, !cook.isEmpty {
+                if let cook = recipe.totalTimeText {
                     Text(cook)
                         .font(AppFont.body(12))
                         .foregroundStyle(AppTheme.textTertiary)

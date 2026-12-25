@@ -2,9 +2,8 @@
 //  PantryStaples.swift
 //  AICookBook
 //
-//  Most kitchens already have salt, oil and the everyday masalas. When the person ticks one,
-//  the grocery screen asks once, "Always have salt at home?", so the long-press option is
-//  found at the moment it is useful instead of being hidden.
+//  Most kitchens already have salt, oil and the everyday masalas. The grocery list offers these
+//  in its "Got these at home?" card, so marking them is one tap instead of a hidden long-press.
 //
 
 import Foundation
@@ -16,6 +15,9 @@ enum PantryStaples {
         "asafoetida", "mustard seeds", "rai", "garam masala", "chilli powder", "chili powder",
         "red chilli powder", "mirchi powder", "coriander powder", "dhania powder", "black pepper",
         "pepper powder", "kasuri methi", "bay leaf", "bay leaves",
+        // The names Indian kitchens use (the list can show Hindi names).
+        "namak", "tel", "cheeni", "shakkar", "kali mirch", "lal mirch", "lal mirch powder",
+        "dhaniya powder", "jeera powder", "ajwain", "amchur", "chaat masala", "tej patta",
     ]
 
     /// Phrases where a staple word is not the staple: "sugar snap peas", "unsalted butter".
