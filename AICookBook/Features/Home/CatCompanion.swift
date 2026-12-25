@@ -68,7 +68,7 @@ struct CatCompanion: View {
     /// On short perches (the Suggested for you rows) she is drawn smaller so she fits the row.
     private static let compactScale: CGFloat = 0.75
 
-    @AppStorage("kitchen_cat_enabled") private var enabled = true
+    @AppStorage(KitchenCat.key) private var enabled = KitchenCat.onByDefault
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var size: CGSize = .zero

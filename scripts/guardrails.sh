@@ -89,6 +89,8 @@ fi
 # G21 App Store must-haves stay in place (2026-12-25): every bundle (app, Share Extension, widget)
 #     ships a PrivacyInfo.xcprivacy, and the app answers the export question in its Info.plist
 #     (ITSAppUsesNonExemptEncryption). Missing either gets the upload flagged.
+# G22 The kitchen cat is off unless turned on (owner call 2026-12-25). Its default was written
+#     `true` in three files; now every screen reads KitchenCat.key / KitchenCat.onByDefault.
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -223,6 +225,11 @@ for dir in AICookBook ShareExtension CookingWidget; do
 done
 grep -q "ITSAppUsesNonExemptEncryption" Config/AICookBook-Info.plist || out="${out}Config/AICookBook-Info.plist has no ITSAppUsesNonExemptEncryption"$'\n'
 if [ -z "$out" ]; then pass; else fail 'Put the privacy manifest back (and list it in the target), and keep the export answer.' "$out"; fi
+
+rule G22 "the kitchen cat's default lives in one place (off)"
+out=$(swift_grep '"kitchen_cat_enabled"' | grep -v 'KitchenCatSetting.swift')
+grep -q 'onByDefault = false' AICookBook/Features/Home/KitchenCatSetting.swift || out="${out}KitchenCatSetting.swift: onByDefault must be false"
+if [ -z "$out" ]; then pass; else fail 'Read KitchenCat.key / KitchenCat.onByDefault; keep the cat off by default.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then
