@@ -308,6 +308,11 @@ struct Recipe: Codable, Identifiable, Hashable {
         return cook
     }
 
+    /// "1 serving", "4 servings": never "1 servings".
+    static func servingsLabel(_ count: Int) -> String {
+        count == 1 ? "1 serving" : "\(count) servings"
+    }
+
     /// Minutes parsed from a free-form duration, or nil if it holds no number. "2 hr 5 min" → 125.
     static func minutes(from text: String?) -> Int? {
         guard let t = text?.lowercased() else { return nil }

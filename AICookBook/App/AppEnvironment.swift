@@ -413,6 +413,7 @@ final class AppEnvironment {
 
         savedRecipeIds = Set(defaults.array(forKey: AccountScope.defaultsKey(userId: userId, key: "saved_recipe_ids")) as? [String] ?? [])
         offlineImports = defaults.stringArray(forKey: AccountScope.defaultsKey(userId: userId, key: "offline_import_queue")) ?? []
+        CommunitySafety.shared.load(for: userId)   // this account's blocks and hidden comments
         likedRecipeIds = Set(defaults.array(forKey: AccountScope.defaultsKey(userId: userId, key: "liked_recipe_ids")) as? [String] ?? [])
 
         suggestionReasons = [:]
@@ -2158,6 +2159,9 @@ final class AppEnvironment {
         }
         lastImportWasDuplicate = false
         lastImportSavedForLater = false
+        // This reel is importing now: drop its other copies (saved for later, queued twice).
+        offlineImports = ImportQueueRules.without(instagramURL, in: offlineImports)
+        importQueue = ImportQueueRules.without(instagramURL, in: importQueue)
         importTask?.cancel()
         importState = .submitting
         let task = Task { [weak self] in
@@ -2182,7 +2186,7 @@ final class AppEnvironment {
             let coverTask = Task { await self.fetchCover(resolvedThumb) }
             let caption = [reel.caption, extraCaption].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
             await _importFromVideo(
-                localAudio, caption: caption.isEmpty ? nil : caption, title: ReelCaption.dishTitle(reel.title), thumbnailUrl: resolvedThumb,
+                localAudio, caption: caption.isEmpty ? nil : caption, title: ReelCaption.dishName(reel.title), thumbnailUrl: resolvedThumb,
                 reelLink: instagramURL, coverTask: coverTask, extraOnScreen: extraOnScreen)
             try? FileManager.default.removeItem(at: localAudio)
         } catch {
@@ -2777,7 +2781,7 @@ final class AppEnvironment {
         let context = [title, caption, transcript].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
         let skipVideo = reelLink != nil && !TranscriptListen.needsVideoDownload(
             transcriptCount: transcript.count, context: context, hasCover: hasCover)
-        if transcript.count < 40 && !skipVideo {
+        if TranscriptListen.wantsScreenText(transcriptCount: transcript.count, context: context) && !skipVideo {
             if videoFile == nil, let reelLink {
                 importState = .polling(jobId: "on-device", status: .downloading)
                 if let got = await TimeLimit.run(TimeLimit.video, { try await self.downloadServerMedia(from: reelLink, audioOnly: false) }) {

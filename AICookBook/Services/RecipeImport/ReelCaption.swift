@@ -19,6 +19,18 @@ enum ReelCaption {
         return title.range(of: filler, options: [.regularExpression, .caseInsensitive]) == nil ? title : nil
     }
 
+    /// The dish, as a recipe title: "paneer bhurji recipe | how to make dry paneer bhurji" ->
+    /// "Paneer Bhurji". Same rule as recipe sites (WebRecipeParser.dishTitle), plus no leading
+    /// "how to make", and all-lowercase titles get capitals. Nil when the title names no dish.
+    static func dishName(_ siteTitle: String?) -> String? {
+        guard let title = dishTitle(siteTitle) else { return nil }
+        var t = WebRecipeParser.dishTitle(title)
+            .replacingOccurrences(of: #"^(how to (make|cook)|easy|quick)\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        if t == t.lowercased() { t = t.capitalized }
+        return t.filter(\.isLetter).count >= 3 ? t : nil
+    }
+
     static func withoutHashtags(_ text: String) -> String {
         text.replacingOccurrences(of: #"#[\p{L}\p{M}\p{N}_]+"#, with: "", options: .regularExpression)
     }

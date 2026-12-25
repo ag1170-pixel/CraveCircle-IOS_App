@@ -54,12 +54,11 @@ struct RecipeDetailScreen: View {
     @State private var showMealPlanner = false
     @State private var showWatchReel = false
     @State private var originalPage: IdentifiableURL?
-    @State private var showComments = false
 
-    /// "Comments" or "Comments · 3" in the ⋯ menu.
-    private var commentsMenuTitle: String {
-        let count = environment.comments(for: recipe.id).count
-        return count > 0 ? "Comments · \(count)" : "Comments"
+    /// Comments belong to community recipes. A recipe you imported into your Library is yours
+    /// alone (private), so it has no comment thread.
+    private var showsComments: Bool {
+        !(environment.isOwner(of: recipe) && !recipe.wasWrittenHere(by: environment.currentUser?.username))
     }
     @State private var showDeleteConfirm = false
     @AppStorage(LanguagePrefs.key) private var preferredLang = LanguagePrefs.default.rawValue
@@ -303,21 +302,6 @@ struct RecipeDetailScreen: View {
         .fullScreenCover(isPresented: $showEdit) {
             RecipeEditScreen(recipe: $recipe, onSave: { environment.updateRecipe($0) })
                 .environment(environment)
-        }
-        .sheet(isPresented: $showComments) {
-            NavigationStack {
-                ScrollView {
-                    RecipeCommentsSection(recipeId: recipe.id)
-                        .padding(.horizontal, AppSpacing.md)
-                        .padding(.top, AppSpacing.md)
-                        .padding(.bottom, AppSpacing.xl)
-                }
-                .background(AppScreenBackground())
-                .navigationTitle("Comments")
-                .navigationBarTitleDisplayMode(.inline)
-            }
-            .presentationDetents([.fraction(0.75), .large])
-            .presentationDragIndicator(.visible)
         }
         .sheet(item: $originalPage) { page in
             SafariView(url: page.url)
@@ -775,14 +759,6 @@ struct RecipeDetailScreen: View {
                         Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
                     }
 
-                    // Comments sit at the very bottom of the page; this opens them from the top.
-                    Button {
-                        Haptics.tap()
-                        showComments = true
-                    } label: {
-                        Label(commentsMenuTitle, systemImage: "bubble.left.and.bubble.right")
-                    }
-
                     Button {
                         Haptics.tap()
                         showMealPlanner = true
@@ -823,14 +799,15 @@ struct RecipeDetailScreen: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            Text(recipe.title)
-                .font(AppFont.display(30, weight: .heavy))
-                .foregroundStyle(AppTheme.textPrimary)
-                .lineSpacing(-2)
-                .fixedSize(horizontal: false, vertical: true)
+            // The header reads as one block: title, where it's from, what it is, how much.
+            VStack(alignment: .leading, spacing: 10) {
+                Text(recipe.title)
+                    .font(AppFont.display(30, weight: .heavy))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .lineSpacing(-2)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            // Where the recipe came from, kept small under the title (not in the Cook / Serves row).
-            VStack(alignment: .leading, spacing: 6) {
+                // Where the recipe came from, kept small under the title (only when there is one).
                 originChip
                 if let sender = environment.sharedSender(for: recipe.id) {
                     Label("Shared by \(sender)", systemImage: "paperplane.fill")
@@ -841,28 +818,25 @@ struct RecipeDetailScreen: View {
                         .background(AppTheme.accentSoft, in: Capsule())
                         .accessibilityLabel("Shared by \(sender)")
                 }
-            }
-            .padding(.top, -AppSpacing.sm)
 
-            if let description = DishBlurb.line(
-                title: recipe.title,
-                stored: recipe.description,
-                items: recipe.ingredients.flatMap(\.items),
-                translated: recipe.englishIngredients != nil
-            ) {
-                descriptionBlock(IndianIngredientNames.shown(description))
-            }
-
-            HStack(alignment: .center, spacing: 8) {
-                metaLine
-                Spacer(minLength: 8)
-                let healthFlags = environment.healthFlags(for: recipe)
-                if !healthFlags.isEmpty {
-                    HealthAlertPill(flags: healthFlags)
+                if let description = DishBlurb.line(
+                    title: recipe.title,
+                    stored: recipe.description,
+                    items: recipe.ingredients.flatMap(\.items),
+                    translated: recipe.englishIngredients != nil
+                ) {
+                    descriptionBlock(IndianIngredientNames.shown(description))
                 }
-            }
-            if environment.isOwner(of: recipe), !recipe.wasWrittenHere(by: environment.currentUser?.username) {
-                importedNote
+
+                HStack(alignment: .center, spacing: 8) {
+                    metaLine
+                    Spacer(minLength: 8)
+                    let healthFlags = environment.healthFlags(for: recipe)
+                    if !healthFlags.isEmpty {
+                        HealthAlertPill(flags: healthFlags)
+                    }
+                }
+                .padding(.top, 2)
             }
 
             PillButton(title: "Start Cooking", systemImage: "flame.fill", kind: .filled, fullWidth: true) {
@@ -907,11 +881,13 @@ struct RecipeDetailScreen: View {
 
             // Community comments live at the bottom of the recipe — the reel rail's bubble icon
             // scrolls here. Sits inside its own card so it matches the ingredients / nutrition panels.
+            if showsComments {
             RecipeCommentsSection(recipeId: recipe.id)
                 .padding(AppSpacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+            }
 
             Spacer(minLength: 110)
         }
@@ -993,17 +969,6 @@ struct RecipeDetailScreen: View {
             // Social-reel default chip ("Original Audio Reel") removed — owner call.
             EmptyView()
         }
-    }
-
-    /// Imported recipes are written by the app from a video, page or photo: say so, and ask for a
-    /// quick check of amounts and allergens (App Review asks apps to disclose generated content).
-    private var importedNote: some View {
-        Label("Written automatically from the original. Check amounts and allergens before you cook.",
-              systemImage: "sparkles")
-            .font(AppFont.body(13))
-            .foregroundStyle(AppTheme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .combine)
     }
 
     private var metaLine: some View {

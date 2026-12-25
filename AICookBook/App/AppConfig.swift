@@ -65,7 +65,7 @@ struct AppConfig {
         let rawCustom = UserDefaults.standard.string(forKey: "custom_api_url")?.trimmingCharacters(in: .whitespacesAndNewlines)
         let customAPI: String? = {
             guard let c = rawCustom, !c.isEmpty, let host = URL(string: c)?.host else { return nil }
-            return Self.isReachablePublicly(host) ? c : nil
+            return Self.isReachablePublicly(host) || Self.isSimulatorDevServer(host) ? c : nil
         }()
         let apiBaseRaw = (customAPI != nil && !customAPI!.isEmpty) ? customAPI! : ((dict["API_BASE_URL"] as? String) ?? env["API_BASE_URL"] ?? defaultHost)
         let supabaseURLRaw = (dict["SUPABASE_URL"] as? String) ?? env["SUPABASE_URL"] ?? defaultSupabaseURL
@@ -96,6 +96,17 @@ struct AppConfig {
 
     /// False for hosts a normal phone can't reach: loopback, LAN, Tailscale CGNAT (100.64–100.127),
     /// and api.cravecircle.cc (the go-api, which has no /reels import endpoints). Public hostnames pass.
+    /// Development only: a Simulator build may use a server running on this Mac (the backup
+    /// server, `tools/backup-server`) to test a real import end to end. Never on a phone or in a
+    /// release build, where localhost would be the phone itself.
+    static func isSimulatorDevServer(_ host: String) -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return host == "127.0.0.1" || host == "localhost"
+        #else
+        return false
+        #endif
+    }
+
     static func isReachablePublicly(_ host: String) -> Bool {
         if host == "localhost" || host == "api.cravecircle.cc" { return false }
         let o = host.split(separator: ".").compactMap { Int($0) }

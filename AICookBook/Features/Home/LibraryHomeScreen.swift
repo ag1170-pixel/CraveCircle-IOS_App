@@ -7,8 +7,8 @@
 //  Home is your own cookbook: every recipe you imported, saved, liked or wrote, and the glowing
 //  box of the one importing right now. Browsing other people's dishes lives in Discover.
 //  Top: the date and the meal heading ("Cook tonight") as before, with meal plan and notifications.
-//  Search sits just above, out of sight until you pull down (a longer pull refreshes). Pro lives
-//  in Profile. Cards are the same Library cards as always.
+//  Search opens under the heading when you pull the page down (a longer pull refreshes). Pro
+//  lives in Profile. Cards are the same Library cards as always.
 //
 
 import SwiftUI
@@ -21,20 +21,10 @@ struct LibraryHomeScreen: View {
 
     @State private var filter: LibraryScreen.Filter = .all
     @State private var query = ""
-    /// The page opens just past the search bar once; pulling down shows it (WhatsApp-style).
-    @State private var searchTucked = false
-    /// The visible height of the page, so even a short Library can scroll the search out of sight.
-    @State private var viewportHeight: CGFloat = 0
-    /// How far the page is scrolled (0 = the very top, search fully shown).
-    @State private var scrolled: CGFloat = 0
-    /// Search bar plus the gap under it: scrolled this far, it's tucked away.
-    private static let searchSpan: CGFloat = 46 + AppSpacing.sm + AppSpacing.lg
-
-    /// 1 when pulled into view, 0 when tucked under the status bar; always 1 while in use.
-    private var searchVisibility: Double {
-        if searchFocused || !query.isEmpty { return 1 }
-        return Double(min(1, max(0, (Self.searchSpan - scrolled) / 36)))
-    }
+    /// Search sits under "Cook tonight", hidden until you pull the page down (like WhatsApp);
+    /// a longer pull refreshes. It stays while you type and tucks away again once you scroll on.
+    @State private var searchShown = false
+    private static let revealPull: CGFloat = 44
     @FocusState private var searchFocused: Bool
     @State private var showNotifications = false
     @State private var showMealPlan = false
@@ -48,30 +38,24 @@ struct LibraryHomeScreen: View {
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                    // Above the heading and out of sight: a short pull down shows it, a longer
-                    // pull refreshes (like WhatsApp's Calls tab).
-                    searchField.id("home-search")
-                        .opacity(searchVisibility)
-                        .allowsHitTesting(searchVisibility > 0.5)
-                    topBar.id("home-top")
+                    topBar
+                    if searchShown || searchFocused || !query.isEmpty {
+                        searchField
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     content
                 }
                 .padding(.bottom, 72)   // clears the floating + button
-                .frame(minHeight: viewportHeight + 80, alignment: .top)
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
-                scrolled = y
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                viewportHeight = height
-                // First time the page is laid out: open just past the search bar.
-                guard !searchTucked, height > 0 else { return }
-                searchTucked = true
-                DispatchQueue.main.async { proxy.scrollTo("home-top", anchor: .top) }
-            }
+                if y < -Self.revealPull, !searchShown {
+                    Haptics.select()
+                    withAnimation(AppMotion.snappy) { searchShown = true }
+                } else if y > 160, searchShown, query.isEmpty, !searchFocused {
+                    withAnimation(AppMotion.snappy) { searchShown = false }
+                }
             }
             .doodleScreenBackground()
             .scrollEdgeEffectStyle(.soft, for: .top)
@@ -187,7 +171,6 @@ struct LibraryHomeScreen: View {
         .background(AppTheme.surface, in: Capsule())
         .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
         .padding(.horizontal, AppSpacing.md)
-        .padding(.top, AppSpacing.sm)
     }
 
     // MARK: Library

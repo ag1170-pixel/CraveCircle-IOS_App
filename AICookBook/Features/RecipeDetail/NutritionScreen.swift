@@ -186,7 +186,7 @@ struct NutritionScreen: View {
                 Spacer(minLength: 0)
             }
             if nutrition.estimated {
-                Text(whole ? "Estimated · \(servings) servings" : "Estimated · per serving")
+                Text(whole ? "Estimated · " + Recipe.servingsLabel(servings) : "Estimated · per serving")
                     .font(AppFont.body(12))
                     .foregroundStyle(AppTheme.textTertiary)
             }

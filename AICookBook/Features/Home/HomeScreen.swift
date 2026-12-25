@@ -1788,7 +1788,7 @@ struct MetaLine: View {
 
     var body: some View {
         let parts = [
-            recipe.servings.map { "\($0) servings" },
+            recipe.servings.map(Recipe.servingsLabel),
             recipe.totalTimeText.map { "\($0) cook" }
         ].compactMap { $0 }
         Text(parts.joined(separator: " · "))

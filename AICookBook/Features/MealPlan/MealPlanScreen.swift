@@ -348,7 +348,7 @@ private struct PlanDaySheet: View {
                     .foregroundStyle(AppTheme.textPrimary)
                     .lineLimit(2)
                 Text(meal.when.formatted(date: .omitted, time: .shortened)
-                     + (meal.servings.map { " · \($0) servings" } ?? ""))
+                     + (meal.servings.map { " · " + Recipe.servingsLabel($0) } ?? ""))
                     .font(AppFont.body(12))
                     .foregroundStyle(AppTheme.textSecondary)
             }

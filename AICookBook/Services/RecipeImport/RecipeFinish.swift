@@ -27,6 +27,15 @@ enum RecipeFinish {
         return out
     }
 
+    /// A recipe title reads like one: no " | how to make…" search-engine tail, first letter a
+    /// capital ("paneer bhurji recipe | how to…" -> "Paneer bhurji recipe"). Nothing else changes.
+    static func titled(_ title: String) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let head = trimmed.components(separatedBy: " | ").first?.trimmingCharacters(in: .whitespaces) ?? trimmed
+        let kept = head.isEmpty ? trimmed : head
+        return kept.prefix(1).uppercased() + kept.dropFirst()
+    }
+
     /// Fill what `recipe` is missing from a second reading of the same source.
     static func filled(_ recipe: Recipe, from second: Recipe) -> Recipe {
         var out = clean(movingStepsOut(clean(recipe)))
@@ -80,6 +89,7 @@ enum RecipeFinish {
 
     static func clean(_ recipe: Recipe) -> Recipe {
         var out = recipe
+        out.title = titled(recipe.title)
         let shown = recipe.ingredients.map(\.items), english = recipe.englishIngredients?.map(\.items)
         // The English copy is matched to the shown lines by position: drop from both together.
         let paired = english.map { $0.map(\.count) == shown.map(\.count) } ?? false

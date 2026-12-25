@@ -63,5 +63,12 @@ class BackupServer(unittest.TestCase):
         self.assertEqual(self.call("/media/nothing.m4a")[0], 404)
 
 
+
+class VideoFormatTests(unittest.TestCase):
+    def test_picture_only_streams_are_allowed_and_h264_comes_first(self):
+        # YouTube Shorts often have no file with picture and sound together (2026-12-25).
+        self.assertIn("bestvideo[vcodec^=avc1][height<=720]", server.VIDEO_FORMAT)
+        self.assertLess(server.VIDEO_FORMAT.index("vcodec^=avc1"), server.VIDEO_FORMAT.index("/best[ext=mp4]/best"))
+
 if __name__ == "__main__":
     unittest.main()

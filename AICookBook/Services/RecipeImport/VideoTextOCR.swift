@@ -32,10 +32,15 @@ import Vision
 
 enum VideoTextOCR {
 
+    /// How many frames to read: one a second, at most `maxFrames`.
+    static func frameCount(duration: Double, maxFrames: Int = 75) -> Int {
+        max(1, min(maxFrames, Int(duration.rounded(.up))))
+    }
+
     /// Sample up to `maxFrames` frames evenly across the clip and OCR them.
     /// Returns de-duplicated on-screen lines joined by newlines; "" on failure or no text.
     @concurrent
-    static func recognizeText(url: URL, maxFrames: Int = 14) async -> String {
+    static func recognizeText(url: URL, maxFrames: Int = 75) async -> String {
         let asset = AVURLAsset(url: url)
         guard
             let duration = try? await asset.load(.duration)
@@ -49,8 +54,10 @@ enum VideoTextOCR {
         generator.requestedTimeToleranceAfter = .zero
         generator.maximumSize = CGSize(width: 1080, height: 1080)
 
-        // One frame roughly every ~1.5s, capped — enough to catch rotating overlays.
-        let count = max(1, min(maxFrames, Int(total / 1.5) + 1))
+        // One frame a second: each ingredient caption is on screen for 2-3 s, so one frame every
+        // ~5 s (14 frames, before 25 Dec 2026) caught one ingredient of a 68 s reel; a frame a
+        // second caught all of them. Longer reels spread `maxFrames` evenly.
+        let count = Self.frameCount(duration: total, maxFrames: maxFrames)
         let times: [CMTime] = (0..<count).map { i in
             let t = total * (Double(i) + 0.5) / Double(count)
             return CMTime(seconds: t, preferredTimescale: 600)

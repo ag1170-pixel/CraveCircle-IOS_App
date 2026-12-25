@@ -51,6 +51,7 @@ enum RecipeExtractor {
     static func extract(transcript: String, caption: String?, ownerId: String,
                         sourceLanguage: String?, onScreenText: String? = nil,
                         targetLanguage: AppLanguage? = nil) async -> Recipe {
+        let onScreenText = onScreenText.map(OnScreenText.normalized)
         let source = [caption, onScreenText, transcript].compactMap { $0 }.joined(separator: "\n")
         let plain = heuristic(transcript: transcript, caption: caption, onScreenText: onScreenText,
                               ownerId: ownerId, sourceLanguage: sourceLanguage)

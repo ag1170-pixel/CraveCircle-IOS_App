@@ -91,6 +91,8 @@ fi
 #     (ITSAppUsesNonExemptEncryption). Missing either gets the upload flagged.
 # G22 The kitchen cat is off unless turned on (owner call 2026-12-25). Its default was written
 #     `true` in three files; now every screen reads KitchenCat.key / KitchenCat.onByDefault.
+# G23 Counts read right: the cards said "1 servings" (2026-12-25). Say it with
+#     Recipe.servingsLabel(_:), never "\(n) servings" by hand.
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -230,6 +232,10 @@ rule G22 "the kitchen cat's default lives in one place (off)"
 out=$(swift_grep '"kitchen_cat_enabled"' | grep -v 'KitchenCatSetting.swift')
 grep -q 'onByDefault = false' AICookBook/Features/Home/KitchenCatSetting.swift || out="${out}KitchenCatSetting.swift: onByDefault must be false"
 if [ -z "$out" ]; then pass; else fail 'Read KitchenCat.key / KitchenCat.onByDefault; keep the cat off by default.' "$out"; fi
+
+rule G23 "servings are counted with Recipe.servingsLabel"
+out=$(swift_grep '\\\([^)]*\) servings"' | grep -v 'Models/Models.swift')
+if [ -z "$out" ]; then pass; else fail 'Use Recipe.servingsLabel(n): "1 serving", "4 servings".' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then

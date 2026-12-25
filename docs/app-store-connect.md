@@ -70,8 +70,8 @@ Uses only standard HTTPS. Answer **No** to non-exempt encryption (also set in In
   Report and Block in their menus; Profile > Blocked accounts; community rules are shown before a
   first comment or post. Reports reach the team in the app's admin queue.
 - **Content:** recipes are written by on-device Apple Intelligence / speech recognition from the
-  video the user shares; each imported recipe says so and asks the user to check amounts and
-  allergens.
+  video the user shares. The listing description says so ("Recipes are written automatically…");
+  allergy and diet clashes are flagged on each recipe (the Check / Tip pill).
 - **Account deletion:** Profile > Account > Delete Account removes the account and its data.
 
 ## Before you press Submit (checklist)
