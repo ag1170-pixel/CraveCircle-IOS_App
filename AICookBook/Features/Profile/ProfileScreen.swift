@@ -35,7 +35,7 @@ struct ProfileScreen: View {
     @Environment(AppEnvironment.self) private var environment
     @AppStorage(LanguagePrefs.key) private var langCode = LanguagePrefs.default.rawValue
     @AppStorage("last_opened_shared_screen") private var lastOpenedSharedScreen: Double = 0
-    @AppStorage("kitchen_cat_enabled") private var kitchenCatEnabled = true   // the playful chef-cat on Home
+    @AppStorage(KitchenCat.key) private var kitchenCatEnabled = KitchenCat.onByDefault   // the playful chef-cat on Home
 
     @State private var showNotifications = false
     @State private var showAccountSheet = false

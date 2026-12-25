@@ -55,7 +55,7 @@ struct GroceryCat: View {
     private static let grip:   CGFloat = 6
     private static let handGap: CGFloat = 40  // gap below the finger so the held cat isn't hidden by the thumb
 
-    @AppStorage("kitchen_cat_enabled") private var enabled = true
+    @AppStorage(KitchenCat.key) private var enabled = KitchenCat.onByDefault
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var size: CGSize = .zero
