@@ -597,6 +597,17 @@ struct SupabaseData {
         return (try? SupabaseRecipeDecoder.decode(data))?.first
     }
 
+    /// Every recipe id this account owns on the server (imports sync privately between devices).
+    @concurrent
+    func myRecipeIds() async -> Set<String>? {
+        guard hasSession, let uid = currentUserId(),
+              let req = request(path: "rest/v1/recipes?select=id&owner_id=eq.\(uid)&limit=2000", method: "GET"),
+              let (data, resp) = try? await send(req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        return Set(rows.compactMap { $0["id"] as? String })
+    }
+
     /// A recipe someone shared by link (not in any feed): the database's recipe_by_link.
     @concurrent
     func recipeByLink(id: String) async -> Recipe? {
