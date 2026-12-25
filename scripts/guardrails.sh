@@ -102,6 +102,11 @@ fi
 # G26 A logged-out caller could delete any account (2026-12-25): admin_delete_user checked
 #     `caller_role <> 'admin'`, which is NULL, not true, when there is no profile. Write
 #     `IS DISTINCT FROM 'admin'` or `coalesce(caller_role, '') <> 'admin'`.
+# G27 Import results look like iOS (owner call 2026-12-25): the custom "Recipe Plated! · View
+#     Recipe" capsule at the top looked off. Ready = system notification + Home badge; problems =
+#     a standard alert (ImportOutcome). No custom import banner.
+# G28 Long-press menus offer only what a tap can't (owner call 2026-12-25): "View Recipe",
+#     "View Details" and "Open …" repeated the tap.
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -262,6 +267,14 @@ if [ -z "$out" ]; then pass; else fail 'Open ReportIssueSheet; its reasons inclu
 rule G26 "SQL admin checks don't let a missing role through"
 out=$(grep -nE "<>[[:space:]]*'(admin|creator)'" supabase/*.sql | grep -viE "coalesce\(" | grep -vE "^[^:]+:[0-9]+:[[:space:]]*--")
 if [ -z "$out" ]; then pass; else fail "Use IS DISTINCT FROM 'admin' (NULL <> 'admin' is not true)." "$out"; fi
+
+rule G27 "import results use iOS's own notification, badge and alert"
+out=$(swift_grep 'struct ImportToast|"Recipe Plated')
+if [ -z "$out" ]; then pass; else fail 'Tell import results with ImportOutcome (notification, Home badge, alert).' "$out"; fi
+
+rule G28 "long-press menus don't repeat the tap"
+out=$(swift_grep 'Label\("(View Recipe|View Details|Open \\\()')
+if [ -z "$out" ]; then pass; else fail 'A tap already opens it: leave Open/View out of the menu.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then

@@ -756,12 +756,15 @@ struct RecipeDetailScreen: View {
                         }
                     }
 
-                    let saved = environment.isSaved(recipeId: recipe.id)
-                    Button {
-                        Haptics.select()
-                        environment.toggleSaveRecipe(id: recipe.id)
-                    } label: {
-                        Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
+                    // Your own recipe is already in your library: Save is for other people's.
+                    if !environment.isOwner(of: recipe) {
+                        let saved = environment.isSaved(recipeId: recipe.id)
+                        Button {
+                            Haptics.select()
+                            environment.toggleSaveRecipe(id: recipe.id)
+                        } label: {
+                            Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
+                        }
                     }
 
                     Button {

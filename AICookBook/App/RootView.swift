@@ -367,6 +367,8 @@ struct MainTabView: View {
     @State private var homeWantsImport = false
     @State private var showingAddGrocery = false
     @State private var showingProgressDetail = false
+    /// Recipes that finished importing while you were on another tab (badge on Home).
+    @State private var newRecipesBadge = 0
     @State private var newRecipe: Recipe?          // write-from-scratch editor (from the home widget)
     @State private var showFeedback = false        // "Write to CEO" app-icon quick action
     @State private var tab: AppTab = .home
@@ -486,6 +488,7 @@ struct MainTabView: View {
                     Image(systemName: AppTab.home.icon)
                         .accessibilityLabel(AppTab.home.title)
                 }
+                .badge(newRecipesBadge)
                 Tab(value: AppTab.discover) {
                     Group {
                         if visitedTabs.contains(.discover) {
@@ -580,13 +583,13 @@ struct MainTabView: View {
                 }
             )
         }
-        .overlay(alignment: .top) {
-            // On Home the glowing card in the Library already shows the import; the banner comes
-            // back for "ready" or a problem, and on every other tab.
-            if !(tab == .home && environment.importState.isBusy && environment.selectedRecipe == nil) {
-                ImportToastBanner(onOpenDetails: { showingProgressDetail = true })
-                    .padding(.top, 46)
-            }
+        // A finished import is told the iOS way (ImportOutcome): notification, Home badge, alert.
+        .importOutcome(environment)
+        .onChange(of: environment.importState) { _, state in
+            if case .done = state, !environment.lastImportWasDuplicate, tab != .home { newRecipesBadge += 1 }
+        }
+        .onChange(of: tab) { _, now in
+            if now == .home { newRecipesBadge = 0 }
         }
         .onChange(of: homeWantsImport) { _, wants in
             guard wants else { return }
@@ -827,249 +830,6 @@ private struct DiscoverTabTapCatcher: UIViewControllerRepresentable {
 // MARK: - Floating Live Import Banner (Async / Non-Blocking)
 
 // MARK: - SwiftUI View Component
-struct ImportToastBanner: View {
-    @Environment(AppEnvironment.self) private var environment
-    var onOpenDetails: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// How far the finger has pushed the message up.
-    @State private var dragY: CGFloat = 0
-    /// Swiped away while the import was still running: it goes on, and says so when it's done.
-    @State private var hiddenWhileRunning = false
-
-    var body: some View {
-        ZStack {
-            if isShown { banner }
-        }
-        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: isShown)
-        .onChange(of: environment.importState) { _, state in
-            if !state.isBusy { hiddenWhileRunning = false }
-        }
-        // Good news goes by itself: at once when that recipe is already on screen, else after a while.
-        .task(id: Finished(state: environment.importState, isOpen: finishedRecipeIsOpen)) {
-            guard isDone else { return }
-            if !finishedRecipeIsOpen { try? await Task.sleep(for: .seconds(8)) }
-            if !Task.isCancelled, isDone { environment.cancelImport() }
-        }
-    }
-
-    private struct Finished: Equatable {
-        let state: ImportFlowState
-        let isOpen: Bool
-    }
-
-    private var isShown: Bool {
-        environment.importState != .idle && !hiddenWhileRunning && !finishedRecipeIsOpen
-    }
-
-    /// "View Recipe" is no use to someone already looking at it.
-    private var finishedRecipeIsOpen: Bool {
-        if case .done(let id) = environment.importState { return environment.selectedRecipe?.id == id }
-        return false
-    }
-
-    /// Up, by a clear push or a quick flick.
-    static func swipesAway(moved: CGFloat, predicted: CGFloat) -> Bool { moved < -24 || (moved < 0 && predicted < -70) }
-
-    private var swipeUp: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { dragY = min($0.translation.height, 0) }
-            .onEnded { value in
-                if Self.swipesAway(moved: value.translation.height, predicted: value.predictedEndTranslation.height) { dismiss() }
-                withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { dragY = 0 }
-            }
-    }
-
-    private func dismiss() {
-        if environment.importState.isBusy { hiddenWhileRunning = true } else { environment.cancelImport() }
-    }
-
-    private var banner: some View {
-        HStack(spacing: 12) {
-            indicatorIcon
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(titleText)
-                    .font(AppFont.body(14, weight: .bold))
-                    .foregroundStyle(AppTheme.textPrimary)
-                    .lineLimit(1)
-                Text(subtitleText)
-                    .font(AppFont.body(12))
-                    .foregroundStyle(AppTheme.textSecondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 4)
-
-            actionButton
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            AppTheme.surface
-                .shadow(color: .black.opacity(0.12), radius: 14, x: 0, y: 6)
-        )
-        .clipShape(Capsule())
-        .overlay(
-            Capsule()
-                .stroke(borderStrokeColor, lineWidth: 1.5)
-        )
-        .padding(.horizontal, AppSpacing.md)
-        .offset(y: dragY)
-        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-        .onTapGesture {
-            handleTap()
-        }
-        .highPriorityGesture(swipeUp)
-        .accessibilityAction(named: "Dismiss") { dismiss() }
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: environment.importState)
-    }
-
-    private var isDone: Bool {
-        if case .done = environment.importState { return true }
-        return false
-    }
-
-    private var isError: Bool {
-        if case .failed = environment.importState { return true }
-        return false
-    }
-
-    /// Not an error: the reel waits for a server and imports on its own.
-    private var savedForLater: Bool { isError && environment.lastImportSavedForLater }
-
-    private var borderStrokeColor: Color {
-        if isDone { return AppTheme.accent }
-        if savedForLater { return AppTheme.hairline }
-        if isError { return AppTheme.destructive }
-        return AppTheme.hairline
-    }
-
-    private var titleText: String {
-        switch environment.importState {
-        case .submitting: return "Connecting to Kitchen..."
-        case .polling(_, let status):
-            switch status {
-            case .queued: return "Queued in kitchen"
-            case .downloading: return "Getting the reel..."
-            case .preparing: return "Getting ready to listen..."
-            case .transcribing: return "Listening to the video..."
-            case .extracting: return "Writing your recipe..."
-            case .done: return "Recipe Plated! ✨"
-            case .error: return "Import Failed"
-            }
-        case .done:
-            return environment.lastImportWasDuplicate ? "Already saved" : "Recipe Plated! ✨"
-        case .failed(let msg):
-            if savedForLater { return "Saved for later" }
-            return noContent(msg) ? "No recipe found" : "Import didn't finish"
-        case .idle:
-            return ""
-        }
-    }
-
-    /// A calm "couldn't read a recipe" outcome vs. a real error (music/caption-less reels).
-    private func noContent(_ m: String) -> Bool {
-        let l = m.lowercased()
-        return l.contains("couldn't find") || l.contains("no spoken") || l.contains("no recipe")
-            || l.contains("readable") || l.contains("on-screen text") || l.contains("narrat")
-            || l.contains("list the recipe") || l.contains("cooking video") || l.contains("enough for us to read")
-    }
-
-    private var subtitleText: String {
-        let queued = environment.pendingImportCount
-        let queuedSuffix = queued > 0 ? "  ·  \(queued) more waiting" : ""
-        switch environment.importState {
-        case .submitting, .polling:
-            return "Cooking in background\(queuedSuffix)"
-        case .done:
-            return "Tap to open\(queuedSuffix)"
-        case .failed(let msg):
-            // Failed banner auto-dismisses in 15s and the next queued import starts on its own.
-            return queued > 0 ? "\(msg)  ·  next up in 15s" : msg
-        case .idle:
-            return ""
-        }
-    }
-
-    @ViewBuilder private var indicatorIcon: some View {
-        switch environment.importState {
-        case .done:
-            Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(AppTheme.accentInk)
-        case .failed where savedForLater:
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(AppTheme.textSecondary)
-        case .failed(let msg):
-            Image(systemName: noContent(msg) ? "text.magnifyingglass" : "exclamationmark.triangle.fill")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(noContent(msg) ? AppTheme.textSecondary : AppTheme.destructive)
-        default:
-            ProgressView()
-                .controlSize(.small)
-                .tint(AppTheme.textPrimary)
-        }
-    }
-
-    @ViewBuilder private var actionButton: some View {
-        if isDone {
-            Button {
-                handleTap()
-            } label: {
-                HStack(spacing: 5) {
-                    Text("View Recipe")
-                        .font(AppFont.body(13, weight: .bold))
-                    Image(systemName: "arrow.forward")
-                        .font(.system(size: 11, weight: .bold))
-                }
-                .foregroundStyle(AppTheme.onAccent)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(AppTheme.accent, in: Capsule())
-            }
-            .buttonStyle(.plain)
-        } else if isError {
-            Button {
-                environment.cancelImport()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(AppTheme.textTertiary)
-            }
-            .buttonStyle(.plain)
-        } else {
-            Button {
-                onOpenDetails()
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(AppTheme.textTertiary)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private func handleTap() {
-        switch environment.importState {
-        case .done(let recipeId):
-            if let rec = environment.recipes.first(where: { $0.id == recipeId }) {
-                environment.selectRecipe(rec)
-            } else {
-                environment.openRecipe(id: recipeId)   // fetch + open if it isn't in the local list yet
-            }
-            environment.cancelImport()
-        case .failed:
-            onOpenDetails()
-        default:
-            onOpenDetails()
-        }
-    }
-}
-
-
-
 // MARK: - Tab swipe areas
 
 /// Where each tab's sideways-sliding areas are and whether its cat is held. Deliberately not

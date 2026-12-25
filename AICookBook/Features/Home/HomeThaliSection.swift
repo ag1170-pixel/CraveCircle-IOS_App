@@ -233,11 +233,7 @@ struct HomeThaliSection: View {
         }
         .buttonStyle(PressableStyle())
         .contextMenu {
-            Button {
-                open(recipe, in: thali)
-            } label: {
-                Label("Open \(course.title)", systemImage: "fork.knife")
-            }
+            // A tap opens it; long-press only swaps.
             if canSwap {
                 Button {
                     swap(course, on: thali, in: dishes)

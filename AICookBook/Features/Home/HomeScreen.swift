@@ -1507,19 +1507,16 @@ struct FreshCard: View {
         .contentShape(Rectangle())
         .onTapGesture { Haptics.tap(); environment.zoomNext(from: zoomID); onTap() }
         .contextMenu {
-            let saved = environment.isSaved(recipeId: recipe.id)
-            Button {
-                Haptics.select()
-                environment.toggleSaveRecipe(id: recipe.id)
-            } label: {
-                Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
-            }
-            Button {
-                Haptics.tap()
-                environment.zoomNext(from: zoomID)
-                environment.selectRecipe(recipe)
-            } label: {
-                Label("View Details", systemImage: "eye")
+            // Long-press offers only what a tap can't (owner call 2026-12-25): a tap opens the recipe;
+            // your own recipe is already yours, so Save is for other people's.
+            if !environment.isOwner(of: recipe) {
+                let saved = environment.isSaved(recipeId: recipe.id)
+                Button {
+                    Haptics.select()
+                    environment.toggleSaveRecipe(id: recipe.id)
+                } label: {
+                    Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
+                }
             }
             if environment.canDelete(recipe) {
                 Button(role: .destructive) {
@@ -1597,19 +1594,16 @@ struct LibraryCard: View {
         .contentShape(Rectangle())
         .onTapGesture { Haptics.tap(); environment.zoomNext(from: zoomID); onTap() }
         .contextMenu {
-            let saved = environment.isSaved(recipeId: recipe.id)
-            Button {
-                Haptics.select()
-                environment.toggleSaveRecipe(id: recipe.id)
-            } label: {
-                Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
-            }
-            Button {
-                Haptics.tap()
-                environment.zoomNext(from: zoomID)
-                environment.selectRecipe(recipe)
-            } label: {
-                Label("View Recipe", systemImage: "fork.knife")
+            // Long-press offers only what a tap can't (owner call 2026-12-25): a tap opens the recipe;
+            // your own recipe is already yours, so Save is for other people's.
+            if !environment.isOwner(of: recipe) {
+                let saved = environment.isSaved(recipeId: recipe.id)
+                Button {
+                    Haptics.select()
+                    environment.toggleSaveRecipe(id: recipe.id)
+                } label: {
+                    Label(saved ? "Remove from Saved" : "Save Recipe", systemImage: saved ? "bookmark.fill" : "bookmark")
+                }
             }
             if environment.canDelete(recipe) {
                 Button(role: .destructive) {

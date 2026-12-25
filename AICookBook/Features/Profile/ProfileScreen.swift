@@ -40,6 +40,7 @@ struct ProfileScreen: View {
     @State private var showNotifications = false
     @State private var showAccountSheet = false
     @State private var showPro = false
+    @State private var showCEOLetter = false
     @State private var showEditProfile = false
     @State private var showShared = false
 
@@ -287,6 +288,16 @@ struct ProfileScreen: View {
                 SettingsDivider()
                 SettingLinkRow(icon: "questionmark.circle.fill", title: "Help & about", tint: .teal) {
                     HelpAndAboutScreen()
+                }
+                SettingsDivider()
+                // Owner call 2026-12-25: anyone can share their views; opens the letter page.
+                SettingRow(icon: "bubble.left.and.text.bubble.right.fill", title: "Feedback",
+                           detail: nil, tint: Color(hex: "EA5A38")) {
+                    if environment.requireRealSessionOrPrompt(reason: .feedback) { showCEOLetter = true }
+                }
+                .sheet(isPresented: $showCEOLetter) {
+                    CEOMessageScreen()
+                        .environment(environment)
                 }
             }
             if environment.isAdmin {
