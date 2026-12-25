@@ -866,6 +866,9 @@ struct RecipeDetailScreen: View {
                     HealthAlertPill(flags: healthFlags)
                 }
             }
+            if environment.isOwner(of: recipe), !recipe.wasWrittenHere(by: environment.currentUser?.username) {
+                importedNote
+            }
 
             PillButton(title: "Start Cooking", systemImage: "flame.fill", kind: .filled, fullWidth: true) {
                 environment.logInteraction(recipeId: recipe.id, eventType: "cook")
@@ -995,6 +998,17 @@ struct RecipeDetailScreen: View {
             // Social-reel default chip ("Original Audio Reel") removed — owner call.
             EmptyView()
         }
+    }
+
+    /// Imported recipes are written by the app from a video, page or photo: say so, and ask for a
+    /// quick check of amounts and allergens (App Review asks apps to disclose generated content).
+    private var importedNote: some View {
+        Label("Written automatically from the original. Check amounts and allergens before you cook.",
+              systemImage: "sparkles")
+            .font(AppFont.body(13))
+            .foregroundStyle(AppTheme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
     }
 
     private var metaLine: some View {
