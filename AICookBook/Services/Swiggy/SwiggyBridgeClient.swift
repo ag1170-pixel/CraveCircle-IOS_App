@@ -299,7 +299,7 @@ enum SwiggyBridgeClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await AppNetwork.session.data(for: request)
         } catch let error as URLError where error.code == .timedOut {
             throw BridgeError.timedOut
         } catch {
