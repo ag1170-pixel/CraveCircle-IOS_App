@@ -161,7 +161,7 @@ struct RecipeCommentsSection: View {
                 guard let item else { return }
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self),
-                       let ui = UIImage(data: data) {
+                       let ui = await ImagePipeline.decode(data, maxPixels: ImagePipeline.pickedPixels) {
                         await MainActor.run { withAnimation(AppMotion.snappy) { pickedImage = ui } }
                     }
                 }
@@ -285,10 +285,12 @@ struct CommentRow: View {
 
                 // Photo of how their dish turned out: this phone's copy if it has one, else the
                 // shared one from the server (what everyone else sees).
-                if let data = comment.imageData, let ui = UIImage(data: data) {
-                    Image(uiImage: ui)
-                        .resizable()
-                        .scaledToFill()
+                if let data = comment.imageData, !data.isEmpty {
+                    DecodedPhoto(data: data, maxPixels: ImagePipeline.fullPixels) { photo in
+                        photo.resizable().scaledToFill()
+                    } placeholder: {
+                        AppTheme.surfaceElevated
+                    }
                         .frame(maxWidth: .infinity)
                         .frame(height: 170)
                         .clipped()

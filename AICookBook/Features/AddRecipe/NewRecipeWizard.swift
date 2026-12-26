@@ -628,7 +628,7 @@ struct NewRecipeWizard: View {
         guard let item else { return }
         Task {
             if let data = try? await item.loadTransferable(type: Data.self),
-               let img = UIImage(data: data) {
+               let img = await ImagePipeline.decode(data, maxPixels: ImagePipeline.pickedPixels) {
                 let name = RecipeWizardDraft.photoName(userId: userId)
                 let saved = img.jpegData(compressionQuality: 0.8).flatMap { LocalStore.saveData($0, to: name) }
                 await MainActor.run {

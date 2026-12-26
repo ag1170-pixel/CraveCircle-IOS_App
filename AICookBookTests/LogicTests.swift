@@ -3241,3 +3241,47 @@ final class RecipeRowBatchesTests: XCTestCase {
         XCTAssertEqual(groups.map { $0.compactMap { $0["id"] as? String } }, [["jalebi"], ["maggi", "jollof"]])
     }
 }
+
+/// App hung on open (2026-12-26): photos now come resized from the server and are decoded at size.
+final class ImagePipelineTests: XCTestCase {
+    private let storage = AppConfig.current.supabaseURL.absoluteString
+
+    func testOurStoragePhotoIsAskedForAtCardSize() throws {
+        let original = try XCTUnwrap(URL(string: storage + "/storage/v1/object/public/recipe-thumbnails/a.jpg"))
+        let sized = ImagePipeline.sized(original, pixels: 720)
+        XCTAssertEqual(sized.path, "/storage/v1/render/image/public/recipe-thumbnails/a.jpg")
+        XCTAssertTrue(sized.absoluteString.contains("width=720"))
+        XCTAssertEqual(ImagePipeline.original(of: sized), original)
+    }
+
+    func testOtherHostsAreLeftAlone() throws {
+        let instagram = try XCTUnwrap(URL(string: "https://scontent.cdninstagram.com/v/a.jpg?x=1"))
+        XCTAssertEqual(ImagePipeline.sized(instagram, pixels: 720), instagram)
+    }
+
+    func testDecodeShrinksToTheSizeAsked() throws {
+        let big = UIGraphicsImageRenderer(size: CGSize(width: 1400, height: 1000),
+                                          format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+            .image { ctx in UIColor.orange.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 1400, height: 1000)) }
+        let data = try XCTUnwrap(big.jpegData(compressionQuality: 0.8))
+        XCTAssertTrue(ImagePipeline.isImage(data))
+        XCTAssertFalse(ImagePipeline.isImage(Data("not a photo".utf8)))
+        let small = try XCTUnwrap(ImagePipeline.decodeNow(data, maxPixels: 700))
+        XCTAssertEqual(small.cgImage?.width, 700)
+        XCTAssertEqual(small.cgImage?.height, 500)
+    }
+}
+
+/// The app opens to Home from the saved profile, but only the signed-in account's (2026-12-26).
+final class LaunchProfileTests: XCTestCase {
+    private func profile(_ id: String) -> UserProfile {
+        UserProfile(id: id, username: "cook", fullName: nil, avatarUrl: nil, role: .user)
+    }
+
+    func testSavedProfileIsUsedForTheSameAccountOnly() {
+        XCTAssertEqual(LaunchProfile.pick(profile("u1"), signedInId: "u1")?.id, "u1")
+        XCTAssertNil(LaunchProfile.pick(profile("u1"), signedInId: "u2"))
+        XCTAssertNil(LaunchProfile.pick(profile("u1"), signedInId: nil))
+        XCTAssertNil(LaunchProfile.pick(profile("guest_1234"), signedInId: "guest_1234"))
+    }
+}

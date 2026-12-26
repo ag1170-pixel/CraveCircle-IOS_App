@@ -55,12 +55,12 @@ struct SupabaseData {
         if signedIn, SessionClock.needsRenewal(tokenStore.readAccessToken()), await renewSession() {
             stampToken(&req)
         }
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await AppNetwork.session.data(for: req)
         guard signedIn, (response as? HTTPURLResponse)?.statusCode == 401, await renewSession() else {
             return (data, response)
         }
         stampToken(&req)
-        return try await URLSession.shared.data(for: req)
+        return try await AppNetwork.session.data(for: req)
     }
 
     func renewSession() async -> Bool {

@@ -26,6 +26,7 @@
 //  startImport path as paste-link (canonical since 2026-12-20).
 //
 
+import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 import ActivityKit
@@ -38,6 +39,18 @@ private final class SharedPayload {
 }
 
 final class ShareViewController: UIViewController {
+    nonisolated static func downsampled(_ data: Data, maxPixels: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { return nil }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+        ] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options).map { UIImage(cgImage: $0) }
+    }
+
 
     // Must match AppEnvironment.appGroupID / pendingImportKey in the main app.
     private let appGroupID = (Bundle.main.object(forInfoDictionaryKey: "AppGroupID") as? String)
@@ -101,7 +114,9 @@ final class ShareViewController: UIViewController {
             if let imageProvider {
                 group.enter()
                 imageProvider.loadDataRepresentation(forTypeIdentifier: imageType) { data, _ in
-                    box.image = data.flatMap { UIImage(data: $0) }
+                    // The extension has little memory: decode at most 2048 px, here on the
+                    // loader's background thread, never the full photo (G31, 2026-12-26).
+                    box.image = data.flatMap { Self.downsampled($0, maxPixels: 2048) }
                     group.leave()
                 }
             }

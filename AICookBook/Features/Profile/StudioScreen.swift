@@ -260,7 +260,7 @@ struct StudioScreen: View {
         defer { isLoadingMedia = false; pickedPhotos = [] }
         guard let item = items.first,
               let data = try? await item.loadTransferable(type: Data.self),
-              let image = UIImage(data: data) else {
+              let image = await ImagePipeline.decode(data, maxPixels: ImagePipeline.pickedPixels) else {
             mediaError = "Couldn't open that photo. Try again, or pick a different one."
             return
         }

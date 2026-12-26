@@ -98,17 +98,23 @@ struct RecipeCoverImage: View {
     var urlString: String?
     var recipeId: String? = nil
     var title: String? = nil
+    /// Longest side to decode, in pixels. Cards use the default; a full-width photo passes
+    /// `ImagePipeline.fullPixels`.
+    var maxPixels: Int = ImagePipeline.cardPixels
 
-    init(urlString: String?, recipeId: String? = nil, title: String? = nil) {
+    init(urlString: String?, recipeId: String? = nil, title: String? = nil,
+         maxPixels: Int = ImagePipeline.cardPixels) {
         self.urlString = urlString
         self.recipeId = recipeId
         self.title = title
+        self.maxPixels = maxPixels
     }
 
-    init(recipe: Recipe) {
+    init(recipe: Recipe, maxPixels: Int = ImagePipeline.cardPixels) {
         self.urlString = recipe.thumbnailUrl
         self.recipeId = recipe.id
         self.title = recipe.title
+        self.maxPixels = maxPixels
     }
 
     /// Decoded local covers. `body` runs again inside scroll `sizeThatFits`; without this,
@@ -117,12 +123,29 @@ struct RecipeCoverImage: View {
     // `missingStoreFiles` is only touched under `storeLock`, so opting out of main-actor isolation is sound.
     nonisolated(unsafe) private static let storeCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 80
+        cache.totalCostLimit = 64 * 1024 * 1024
         return cache
     }()
     nonisolated private static let storeLock = NSLock()
     nonisolated(unsafe) private static var missingStoreFiles = Set<String>()
     @State private var loadedLocal: UIImage?
+    @State private var preparedBundle: UIImage?
+
+    nonisolated(unsafe) private static let preparedBundled: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
+
+    /// A bundled photo at most `maxPixels` on its longer side, already decoded.
+    @concurrent
+    private static func prepare(_ image: UIImage, maxPixels: Int) async -> UIImage {
+        let pixelWidth = image.size.width * image.scale
+        let pixelHeight = image.size.height * image.scale
+        let ratio = min(1, CGFloat(maxPixels) / max(pixelWidth, pixelHeight, 1))
+        let target = CGSize(width: pixelWidth * ratio, height: pixelHeight * ratio)
+        return image.preparingThumbnail(of: target) ?? image
+    }
 
     /// Memory only. Disk and decode happen off the main thread; `body` runs inside scroll layout.
     private var memoryLocalImage: UIImage? {
@@ -141,7 +164,8 @@ struct RecipeCoverImage: View {
         storeCache.removeObject(forKey: filename as NSString)
     }
 
-    nonisolated static func loadStoreImage(named filename: String) -> UIImage? {
+    nonisolated static func loadStoreImage(named filename: String,
+                                           maxPixels: Int = ImagePipeline.fullPixels) -> UIImage? {
         let key = filename as NSString
         if let hit = storeCache.object(forKey: key) { return hit }
         storeLock.lock()
@@ -151,13 +175,13 @@ struct RecipeCoverImage: View {
         let url = LocalStore.url(filename)
         guard FileManager.default.fileExists(atPath: url.path),
               let data = try? Data(contentsOf: url),
-              let image = UIImage(data: data) else {
+              let image = ImagePipeline.decodeNow(data, maxPixels: maxPixels) else {
             storeLock.lock()
             missingStoreFiles.insert(filename)
             storeLock.unlock()
             return nil
         }
-        storeCache.setObject(image, forKey: key)
+        storeCache.setObject(image, forKey: key, cost: ImagePipeline.cost(of: image))
         return image
     }
 
@@ -209,9 +233,21 @@ struct RecipeCoverImage: View {
             if let local {
                 Image(uiImage: local).resizable()
             } else if let s = urlString, !s.isEmpty, let bundled = UIImage(named: s) ?? Self.bundledAsset(from: s) {
-                Image(uiImage: bundled).resizable()
+                // Photos shipped in the app are 1024 px. Shrink and decode them off the main
+                // thread once; the card shows its placeholder for that moment (2026-12-26).
+                if let ready = Self.preparedBundled.object(forKey: "\(s)|\(maxPixels)" as NSString) ?? preparedBundle {
+                    Image(uiImage: ready).resizable()
+                } else {
+                    RecipeImagePlaceholder(isBuffering: false)
+                        .task(id: "\(s)|\(maxPixels)") {
+                            let ready = await Self.prepare(bundled, maxPixels: maxPixels)
+                            Self.preparedBundled.setObject(ready, forKey: "\(s)|\(maxPixels)" as NSString,
+                                                           cost: ImagePipeline.cost(of: ready))
+                            preparedBundle = ready
+                        }
+                }
             } else if let url = Self.remoteURL(from: urlString, recipeId: recipeId) {
-                CachedRemoteCover(url: url, fallback: Self.categoryFallback(for: contextHint))
+                CachedRemoteCover(url: url, maxPixels: maxPixels, fallback: Self.categoryFallback(for: contextHint))
             } else {
                 Image(uiImage: Self.categoryFallback(for: contextHint)).resizable()
             }
@@ -343,13 +379,14 @@ struct RecipeCoverImage: View {
 // across launches. Covers are written under Caches/cover-cache and shown from disk on the next open.
 
 enum CoverDiskCache {
-    private static let memory: NSCache<NSString, UIImage> = {
+    /// Decoded covers, limited by memory rather than count (a full-size photo is ~8 MB).
+    nonisolated(unsafe) private static let memory: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 120
+        cache.totalCostLimit = 96 * 1024 * 1024
         return cache
     }()
 
-    private static func directory() -> URL {
+    nonisolated private static func directory() -> URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("cover-cache", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -357,54 +394,73 @@ enum CoverDiskCache {
     }
 
     /// Drop the query string so a refreshed signed URL still matches the file we already saved.
-    private static func stableKey(_ url: URL) -> String {
+    /// The size is part of the key: a card and a full-width photo are different files.
+    nonisolated private static func stableKey(_ url: URL, _ pixels: Int) -> String {
         var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
         parts?.query = nil
         parts?.fragment = nil
-        let raw = parts?.string ?? url.absoluteString
+        let raw = (parts?.string ?? url.absoluteString) + "|\(pixels)"
         let digest = SHA256.hash(data: Data(raw.utf8))
         return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func file(for url: URL) -> URL {
-        directory().appendingPathComponent(stableKey(url) + ".jpg")
+    nonisolated private static func file(for url: URL, _ pixels: Int) -> URL {
+        directory().appendingPathComponent(stableKey(url, pixels) + ".img")
     }
 
-    static func memoryImage(for url: URL) -> UIImage? {
-        memory.object(forKey: stableKey(url) as NSString)
+    nonisolated static func memoryImage(for url: URL, maxPixels: Int) -> UIImage? {
+        memory.object(forKey: stableKey(url, maxPixels) as NSString)
     }
 
-    static func loadDisk(for url: URL) -> UIImage? {
+    nonisolated private static func remember(_ image: UIImage, _ url: URL, _ pixels: Int) {
+        memory.setObject(image, forKey: stableKey(url, pixels) as NSString, cost: ImagePipeline.cost(of: image))
+    }
+
+    /// Saved cover, decoded at size, off the main thread.
+    @concurrent
+    static func loadDisk(for url: URL, maxPixels: Int) async -> UIImage? {
         let performanceStart = PerformanceDiagnostics.start()
         defer { PerformanceDiagnostics.record("Cover disk read + decode", since: performanceStart) }
-        let path = file(for: url)
-        guard let data = try? Data(contentsOf: path), let image = UIImage(data: data) else { return nil }
-        memory.setObject(image, forKey: stableKey(url) as NSString)
+        guard let data = try? Data(contentsOf: file(for: url, maxPixels)),
+              let image = ImagePipeline.decodeNow(data, maxPixels: maxPixels) else { return nil }
+        remember(image, url, maxPixels)
         return image
     }
 
-    static func download(_ url: URL) async -> UIImage? {
+    /// Download a cover at the size the screen needs (the server resizes our own photos), save
+    /// the bytes as they came, and decode at size. All off the main thread.
+    @concurrent
+    static func download(_ url: URL, maxPixels: Int) async -> UIImage? {
         let performanceStart = PerformanceDiagnostics.start()
         defer { PerformanceDiagnostics.record("Cover network + decode", since: performanceStart) }
-        if let hit = memoryImage(for: url) { return hit }
+        if let hit = memoryImage(for: url, maxPixels: maxPixels) { return hit }
+        let sized = ImagePipeline.sized(url, pixels: maxPixels)
+        var data = await fetch(sized)
+        if data == nil, sized != url { data = await fetch(url) }   // server couldn't resize it
+        guard let data, let image = ImagePipeline.decodeNow(data, maxPixels: maxPixels) else { return nil }
+        try? data.write(to: file(for: url, maxPixels), options: .atomic)
+        remember(image, url, maxPixels)
+        return image
+    }
+
+    @concurrent
+    private static func fetch(_ url: URL) async -> Data? {
         var request = URLRequest(url: url)
         request.cachePolicy = .returnCacheDataElseLoad
+        request.timeoutInterval = 20
+        request.setValue("image/webp,image/*;q=0.8,*/*;q=0.5", forHTTPHeaderField: "Accept")
         // Instagram's CDN refuses a bare request. A browser agent is enough to fetch the cover.
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let image = UIImage(data: data) else { return nil }
-        if let jpeg = image.jpegData(compressionQuality: 0.82) {
-            try? jpeg.write(to: file(for: url), options: .atomic)
-        }
-        memory.setObject(image, forKey: stableKey(url) as NSString)
-        return image
+        guard let (data, response) = try? await AppNetwork.session.data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        return data
     }
 }
 
 // MARK: - SwiftUI View Component
 private struct CachedRemoteCover: View {
     let url: URL
+    let maxPixels: Int
     let fallback: UIImage
     @State private var image: UIImage?
 
@@ -416,21 +472,18 @@ private struct CachedRemoteCover: View {
                 RecipeImagePlaceholder(isBuffering: true, size: 28)
             }
         }
-        .task(id: url.absoluteString) {
+        .task(id: "\(url.absoluteString)|\(maxPixels)") {
             let performanceStart = PerformanceDiagnostics.start()
             defer { PerformanceDiagnostics.record("Remote cover load", since: performanceStart) }
-            if let cached = CoverDiskCache.memoryImage(for: url) {
+            if let cached = CoverDiskCache.memoryImage(for: url, maxPixels: maxPixels) {
                 image = cached
                 return
             }
-            let disk = await Task.detached(priority: .userInitiated) {
-                CoverDiskCache.loadDisk(for: url)
-            }.value
-            if let disk {
+            if let disk = await CoverDiskCache.loadDisk(for: url, maxPixels: maxPixels) {
                 image = disk
                 return
             }
-            if let fresh = await CoverDiskCache.download(url) {
+            if let fresh = await CoverDiskCache.download(url, maxPixels: maxPixels) {
                 image = fresh
             } else if image == nil {
                 image = fallback

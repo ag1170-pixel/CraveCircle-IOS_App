@@ -44,7 +44,7 @@ actor APIClient {
         for base in servers {
             var request = URLRequest(url: base.appending(path: "health"))
             request.timeoutInterval = 8
-            if let (_, response) = try? await URLSession.shared.data(for: request),
+            if let (_, response) = try? await AppNetwork.session.data(for: request),
                (response as? HTTPURLResponse)?.statusCode == 200 {
                 activeBaseURL = base
                 downUntil[base] = nil
@@ -246,7 +246,7 @@ actor APIClient {
         }
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await AppNetwork.session.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw APIError.serverError("Invalid response") }
             guard (200..<300).contains(http.statusCode) else {
                 switch http.statusCode {
@@ -300,7 +300,7 @@ actor APIClient {
         request.httpBody = try JSONSerialization.data(withJSONObject: ["refresh_token": refreshToken])
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await AppNetwork.session.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 tokenStore.clearSession()
                 return false
