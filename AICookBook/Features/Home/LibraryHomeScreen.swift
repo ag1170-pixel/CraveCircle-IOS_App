@@ -29,6 +29,7 @@ struct LibraryHomeScreen: View {
     @State private var showNotifications = false
     @State private var showMealPlan = false
     @State private var catHeld = false
+    @State private var webSearch: WebDishSearch?
     @AppStorage("bell_seen_request_ids") private var seenRequestsRaw: String = ""
 
     private let columns = [
@@ -68,6 +69,10 @@ struct LibraryHomeScreen: View {
             .refreshable { await environment.refreshRecipes() }
             .task { if environment.recipes.isEmpty { await environment.refreshRecipes() } }
             .navigationDestination(isPresented: $showMealPlan) { MealPlanScreen() }
+            .fullScreenCover(item: $webSearch) { search in
+                WebImportScreen(search: search.dish) { webSearch = nil }
+                    .environment(environment)
+            }
             .navigationDestination(isPresented: $showNotifications) {
                 CircleNotificationsScreen()
                     .onDisappear {
@@ -77,7 +82,9 @@ struct LibraryHomeScreen: View {
                     }
             }
             // The + button belongs to this page itself: any page pushed on top hides it (G10).
-            .onChange(of: showsPushedPage) { _, pushed in environment.hidesImportFAB = pushed }
+            .onChange(of: showsPushedPage) { _, pushed in environment.hidesImportFAB = pushed || searchFocused }
+            // Typing a search: the + would sit on the results above the keyboard, so it steps aside.
+            .onChange(of: searchFocused) { _, typing in environment.hidesImportFAB = typing || showsPushedPage }
         }
         .tint(AppTheme.accentInk)
     }
@@ -206,7 +213,7 @@ struct LibraryHomeScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        if environment.myLibraryRecipes.isEmpty && !importing {
+        if environment.myLibraryRecipes.isEmpty && !importing && typedQuery.isEmpty {
             if environment.isLoadingRecipes {
                 RecipeGridSkeleton(columns: columns)   // first load: show the shape, not "empty"
             } else {
@@ -256,11 +263,17 @@ struct LibraryHomeScreen: View {
     private var grid: some View {
         let list = shown
         if list.isEmpty && !showsImportingCard && waitingImports.isEmpty {
-            Text(query.isEmpty ? "Nothing here yet." : "No recipe in your Library matches “\(query)”.")
-                .font(AppFont.body(15))
-                .foregroundStyle(AppTheme.textSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, AppSpacing.xl)
+            if typedQuery.isEmpty {
+                Text("Nothing here yet.")
+                    .font(AppFont.body(15))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, AppSpacing.xl)
+            } else {
+                // Never a dead end: not in your Library → look in CraveCircle, or on the web.
+                LibrarySearchElsewhere(query: typedQuery, inLibraryMiss: true,
+                                       onSearchAll: searchAllRecipes, onWeb: findOnWeb)
+            }
         } else {
             LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.lg) {
                 if showsImportingCard {
@@ -278,7 +291,34 @@ struct LibraryHomeScreen: View {
             .padding(.horizontal, AppSpacing.md)
             .animation(AppMotion.smooth, value: showsImportingCard)
             .animation(AppMotion.smooth, value: waitingImports)
+            if !typedQuery.isEmpty {
+                // Found some here; the rest of CraveCircle and the web are one tap further.
+                LibrarySearchElsewhere(query: typedQuery, inLibraryMiss: false,
+                                       onSearchAll: searchAllRecipes, onWeb: findOnWeb)
+            }
         }
+    }
+
+    private var typedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Home searches your Library; this hands the words to Discover, which searches everyone's.
+    private func searchAllRecipes() {
+        searchFocused = false
+        environment.pendingDiscoverQuery = typedQuery
+        environment.pendingSearchFocus = true
+        environment.requestTabSwitch(.discover)
+    }
+
+    private func findOnWeb(_ dish: String) {
+        searchFocused = false
+        // A guest who has used up the free imports signs in before looking for one.
+        guard environment.canStartImport else {
+            environment.promptGuestToSignIn(reason: .importLimit)
+            return
+        }
+        webSearch = WebDishSearch(dish: dish)
     }
 }
 
