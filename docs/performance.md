@@ -33,9 +33,11 @@ Full cross-project version: Obsidian `Punctualities/App-Speed-Rules`.
 - The Simulator is many times faster than a phone; "fine on Simulator" proves nothing.
 - Test on Network Link Conditioner "Very Bad Network" before a release.
 
+## Done on the server
+
+- 2026-12-26: indexes for every filter/sort the app uses (`supabase/20261226_speed_indexes.sql`).
+
 ## Still to do
 
-- Database indexes: `recipes(owner_id)`, `recipes(updated_at desc)`, `shares(to_user_id, created_at desc)`,
-  `shares(from_user_id, created_at desc)`, `notifications(user_id, created_at desc)`.
 - Move the 38 starter photos from `api.cravecircle.cc/media` (1400 px JPEG, ~470 KB) to storage so they are resized too.
 - `select=*` in 10 calls; MetricKit for real-phone launch and hang numbers; stream the on-device recipe model.
