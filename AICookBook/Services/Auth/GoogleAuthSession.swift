@@ -144,7 +144,7 @@ final class GoogleAuthSession: NSObject, ASWebAuthenticationPresentationContextP
             .joined(separator: "&")
             .data(using: .utf8)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await AppNetwork.session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let raw = String(data: data, encoding: .utf8) ?? "token exchange failed"
             throw GoogleAuthError.failed(raw)

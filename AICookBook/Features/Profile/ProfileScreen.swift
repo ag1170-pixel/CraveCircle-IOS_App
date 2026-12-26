@@ -169,13 +169,13 @@ struct ProfileScreen: View {
     /// The user's chosen photo, or the initials avatar, with a camera badge showing it's editable.
     private var avatarView: some View {
         Group {
-            if let data = environment.avatarImageData, let ui = UIImage(data: data) {
-                Image(uiImage: ui)
+            DecodedPhoto(data: environment.avatarImageData, maxPixels: 300) { photo in
+                photo
                     .resizable()
                     .scaledToFill()
                     .frame(width: 88, height: 88)
                     .clipShape(Circle())
-            } else {
+            } placeholder: {
                 CreatorAvatarView(handle: environment.currentUser?.username, size: 88, showBorder: true)
             }
         }
@@ -687,7 +687,7 @@ struct KitchenServerSheet: View {
             var request = URLRequest(url: url)
             request.timeoutInterval = 4.0
             do {
-                let (data, response) = try await URLSession.shared.data(for: request)
+                let (data, response) = try await AppNetwork.session.data(for: request)
                 if let http = response as? HTTPURLResponse, http.statusCode == 200 {
                     if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                        let model = json["model"] as? String {
@@ -1152,10 +1152,10 @@ struct EditProfileSheet: View {
 
     private var avatarPreview: some View {
         Group {
-            if let data = newAvatar ?? environment.avatarImageData, let ui = UIImage(data: data) {
-                Image(uiImage: ui).resizable().scaledToFill()
+            DecodedPhoto(data: newAvatar ?? environment.avatarImageData, maxPixels: 360) { photo in
+                photo.resizable().scaledToFill()
                     .frame(width: 108, height: 108).clipShape(Circle())
-            } else {
+            } placeholder: {
                 CreatorAvatarView(handle: environment.currentUser?.username, size: 108, showBorder: true)
             }
         }
@@ -1267,7 +1267,7 @@ struct EditProfileSheet: View {
 
     /// Downscale to <=512px and JPEG-compress so the on-device avatar stays small.
     static func downscaledJPEG(_ data: Data, maxDimension: CGFloat = 512) -> Data? {
-        guard let image = UIImage(data: data) else { return nil }
+        guard let image = ImagePipeline.decodeNow(data, maxPixels: Int(maxDimension)) else { return nil }
         let size = image.size
         let scale = min(1, maxDimension / max(size.width, size.height))
         let target = CGSize(width: size.width * scale, height: size.height * scale)

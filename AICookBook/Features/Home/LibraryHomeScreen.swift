@@ -207,7 +207,11 @@ struct LibraryHomeScreen: View {
     @ViewBuilder
     private var content: some View {
         if environment.myLibraryRecipes.isEmpty && !importing {
-            LibraryHomeEmptyState(onImport: { showingImportSheet = true }, onExplore: onExplore)
+            if environment.isLoadingRecipes {
+                RecipeGridSkeleton(columns: columns)   // first load: show the shape, not "empty"
+            } else {
+                LibraryHomeEmptyState(onImport: { showingImportSheet = true }, onExplore: onExplore)
+            }
         } else {
             // No "Jump back in" rail (owner call 2026-12-25): the Library below already is your recipes.
             filterChips

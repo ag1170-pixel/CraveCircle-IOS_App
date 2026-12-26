@@ -343,19 +343,19 @@ private struct ReelCell: View {
             if useFit {
                 // The bands above and below a fitted photo get a soft, dark copy of the same dish
                 // instead of plain black, so the screen reads as one picture.
-                RecipeCoverImage(recipe: recipe)
+                RecipeCoverImage(recipe: recipe, maxPixels: ImagePipeline.fullPixels)
                     .scaledToFill()
                     .frame(width: size.width, height: cellHeight)
                     .blur(radius: 40, opaque: true)
                     .overlay(Color.black.opacity(0.45))
                     .clipped()
                     .accessibilityHidden(true)
-                RecipeCoverImage(recipe: recipe)
+                RecipeCoverImage(recipe: recipe, maxPixels: ImagePipeline.fullPixels)
                     .scaledToFit()
                     .frame(width: size.width, height: fitPhotoHeight)
                     .clipped()
             } else {
-                RecipeCoverImage(recipe: recipe)
+                RecipeCoverImage(recipe: recipe, maxPixels: ImagePipeline.fullPixels)
                     .scaledToFill()
                     .frame(width: size.width, height: cellHeight)
                     .clipped()

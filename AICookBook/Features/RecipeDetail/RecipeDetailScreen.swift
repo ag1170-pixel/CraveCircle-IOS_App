@@ -443,7 +443,7 @@ struct RecipeDetailScreen: View {
             ZStack(alignment: .top) {
                 TabView(selection: $galleryIndex) {
                     ForEach(imgs.indices, id: \.self) { i in
-                        RecipeCoverImage(urlString: imgs[i], recipeId: recipe.id, title: recipe.title)
+                        RecipeCoverImage(urlString: imgs[i], recipeId: recipe.id, title: recipe.title, maxPixels: ImagePipeline.fullPixels)
                             .scaledToFill()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .clipped()
@@ -467,7 +467,7 @@ struct RecipeDetailScreen: View {
             // swipes that start here — they page the photos instead of switching the tab.
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("detail")) } action: { galleryFrame = $0 }
         } else {
-            RecipeCoverImage(recipe: recipe)
+            RecipeCoverImage(recipe: recipe, maxPixels: ImagePipeline.fullPixels)
                 .scaledToFill()
         }
     }

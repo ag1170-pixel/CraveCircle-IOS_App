@@ -278,7 +278,8 @@ struct RecipeEditScreen: View {
             var added: [UIImage] = []
             for item in items {
                 if photos.count + added.count >= maxPhotos { break }
-                if let data = try? await item.loadTransferable(type: Data.self), let ui = UIImage(data: data) {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let ui = await ImagePipeline.decode(data, maxPixels: ImagePipeline.pickedPixels) {
                     added.append(ui)
                 }
             }
@@ -308,7 +309,9 @@ struct RecipeEditScreen: View {
         if let img = UIImage(named: s) { return img }
         if let bundled = RecipeCoverImage.bundledAsset(from: s) { return bundled }
         if let url = RecipeCoverImage.remoteURL(from: s) {
-            if let (data, _) = try? await URLSession.shared.data(from: url) { return UIImage(data: data) }
+            if let (data, _) = try? await AppNetwork.session.data(from: url) {
+                return await ImagePipeline.decode(data, maxPixels: ImagePipeline.fullPixels)
+            }
             return nil
         }
         let filename = s.hasPrefix("file://") ? (URL(string: s)?.lastPathComponent ?? s) : s

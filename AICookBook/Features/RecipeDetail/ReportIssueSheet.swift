@@ -251,13 +251,13 @@ struct ReportIssueSheet: View {
 
     private func photoThumb(_ photo: String, index: Int) -> some View {
         ZStack(alignment: .topTrailing) {
-            if let data = Data(base64Encoded: photo), let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 84, height: 84)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            DecodedPhoto(data: Data(base64Encoded: photo), maxPixels: 300) { photo in
+                photo.resizable().scaledToFill()
+            } placeholder: {
+                AppTheme.surfaceElevated
             }
+            .frame(width: 84, height: 84)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             Button {
                 Haptics.tap()
                 withAnimation(AppMotion.snappy) { _ = photos.remove(at: index) }
@@ -476,12 +476,14 @@ struct RecipeReportDetail: View {
                         .foregroundStyle(AppTheme.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(Array(payload.allPhotos.enumerated()), id: \.offset) { _, photo in
-                        if let data = Data(base64Encoded: photo), let image = UIImage(data: data) {
-                            Image(uiImage: image)
+                        DecodedPhoto(data: Data(base64Encoded: photo), maxPixels: ImagePipeline.fullPixels) { image in
+                            image
                                 .resizable()
                                 .scaledToFit()
                                 .frame(maxWidth: .infinity, maxHeight: 240)
                                 .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+                        } placeholder: {
+                            EmptyView()
                         }
                     }
 

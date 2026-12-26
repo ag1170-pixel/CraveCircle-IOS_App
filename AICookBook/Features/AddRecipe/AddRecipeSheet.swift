@@ -159,7 +159,7 @@ struct AddRecipeSheet: View {
             var images: [UIImage] = []
             for item in items.prefix(6) {
                 if let data = try? await item.loadTransferable(type: Data.self),
-                   let img = UIImage(data: data) {
+                   let img = await ImagePipeline.decode(data, maxPixels: ImagePipeline.pickedPixels) {
                     images.append(img)
                 }
             }
