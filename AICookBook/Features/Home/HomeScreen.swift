@@ -278,6 +278,10 @@ struct HomeScreen: View {
     /// switch gets dropped), scrolling the field into view by clearing any pushed sub-page first.
     private func focusSearchSoon(_ proxy: ScrollViewProxy) {
         environment.pendingSearchFocus = false
+        // Words handed over from Home's search: show their results, keyboard down.
+        let handedOver = environment.pendingDiscoverQuery
+        environment.pendingDiscoverQuery = nil
+        if let handedOver { query = handedOver }
         showReels = false
         showCommunity = false
         seeAll = nil
@@ -287,7 +291,7 @@ struct HomeScreen: View {
                 proxy.scrollTo("home-search", anchor: .top)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                searchFocused = true
+                searchFocused = handedOver == nil
             }
         }
     }

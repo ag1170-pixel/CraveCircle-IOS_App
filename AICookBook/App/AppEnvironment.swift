@@ -1413,6 +1413,9 @@ final class AppEnvironment {
     /// Set by the "Search" Home-screen quick action: switch to Home AND focus the search field so the
     /// user lands straight on the keyboard-ready search box. HomeScreen observes and clears it.
     var pendingSearchFocus = false
+    /// Set by Home's "Search all CraveCircle recipes": Discover opens with these words already
+    /// searched (owner call 2026-12-26). HomeScreen (Discover) reads and clears it.
+    var pendingDiscoverQuery: String?
 
     func requestTabSwitch(_ tab: AppTab) {
         pendingTabSwitch = tab
