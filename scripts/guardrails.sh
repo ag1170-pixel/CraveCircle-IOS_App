@@ -113,6 +113,13 @@ fi
 # G30 The database pass lasts an hour and was renewed in two places only: after an hour likes undid
 #     themselves and feeds came back empty (2026-12-25). SupabaseData reaches the network only
 #     through send(), which renews the pass and retries a 401 once.
+# G31 The app hung on open (2026-12-26): every recipe photo was decoded at full size
+#     (1400 px, ~8 MB) with UIImage(data:) on the main thread, then re-encoded as JPEG, 8 to 10
+#     at once. Photos go through ImagePipeline: the server sends the size the screen needs,
+#     decode happens off the main thread at that size, and nothing is re-encoded.
+#     Inside a view use DecodedPhoto; elsewhere ImagePipeline.decode / isImage.
+# G32 URLSession.shared waits 60 s on a server that went quiet, which looks like a hung app on a
+#     weak network (2026-12-26). The app uses AppNetwork.session (20 s quiet limit).
 # END RULES
 
 rule G1 "file headers credit the CraveCircle team"
@@ -287,8 +294,16 @@ out=$(git grep -n "com\.anassyed" -- 'AICookBook/*' 'ShareExtension/*' 'CookingW
 if [ -z "$out" ]; then pass; else fail 'Use $(CRAVE_BUNDLE_ID) / $(CRAVE_APP_GROUP) (Config/Signing.xcconfig); teammates set theirs in Local.xcconfig.' "$out"; fi
 
 rule G30 "database calls renew the sign-in (SupabaseData.send)"
-out=$(grep -n "URLSession.shared" AICookBook/Services/Networking/SupabaseData.swift | awk -F: 'NR>2 {print}')
-if [ -z "$out" ]; then pass; else fail 'Call send(req), not URLSession.shared, so the pass is renewed.' "$out"; fi
+out=$(grep -nE "URLSession\.shared|AppNetwork\.session" AICookBook/Services/Networking/SupabaseData.swift | awk -F: 'NR>2 {print}')
+if [ -z "$out" ]; then pass; else fail 'Call send(req), not the session directly, so the pass is renewed.' "$out"; fi
+
+rule G31 "photos are decoded off the main thread at size (ImagePipeline)"
+out=$(swift_grep 'UIImage\(data:' | grep -v '^AICookBook/Services/Images/ImagePipeline\.swift:' | grep -v '^[^:]*:[0-9]*:[[:space:]]*//')
+if [ -z "$out" ]; then pass; else fail 'Use DecodedPhoto in a view, ImagePipeline.decode / isImage elsewhere.' "$out"; fi
+
+rule G32 "network calls use AppNetwork.session (time limits)"
+out=$(swift_grep 'URLSession\.shared' | grep -v '^[^:]*:[0-9]*:[[:space:]]*//')
+if [ -z "$out" ]; then pass; else fail 'Use AppNetwork.session, which gives up on a quiet server after 20 s.' "$out"; fi
 
 echo
 if [ "$FAILED" -ne 0 ]; then

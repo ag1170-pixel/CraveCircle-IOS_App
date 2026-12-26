@@ -91,7 +91,7 @@ struct SupabaseAuthClient {
         request.setValue("Bearer \(config.supabaseAnonKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["email": email, "password": password])
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await AppNetwork.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.serverError("Invalid response") }
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode == 401 { throw APIError.unauthorized }
@@ -131,7 +131,7 @@ struct SupabaseAuthClient {
             "id_token": idToken,
         ])
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await AppNetwork.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.serverError("Invalid response") }
         guard (200..<300).contains(http.statusCode) else {
             throw APIError.serverError(parseSupabaseAuthError(from: data, statusCode: http.statusCode))
@@ -157,7 +157,7 @@ struct SupabaseAuthClient {
         request.setValue("Bearer \(config.supabaseAnonKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["email": email, "password": password])
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await AppNetwork.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.serverError("Invalid response") }
         guard (200..<300).contains(http.statusCode) else {
             throw APIError.serverError(parseSupabaseAuthError(from: data, statusCode: http.statusCode))
@@ -188,7 +188,7 @@ struct SupabaseAuthClient {
         request.setValue(config.supabaseAnonKey, forHTTPHeaderField: "apikey")
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["refresh_token": refreshToken])
 
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await AppNetwork.session.data(for: request),
               let http = response as? HTTPURLResponse else { return false }
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode == 400 || http.statusCode == 401 { tokenStore.clearSession() }

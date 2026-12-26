@@ -38,6 +38,14 @@ Set up the hooks once per clone: `scripts/install-hooks.sh`
 - **Concurrency:** don't capture `weak self` in `Task.detached` and touch it later. Do the work
   in the detached task, return the value, and apply it in a main-actor `Task`.
 
+## 3b. Speed (the app hung on open, 2026-12-26). Full rules: `docs/performance.md`
+
+- Open from saved data; never put a network call in front of the first screen.
+- Photos go through `ImagePipeline` (server-sized WebP, decoded off the main thread, never
+  re-encoded). In a view, `DecodedPhoto`, never `UIImage(data:)` (G31).
+- Network calls use `AppNetwork.session`, never `URLSession.shared` (G32).
+- Heavy work is `@concurrent`; independent requests run together with `async let`.
+
 ## 4. Architecture direction (do new work this way)
 
 - `AppEnvironment.swift` is ~3,400 lines. Every screen that touches it pays type-check time,

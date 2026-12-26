@@ -48,7 +48,9 @@ final class AppEnvironment {
     }
 
     private(set) var appState: AppState = .loading
-    private(set) var currentUser: UserProfile?
+    private(set) var currentUser: UserProfile? {
+        didSet { LaunchProfile.remember(currentUser, signedInId: supabase.currentUserId()) }
+    }
 
     /// APNs device token (hex), captured by the AppDelegate. Held until we have a signed-in user,
     /// then uploaded so the server can push "your recipe is ready" for background share-imports.
@@ -100,6 +102,8 @@ final class AppEnvironment {
     }
     @ObservationIgnored private var offlineRetryTask: Task<Void, Never>?
     @ObservationIgnored private var recipeRefresh: (run: Task<Void, Never>, account: String?)?
+    /// True while recipes are being read from the server (Home shows skeleton cards if it has none yet).
+    private(set) var isLoadingRecipes = false
     /// The last shared link was already in the Library: the banner says so instead of "Plated".
     private(set) var lastImportWasDuplicate = false
     /// The last shared link couldn't reach any server and waits to import: the banner says "Saved for later".
@@ -536,6 +540,18 @@ final class AppEnvironment {
             #endif
         }
 
+        // Open straight to Home from what this phone already has; the server check runs after
+        // (owner report 2026-12-26: the app hung on open while it waited for the network).
+        if let saved = LaunchProfile.saved(for: supabase.currentUserId()) {
+            currentUser = saved
+            appState = .signedIn
+            showGuestPaywall = false
+            hydrateLocal()
+            hydrateOnboardingAnswersFromProfile()
+            Task { await confirmAccountAfterLaunch() }
+            return
+        }
+
         // Prefer the real Supabase profile (id = auth uid, correct role) so admin/creator persists
         // across launches; fall back to the homelab profile, then a generic user.
         if let profile = await supabase.fetchMyProfile() {
@@ -545,13 +561,7 @@ final class AppEnvironment {
             showGuestPaywall = false
             hydrateLocal()
             hydrateOnboardingAnswersFromProfile()
-            await refreshRecipes()
-            await fetchSuggestedFeed(force: true)
-            await hydrateLikesAndSavesFromServer()
-            startLiveSync()
-            await hydrateMealPlanFromServer()
-            await uploadDeviceTokenIfPossible()
-            syncSharedUserId()
+            await loadAccountData()
             return
         }
         do {
@@ -575,6 +585,38 @@ final class AppEnvironment {
             await refreshRecipes()
             await fetchSuggestedFeed(force: true)
         }
+    }
+
+    /// After an instant open: read the profile again, and sign out only if the server says the
+    /// sign-in is no longer valid (same rule as a normal launch). Offline keeps the saved one.
+    private func confirmAccountAfterLaunch() async {
+        if let profile = await supabase.fetchMyProfile() {
+            if profile.id == currentUser?.id { currentUser = profile }
+            elevateFounderIfMatches(email: profile.username)
+        } else {
+            do {
+                _ = try await apiClient.fetchProfile()
+            } catch {
+                if case APIError.unauthorized = error {
+                    LaunchProfile.forget()
+                    signOut()
+                    return
+                }
+            }
+        }
+        await loadAccountData()
+    }
+
+    /// Everything a signed-in launch reads from the server. Independent reads run together;
+    /// refreshRecipes also re-reads likes and saves, so they are not asked for twice.
+    private func loadAccountData() async {
+        async let recipesRead: Void = refreshRecipes()
+        async let feedRead: Void = fetchSuggestedFeed(force: true)
+        async let mealPlanRead: Void = hydrateMealPlanFromServer()
+        _ = await (recipesRead, feedRead, mealPlanRead)
+        startLiveSync()
+        await uploadDeviceTokenIfPossible()
+        syncSharedUserId()
     }
 
     func signIn(email: String, password: String) async {
@@ -914,6 +956,7 @@ final class AppEnvironment {
     }
 
     func signOut() {
+        LaunchProfile.forget()
         Task { await LiveSync.shared.stop() }
         hydrated = false          // don't let clearing state overwrite the previous user's files
         importTask?.cancel()
@@ -988,8 +1031,12 @@ final class AppEnvironment {
         }
         let run = Task { await loadLatestRecipes() }
         recipeRefresh = (run, account)
+        isLoadingRecipes = true
         await run.value
-        if recipeRefresh?.run == run { recipeRefresh = nil }
+        if recipeRefresh?.run == run {
+            recipeRefresh = nil
+            isLoadingRecipes = false
+        }
     }
 
     private func loadLatestRecipes() async {
@@ -2355,7 +2402,7 @@ final class AppEnvironment {
         guard let downloadUrl = Self.absoluteMediaURL(reel.downloadUrl, apiBase: await apiClient.currentBaseURL()).flatMap(URL.init(string:)) else {
             throw URLError(.badURL)
         }
-        let (tempFileUrl, _) = try await URLSession.shared.download(for: importServerRequest(downloadUrl))
+        let (tempFileUrl, _) = try await AppNetwork.session.download(for: importServerRequest(downloadUrl))
         if Task.isCancelled {
             try? FileManager.default.removeItem(at: tempFileUrl)
             throw CancellationError()
@@ -2393,9 +2440,9 @@ final class AppEnvironment {
         guard let urlString, let url = URL(string: urlString), url.scheme?.hasPrefix("http") == true else { return nil }
         var request = importServerRequest(url)
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await AppNetwork.session.data(for: request),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              !data.isEmpty, UIImage(data: data) != nil else { return nil }
+              ImagePipeline.isImage(data) else { return nil }
         return data
     }
 
@@ -2814,7 +2861,7 @@ final class AppEnvironment {
         if let referer, referer.hasPrefix("http") {
             request.setValue(referer, forHTTPHeaderField: "Referer")
         }
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await AppNetwork.session.data(for: request),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               (1..<8_000_000).contains(data.count) else { return nil }
         return data
@@ -3012,7 +3059,7 @@ final class AppEnvironment {
         }
         if !covered, let remote = thumbnailUrl, let rurl = URL(string: remote),
            rurl.scheme?.hasPrefix("http") == true,
-           let (data, _) = try? await URLSession.shared.data(for: importServerRequest(rurl)),
+           let (data, _) = try? await AppNetwork.session.data(for: importServerRequest(rurl)),
            LocalStore.saveData(data, to: "thumb-\(recipe.id).jpg") != nil {
             recipe.thumbnailUrl = "thumb-\(recipe.id).jpg"
             covered = true
@@ -3045,9 +3092,9 @@ final class AppEnvironment {
         guard let remote = URL(string: absolute) else { return recipe }
         var request = importServerRequest(remote)
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await AppNetwork.session.data(for: request),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              UIImage(data: data) != nil else { return recipe }
+              ImagePipeline.isImage(data) else { return recipe }
         let name = "thumb-\(recipe.id).jpg"
         guard LocalStore.saveData(data, to: name) != nil else { return recipe }
         var copy = recipe
